@@ -8,6 +8,8 @@ const ICON_PATHS: Record<string, string> = {
   bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8Z"/>',
   calendar_today: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
   check_circle: '<circle cx="12" cy="12" r="9"/><path d="M9 12.5l2 2 4-4.5"/>',
+  chevron_left: '<path d="M15 6l-6 6 6 6"/>',
+  chevron_right: '<path d="M9 6l6 6-6 6"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   content_copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   delete: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/>',
@@ -56,6 +58,8 @@ export function renderWizardHtml(params: {
     : "";
   const dynamicIconsJson = JSON.stringify({
     add: iconSvgInner("add"),
+    chevron_left: iconSvgInner("chevron_left"),
+    chevron_right: iconSvgInner("chevron_right"),
     close: iconSvgInner("close"),
     delete: iconSvgInner("delete"),
     edit: iconSvgInner("edit"),
@@ -101,10 +105,10 @@ export function renderWizardHtml(params: {
       --success-ink: #27272a;
       --success-tint: #f4f4f5;
       --on-success-tint: #0a0a0a;
-      --live-dot: #16a34a;
-      --warning: #a16207;
-      --warning-tint: #fefce8;
-      --on-warning-tint: #422006;
+      --live-dot: #18181b;
+      --warning: #52525b;
+      --warning-tint: #f4f4f5;
+      --on-warning-tint: #18181b;
       --error: #dc2626;
       --error-ink: #b91c1c;
       --error-tint: #fef2f2;
@@ -235,11 +239,11 @@ export function renderWizardHtml(params: {
       max-width: 1152px;
       margin: 0 auto;
       padding: 0 16px;
-      height: 60px;
+      height: 54px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 14px;
     }
 
     .top-left {
@@ -403,14 +407,12 @@ export function renderWizardHtml(params: {
       transition: background-color 120ms ease-out, color 120ms ease-out;
     }
     .top-status-btn:hover { background: var(--canvas); color: var(--ink); }
-    .top-live-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--live-dot);
-      box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14);
+    .top-local-ico {
+      font-size: 13px;
+      color: var(--muted-ink);
       flex-shrink: 0;
     }
+    .top-status-btn:hover .top-local-ico { color: var(--ink); }
     .top-vsep {
       width: 1px;
       height: 16px;
@@ -480,31 +482,31 @@ export function renderWizardHtml(params: {
       max-width: 1152px;
       width: 100%;
       margin: 0 auto;
-      padding: 24px 16px 64px;
+      padding: 18px 16px 48px;
       display: grid;
-      grid-template-columns: 224px minmax(0, 1fr);
-      gap: 24px;
+      grid-template-columns: 208px minmax(0, 1fr);
+      gap: 18px;
       align-items: start;
     }
 
     /* Left Navigation Rail Card */
     .rail-card {
       position: sticky;
-      top: 84px;
+      top: 72px;
       background: var(--surface);
       border: 1px solid var(--hairline);
-      border-radius: var(--r-md);
+      border-radius: 10px;
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-      padding: 12px;
+      padding: 10px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
     }
 
     .nav-group {
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 4px;
     }
     .nav-group-lbl {
       padding: 0 10px;
@@ -543,7 +545,7 @@ export function renderWizardHtml(params: {
     .nav-list {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 2px;
     }
 
     .nav-btn {
@@ -552,7 +554,7 @@ export function renderWizardHtml(params: {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 8px 12px;
+      padding: 7px 10px;
       border-radius: var(--r);
       border: 1px solid transparent;
       background: transparent;
@@ -594,12 +596,12 @@ export function renderWizardHtml(params: {
     }
 
     .rail-footer {
-      padding: 12px 4px 0;
+      padding: 9px 4px 0;
       border-top: 1px solid var(--hairline);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 500;
       color: var(--muted-ink);
     }
@@ -607,13 +609,13 @@ export function renderWizardHtml(params: {
     /* Main Column & Modular Cards */
     .main-col {
       min-width: 0;
-      max-width: 896px;
+      max-width: 912px;
     }
 
     .panel {
       display: none;
       flex-direction: column;
-      gap: 16px;
+      gap: 12px;
       animation: panel-in 180ms var(--ease-state);
     }
     .panel.active { display: flex; }
@@ -628,15 +630,15 @@ export function renderWizardHtml(params: {
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 8px;
     }
 
     h1 {
       margin: 0;
       font-family: var(--font-display);
-      font-size: 24px;
-      line-height: 30px;
-      letter-spacing: -0.5px;
+      font-size: 21px;
+      line-height: 26px;
+      letter-spacing: -0.45px;
       font-weight: 600;
       color: var(--ink);
     }
@@ -644,9 +646,9 @@ export function renderWizardHtml(params: {
     h2 {
       margin: 0;
       font-family: var(--font-display);
-      font-size: 18px;
-      line-height: 24px;
-      letter-spacing: -0.25px;
+      font-size: 15px;
+      line-height: 20px;
+      letter-spacing: -0.2px;
       font-weight: 600;
       color: var(--ink);
     }
@@ -654,29 +656,29 @@ export function renderWizardHtml(params: {
     .card {
       background: var(--surface);
       border: 1px solid var(--hairline);
-      border-radius: var(--r-md);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-      padding: 20px 24px;
+      border-radius: 10px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.025);
+      padding: 15px 18px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 12px;
     }
 
     .card-flush {
       background: var(--surface);
       border: 1px solid var(--hairline);
-      border-radius: var(--r-md);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+      border-radius: 10px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.025);
       overflow: hidden;
     }
 
     .card-head {
-      padding: 12px 24px;
+      padding: 10px 18px;
       border-bottom: 1px solid var(--hairline);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
     }
 
     .row-between {
@@ -718,9 +720,31 @@ export function renderWizardHtml(params: {
       white-space: nowrap;
     }
     .status-pill.ok { background: var(--success-tint); color: var(--on-success-tint); }
-    .status-pill.warn { background: var(--warning-tint); color: var(--on-warning-tint); }
+    .status-pill.warn { background: var(--surface-subtle); color: var(--ink); border: 1px solid var(--hairline-strong); }
     .status-pill.err { background: var(--error-tint); color: var(--on-error-tint); }
     .status-pill.neutral { background: var(--surface-subtle); color: var(--muted-ink); border: 1px solid var(--hairline); }
+
+    .btn-count-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 16px;
+      padding: 0 5px;
+      border-radius: var(--r-full);
+      background: var(--surface-subtle);
+      border: 1px solid var(--hairline);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 1;
+    }
+    .btn-active-filter .btn-count-pill {
+      background: #27272a;
+      border-color: #3f3f46;
+      color: #ffffff;
+    }
 
     .dot {
       width: 6px;
@@ -864,9 +888,9 @@ export function renderWizardHtml(params: {
     }
 
     /* Forms & Controls */
-    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: end; }
-    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: end; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 
     .field {
       display: flex;
@@ -1288,18 +1312,18 @@ export function renderWizardHtml(params: {
 
     /* Role Allocation Strip inside Obsidian Net Worth Card */
     .role-split {
-      padding-top: 14px;
+      padding-top: 10px;
       border-top: 1px solid #27272a;
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
-      gap: 10px;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 8px;
     }
     .role-chip {
       display: flex;
       flex-direction: column;
-      gap: 3px;
-      padding: 10px 12px;
-      border-radius: var(--r-md);
+      gap: 2px;
+      padding: 8px 10px;
+      border-radius: var(--r);
       border: 1px solid #27272a;
       background: rgba(255, 255, 255, 0.03);
       text-align: left;
@@ -1317,18 +1341,18 @@ export function renderWizardHtml(params: {
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 600;
       color: var(--obsidian-muted);
     }
     .role-chip-val {
-      font-size: 15px;
+      font-size: 14px;
       font-weight: 600;
       color: var(--on-obsidian);
     }
     .role-chip-meta {
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 10.5px;
       color: var(--obsidian-muted);
     }
 
@@ -1382,8 +1406,8 @@ export function renderWizardHtml(params: {
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px 16px;
-      padding: 11px 20px;
+      gap: 8px 14px;
+      padding: 8px 16px;
       background: var(--canvas);
       border-bottom: 1px solid var(--hairline);
     }
@@ -1432,8 +1456,8 @@ export function renderWizardHtml(params: {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
-      padding: 12px 20px;
+      gap: 12px;
+      padding: 9px 16px;
       background: var(--surface);
       transition: background-color 110ms ease-out;
     }
@@ -1708,12 +1732,12 @@ export function renderWizardHtml(params: {
       background: linear-gradient(180deg, #131316 0%, #09090b 100%);
       color: var(--on-obsidian);
       border: 1px solid #27272a;
-      box-shadow: 0 14px 36px -16px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-      border-radius: var(--r-lg);
-      padding: 24px;
+      box-shadow: 0 12px 30px -16px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      border-radius: 10px;
+      padding: 18px 20px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 12px;
     }
 
     pre.json-pre {
@@ -1733,32 +1757,32 @@ export function renderWizardHtml(params: {
     .ledger-top {
       display: grid;
       grid-template-columns: 1fr auto auto;
-      gap: 24px;
+      gap: 20px;
       align-items: end;
     }
-    .ledger-lbl { font-size: 12px; font-weight: 600; color: var(--obsidian-muted); margin-bottom: 4px; }
+    .ledger-lbl { font-size: 11.5px; font-weight: 600; color: var(--obsidian-muted); margin-bottom: 3px; }
     .ledger-hero {
       font-family: var(--font-display);
-      font-size: 40px;
-      line-height: 44px;
-      letter-spacing: -1px;
+      font-size: 32px;
+      line-height: 36px;
+      letter-spacing: -0.8px;
       font-weight: 700;
       color: var(--on-obsidian);
     }
     .ledger-stat {
       font-family: var(--font-display);
-      font-size: 18px;
-      line-height: 24px;
+      font-size: 17px;
+      line-height: 22px;
       letter-spacing: -0.25px;
       font-weight: 600;
     }
 
     .ccy-section {
-      padding-top: 14px;
+      padding-top: 10px;
       border-top: 1px solid var(--obsidian-surface);
       display: none;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
     .ccy-section.show { display: flex; }
 
@@ -1793,16 +1817,16 @@ export function renderWizardHtml(params: {
     .prompt-card {
       background: var(--surface);
       border: 1px solid var(--hairline);
-      border-radius: var(--r-md);
-      padding: 12px 16px;
+      border-radius: 10px;
+      padding: 10px 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       text-align: left;
       font-family: var(--font-body);
-      font-size: 13px;
-      line-height: 18px;
+      font-size: 12.5px;
+      line-height: 17px;
       color: var(--ink);
       cursor: pointer;
       transition: border-color 100ms ease-out, background-color 100ms ease-out;
@@ -1875,12 +1899,12 @@ export function renderWizardHtml(params: {
     }
     details.sync-runs-log {
       border-top: 1px solid var(--hairline);
-      margin: 4px -24px -20px;
+      margin: 2px -18px -15px;
     }
     details.sync-runs-log summary {
       list-style: none;
       cursor: pointer;
-      padding: 11px 24px;
+      padding: 9px 18px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -2121,62 +2145,351 @@ export function renderWizardHtml(params: {
       color: var(--obsidian-muted);
     }
     .cat-pill.uncat {
-      background: #fefce8;
-      border: 1px solid #fde68a;
-      color: #92400e;
+      background: var(--surface);
+      border: 1px dashed #a1a1aa;
+      color: #52525b;
+    }
+    tr.tx-row:hover .cat-pill.uncat {
+      border-color: var(--ink);
+      color: var(--ink);
     }
     .tx-row-chev {
-      font-size: 16px;
+      font-size: 15px;
       color: var(--muted-ink);
       opacity: 0;
-      transition: opacity 100ms ease-out, transform 150ms ease-out;
+      transition: opacity 100ms ease-out, transform 140ms ease-out, color 100ms ease-out;
     }
     tr.tx-row:hover .tx-row-chev,
     tr.tx-row.expanded .tx-row-chev { opacity: 1; }
-    tr.tx-row.expanded .tx-row-chev { transform: rotate(180deg); color: var(--ink); }
+    tr.tx-row.expanded { background: var(--surface-subtle); }
+    tr.tx-row.expanded .tx-row-chev { color: var(--ink); transform: translateX(2px); }
 
-    .tx-editor-cols {
-      display: grid;
-      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-      gap: 16px;
-      align-items: start;
+    /* Slide-Over Transaction Inspector Drawer */
+    .tx-drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(10, 10, 10, 0.22);
+      backdrop-filter: blur(2px);
+      -webkit-backdrop-filter: blur(2px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms var(--ease-state);
     }
-    .tx-editor-stack {
+    .tx-drawer-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .tx-drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 61;
+      width: min(440px, 100vw);
+      background: var(--surface);
+      border-left: 1px solid var(--hairline);
+      box-shadow: -16px 0 44px -16px rgba(10, 10, 10, 0.22);
+      display: flex;
+      flex-direction: column;
+      transform: translateX(102%);
+      pointer-events: none;
+      transition: transform 220ms var(--ease-state);
+    }
+    .tx-drawer.open {
+      transform: translateX(0);
+      pointer-events: auto;
+    }
+    .tx-drawer-head {
+      padding: 12px 18px;
+      border-bottom: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+      background: var(--surface);
+    }
+    .tx-drawer-head-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .tx-drawer-eyebrow {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      letter-spacing: -0.01em;
+    }
+    .tx-drawer-pos {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted-ink);
+      padding: 1px 6px;
+      border-radius: var(--r-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--hairline);
+    }
+    .tx-drawer-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .tx-drawer-icon-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: var(--r);
+      border: 1px solid var(--hairline);
+      background: var(--surface);
+      color: #52525b;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background-color 100ms ease-out, border-color 100ms ease-out, color 100ms ease-out;
+    }
+    .tx-drawer-icon-btn:hover:not(:disabled) {
+      background: var(--surface-subtle);
+      border-color: var(--hairline-strong);
+      color: var(--ink);
+    }
+    .tx-drawer-icon-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .tx-drawer-icon-btn .ms { font-size: 16px; }
+
+    .tx-drawer-hero {
+      padding: 16px 18px 14px;
+      background: var(--canvas);
+      border-bottom: 1px solid var(--hairline);
       display: flex;
       flex-direction: column;
       gap: 10px;
+      flex-shrink: 0;
+    }
+    .tx-drawer-hero-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .tx-drawer-merchant-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+    .tx-drawer-merchant {
+      font-family: var(--font-display);
+      font-size: 16px;
+      line-height: 21px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      word-break: break-word;
+    }
+    .tx-drawer-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--muted-ink);
+      margin-top: 2px;
+    }
+    .tx-drawer-amt-col {
+      text-align: right;
+      flex-shrink: 0;
+    }
+    .tx-drawer-amt {
+      font-family: var(--font-display);
+      font-size: 22px;
+      line-height: 26px;
+      letter-spacing: -0.5px;
+      font-weight: 700;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .tx-drawer-amt.outflow { color: #3f3f46; }
+    .tx-drawer-base {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted-ink);
+      margin-top: 1px;
+    }
+    .tx-drawer-raw {
+      padding: 7px 10px;
+      border-radius: var(--r);
+      border: 1px solid var(--hairline);
+      background: var(--surface);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 16px;
+      color: #52525b;
+      word-break: break-word;
+    }
+
+    .tx-drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .tx-drawer-sec {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .tx-drawer-sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
     }
     .tx-ed-lbl {
-      font-size: 10px;
+      font-size: 10.5px;
       line-height: 14px;
       font-weight: 600;
       letter-spacing: 0.06em;
       text-transform: uppercase;
       color: var(--muted-ink);
     }
-    .quick-cat-row {
+    .tx-cat-grid {
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
-      margin-top: 6px;
     }
     .quick-cat-chip {
-      padding: 4px 10px;
-      border-radius: var(--r-sm);
+      padding: 5px 10px;
+      border-radius: var(--r-full);
       border: 1px solid var(--hairline);
-      background: var(--surface-subtle);
-      color: var(--ink);
+      background: var(--surface);
+      color: #3f3f46;
       font-family: var(--font-body);
-      font-size: 11px;
+      font-size: 12px;
+      line-height: 15px;
       font-weight: 500;
       cursor: pointer;
       transition: background-color 100ms ease-out, border-color 100ms ease-out, color 100ms ease-out;
     }
-    .quick-cat-chip:hover { border-color: var(--ink); background: var(--surface); }
+    .quick-cat-chip:hover { border-color: var(--ink); color: var(--ink); background: var(--surface-subtle); }
     .quick-cat-chip.picked {
       background: var(--obsidian);
       border-color: var(--obsidian);
       color: var(--on-obsidian);
+    }
+    .tx-cat-input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .tx-cat-clear {
+      position: absolute;
+      right: 6px;
+      width: 24px;
+      height: 24px;
+      border: 0;
+      border-radius: var(--r-sm);
+      background: transparent;
+      color: var(--muted-ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .tx-cat-clear:hover { color: var(--ink); background: var(--surface-subtle); }
+    .tx-cat-clear .ms { font-size: 14px; }
+
+    .tx-switch-card {
+      border: 1px solid var(--hairline);
+      border-radius: var(--r-md);
+      background: var(--canvas);
+      overflow: hidden;
+    }
+    .tx-switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .tx-switch-row + .tx-switch-row {
+      border-top: 1px solid var(--hairline);
+    }
+    .tx-switch-text {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+    .tx-switch-title { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+    .tx-switch-sub { font-size: 11px; color: var(--muted-ink); }
+    .tx-switch {
+      position: relative;
+      width: 34px;
+      height: 20px;
+      flex-shrink: 0;
+    }
+    .tx-switch input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .tx-switch-track {
+      position: absolute;
+      inset: 0;
+      border-radius: var(--r-full);
+      background: #d4d4d8;
+      transition: background-color 140ms var(--ease-state);
+    }
+    .tx-switch-track::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+      transition: transform 140ms var(--ease-state);
+    }
+    .tx-switch input:checked + .tx-switch-track {
+      background: var(--obsidian);
+    }
+    .tx-switch input:checked + .tx-switch-track::after {
+      transform: translateX(14px);
+    }
+    .tx-switch input:focus-visible + .tx-switch-track {
+      outline: 2px solid var(--ink);
+      outline-offset: 2px;
+    }
+    .tx-rule-box {
+      padding: 0 12px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .tx-drawer-foot {
+      padding: 12px 18px;
+      border-top: 1px solid var(--hairline);
+      background: var(--surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .tx-drawer-foot-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
     }
     .btn-ghost-txt {
       border: 0;
@@ -2187,28 +2500,29 @@ export function renderWizardHtml(params: {
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
+      border-radius: var(--r);
     }
-    .btn-ghost-txt:hover { color: var(--ink); }
+    .btn-ghost-txt:hover { color: var(--ink); background: var(--surface-subtle); }
 
     /* Obsidian Inflow/Outflow Ratio Strip (Stitch Reports) */
     .ratio-section {
-      padding-top: 12px;
+      padding-top: 8px;
       border-top: 1px solid var(--obsidian-surface);
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 5px;
     }
     .ratio-labels {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 500;
       color: var(--obsidian-muted);
     }
     .ratio-track {
       width: 100%;
-      height: 5px;
+      height: 4px;
       border-radius: var(--r-full);
       background: #27272a;
       overflow: hidden;
@@ -2222,24 +2536,37 @@ export function renderWizardHtml(params: {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      border: 0;
-      background: transparent;
-      color: var(--obsidian-muted);
-      font-family: var(--font-body);
-      font-size: 12px;
+      border: 1px solid #27272a;
+      background: rgba(255, 255, 255, 0.04);
+      color: #d4d4d8;
+      font-family: var(--font-mono);
+      font-size: 11px;
       font-weight: 500;
       cursor: pointer;
-      padding: 2px 6px;
-      border-radius: var(--r-sm);
+      padding: 3px 9px;
+      border-radius: var(--r-full);
+      transition: background-color 120ms ease-out, border-color 120ms ease-out, color 120ms ease-out;
     }
-    .rep-uncat-btn:hover { color: var(--on-obsidian); background: var(--obsidian-surface); }
+    .rep-uncat-btn:hover { color: var(--on-obsidian); background: var(--obsidian-surface); border-color: #52525b; }
+    .rep-uncat-ring {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      border: 1.5px solid #a1a1aa;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .rep-uncat-ring.clean {
+      background: #ffffff;
+      border-color: #ffffff;
+    }
 
     .chart-readout-pill {
       display: inline-flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 8px;
-      padding: 6px 12px;
+      gap: 6px;
+      padding: 4px 10px;
       border-radius: var(--r);
       background: var(--surface-subtle);
       border: 1px solid var(--hairline);
@@ -2249,19 +2576,19 @@ export function renderWizardHtml(params: {
     }
     .chart-readout-pill strong { color: var(--ink); font-weight: 600; }
 
-    /* Top Merchants Editorial Ranked Rows (Stitch) */
+    /* Top Merchants Editorial Ranked Rows (Compact) */
     .merchant-rank-list {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 5px;
     }
     .merchant-rank-row {
       display: grid;
-      grid-template-columns: 22px minmax(0, 1fr) 64px auto;
+      grid-template-columns: 20px minmax(0, 1fr) 56px auto;
       align-items: center;
-      gap: 10px;
-      padding: 5px 8px;
-      margin: -5px -8px;
+      gap: 8px;
+      padding: 4px 6px;
+      margin: -4px -6px;
       border-radius: var(--r);
       cursor: pointer;
       transition: background-color 100ms ease-out;
@@ -2269,12 +2596,12 @@ export function renderWizardHtml(params: {
     .merchant-rank-row:hover { background: var(--surface-subtle); }
     .merchant-rank-idx {
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 10.5px;
       color: #a1a1aa;
     }
     .merchant-rank-bar {
       width: 100%;
-      height: 5px;
+      height: 4px;
       border-radius: var(--r-full);
       background: var(--surface-subtle);
       overflow: hidden;
@@ -2285,23 +2612,16 @@ export function renderWizardHtml(params: {
       background: var(--obsidian);
     }
 
-    /* Streamlined Budgets List (Stitch) */
+    /* Streamlined Budgets List (Compact) */
     .budget-strip {
       display: flex;
       flex-direction: column;
-      gap: 7px;
-      padding: 4px 0;
+      gap: 5px;
+      padding: 2px 0;
     }
     .budget-strip + .budget-strip {
-      padding-top: 12px;
+      padding-top: 8px;
       border-top: 1px solid var(--hairline);
-    }
-    .budget-track {
-      width: 100%;
-      height: 5px;
-      border-radius: var(--r-full);
-      background: var(--surface-subtle);
-      overflow: hidden;
     }
 
     /* Remote & Cloud Agents MCP Gateway */
@@ -2401,7 +2721,7 @@ export function renderWizardHtml(params: {
     }
     .gw-table-inset {
       width: auto;
-      margin: 0 -24px;
+      margin: 0 -18px;
       border-top: 1px solid var(--hairline);
     }
     .budget-del-btn {
@@ -2420,35 +2740,8 @@ export function renderWizardHtml(params: {
     .tx-amt-main.outflow { color: #52525b; }
     .tx-amt-sub { font-size: 10.5px; line-height: 13px; color: var(--muted-ink); }
 
-    tr.tx-editor-row { background: var(--surface-subtle); }
-    tr.tx-editor-row:hover { background: var(--surface-subtle); }
-    tr.tx-editor-row td { padding: 14px 24px; }
-    .tx-editor-box {
-      background: var(--surface);
-      border: 1px solid var(--hairline-strong);
-      border-radius: var(--r-md);
-      padding: 14px 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .tx-editor-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 10px;
-    }
-    .tx-editor-foot {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding-top: 10px;
-      border-top: 1px solid var(--hairline);
-    }
-
     .pagination-bar {
-      padding: 8px 14px;
+      padding: 7px 14px;
       border-top: 1px solid var(--hairline);
       display: flex;
       align-items: center;
@@ -2457,58 +2750,89 @@ export function renderWizardHtml(params: {
       background: var(--surface-subtle);
     }
 
-    /* Reports & Visual Charts */
+    /* Reports & Visual Charts (Compact Executive View) */
+    #panel-reports .obsidian-card { padding: 14px 18px; gap: 10px; }
     .kpi-grid-4 {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 16px;
+      gap: 12px;
     }
     .kpi-val-lg {
       font-family: var(--font-display);
-      font-size: clamp(18px, 1.9vw, 23px);
-      line-height: 28px;
-      letter-spacing: -0.5px;
+      font-size: clamp(17px, 1.75vw, 21px);
+      line-height: 24px;
+      letter-spacing: -0.45px;
       font-weight: 700;
       color: var(--on-obsidian);
       white-space: nowrap;
     }
     .kpi-val-lg.muted { color: var(--obsidian-muted); }
     .kpi-trend {
-      margin-top: 4px;
+      margin-top: 2px;
       font-family: var(--font-mono);
-      font-size: 11px;
-      line-height: 15px;
+      font-size: 10.5px;
+      line-height: 14px;
       color: var(--obsidian-muted);
-      min-height: 15px;
+      min-height: 14px;
     }
     .kpi-trend.good { color: #ffffff; }
-    .kpi-trend.warn { color: #fde68a; }
+    .kpi-trend.warn { color: #fda4af; }
 
-    /* Money Flow & Pockets Topology Card (Light Professional SaaS) */
+    /* Compact zero-overflow tables in Reports */
+    table.rep-table {
+      width: 100%;
+      table-layout: fixed;
+    }
+    table.rep-table th {
+      padding: 7px 10px;
+      font-size: 10.5px;
+      line-height: 14px;
+    }
+    table.rep-table td {
+      padding: 6px 10px;
+      font-size: 12.5px;
+      line-height: 16px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    table.rep-table th:first-child,
+    table.rep-table td:first-child { padding-left: 16px; }
+    table.rep-table th:last-child,
+    table.rep-table td:last-child { padding-right: 16px; }
+    table.rep-table .rec-merchant-sub {
+      font-size: 11px;
+      color: var(--muted-ink);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Money Flow & Pockets Topology Card (Compact Light SaaS) */
     .flow-dedup-pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 4px 11px;
+      padding: 3px 9px;
       border-radius: var(--r-full);
       border: 1px solid var(--hairline-strong);
       background: var(--surface-subtle);
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 10.5px;
       color: #27272a;
       white-space: nowrap;
     }
     .flow-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 14px;
+      gap: 10px;
       align-items: start;
     }
     .flow-col {
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      padding: 14px;
+      gap: 6px;
+      padding: 10px 12px;
       border-radius: var(--r-md);
       border: 1px solid var(--hairline);
       background: var(--canvas);
@@ -2522,19 +2846,19 @@ export function renderWizardHtml(params: {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding-bottom: 8px;
+      padding-bottom: 5px;
       border-bottom: 1px solid var(--hairline);
-      font-size: 11px;
+      font-size: 10px;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.5px;
+      letter-spacing: 0.55px;
       color: var(--muted-ink);
     }
     .flow-node {
       display: flex;
       flex-direction: column;
-      gap: 5px;
-      padding: 10px 12px;
+      gap: 3px;
+      padding: 7px 10px;
       border-radius: var(--r);
       border: 1px solid var(--hairline);
       background: var(--surface);
@@ -2553,7 +2877,7 @@ export function renderWizardHtml(params: {
       min-width: 0;
     }
     .flow-node-name {
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
       color: var(--ink);
       white-space: nowrap;
@@ -2563,9 +2887,9 @@ export function renderWizardHtml(params: {
     .flow-node-stats {
       display: flex;
       flex-wrap: wrap;
-      gap: 4px 12px;
+      gap: 2px 10px;
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 10.5px;
       color: var(--muted-ink);
     }
     .flow-node-stats strong { color: var(--ink); font-weight: 600; }
@@ -2574,8 +2898,8 @@ export function renderWizardHtml(params: {
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px 16px;
-      padding: 9px 12px;
+      gap: 6px 12px;
+      padding: 6px 10px;
       border-radius: var(--r);
       border: 1px solid var(--hairline);
       background: var(--surface);
@@ -2583,12 +2907,12 @@ export function renderWizardHtml(params: {
     .flow-corridor-route {
       display: flex;
       align-items: center;
-      gap: 8px;
-      font-size: 13px;
+      gap: 6px;
+      font-size: 12px;
       font-weight: 600;
       color: var(--ink);
       min-width: 0;
-      flex: 1 1 260px;
+      flex: 1 1 240px;
     }
     .flow-corridor-end {
       white-space: nowrap;
@@ -2604,14 +2928,14 @@ export function renderWizardHtml(params: {
     .flow-corridor-meta {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--muted-ink);
       flex-shrink: 0;
     }
     .flow-kind-tag {
-      padding: 2px 8px;
+      padding: 1px 7px;
       border-radius: 4px;
       border: 1px solid var(--hairline-strong);
       background: var(--surface-subtle);
@@ -2621,29 +2945,29 @@ export function renderWizardHtml(params: {
       white-space: nowrap;
     }
     .movers-strip {
-      padding-top: 14px;
+      padding-top: 10px;
       border-top: 1px solid var(--hairline);
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
     }
     .mover-chip {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 5px 10px;
+      gap: 5px;
+      padding: 3px 8px;
       border-radius: var(--r);
       border: 1px solid var(--hairline);
       background: var(--canvas);
-      font-size: 12px;
+      font-size: 11.5px;
       color: #3f3f46;
       cursor: pointer;
       transition: border-color 110ms ease-out, background-color 110ms ease-out;
     }
     .mover-chip:hover { border-color: var(--ink); background: var(--surface); color: var(--ink); }
-    .mover-delta { font-family: var(--font-mono); font-size: 11px; font-weight: 600; }
-    .mover-delta.up { color: var(--warning); }
+    .mover-delta { font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; }
+    .mover-delta.up { color: #be123c; }
     .mover-delta.down { color: var(--ink); }
     @media (max-width: 820px) {
       .flow-grid { grid-template-columns: 1fr; }
@@ -2652,14 +2976,14 @@ export function renderWizardHtml(params: {
     .chart-legend {
       display: inline-flex;
       align-items: center;
-      gap: 14px;
-      font-size: 12px;
+      gap: 12px;
+      font-size: 11.5px;
       color: var(--muted-ink);
     }
-    .legend-key { display: inline-flex; align-items: center; gap: 6px; }
+    .legend-key { display: inline-flex; align-items: center; gap: 5px; }
     .legend-swatch {
-      width: 10px;
-      height: 10px;
+      width: 9px;
+      height: 9px;
       border-radius: 2px;
       display: inline-block;
     }
@@ -2687,14 +3011,14 @@ export function renderWizardHtml(params: {
     .breakdown-list {
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 7px;
     }
     .breakdown-item {
       display: flex;
       flex-direction: column;
-      gap: 5px;
-      padding: 6px 8px;
-      margin: -6px -8px;
+      gap: 4px;
+      padding: 4px 6px;
+      margin: -4px -6px;
       border-radius: var(--r);
       cursor: pointer;
       transition: background-color 100ms ease-out;
@@ -2704,10 +3028,10 @@ export function renderWizardHtml(params: {
       display: flex;
       align-items: baseline;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
     }
     .breakdown-name {
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
       color: var(--ink);
       white-space: nowrap;
@@ -2730,26 +3054,26 @@ export function renderWizardHtml(params: {
     .budget-list {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 8px;
     }
     .budget-row {
-      padding: 12px 14px;
+      padding: 10px 12px;
       border: 1px solid var(--hairline);
       border-radius: var(--r-md);
       background: var(--surface);
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 6px;
     }
     .budget-track {
       width: 100%;
-      height: 7px;
+      height: 5px;
       border-radius: var(--r-full);
       background: var(--surface-subtle);
       overflow: hidden;
     }
     .budget-fill { height: 100%; border-radius: var(--r-full); background: var(--obsidian); }
-    .budget-fill.warn { background: var(--warning); }
+    .budget-fill.warn { background: #52525b; }
     .budget-fill.err { background: var(--error); }
 
     .budget-composer {
@@ -2830,7 +3154,7 @@ export function renderWizardHtml(params: {
     }
     .toast.ok .toast-bar { background: var(--cobalt-bright); }
     .toast.info .toast-bar { background: var(--cobalt-bright); }
-    .toast.warn .toast-bar { background: #f59e0b; }
+    .toast.warn .toast-bar { background: #71717a; }
     .toast.err .toast-bar { background: #ef4444; }
     .toast:hover .toast-bar { animation-play-state: paused; }
 
@@ -2841,33 +3165,31 @@ export function renderWizardHtml(params: {
     @media (max-width: 1120px) {
       .kpi-grid-4, .tx-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .tx-filter-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .tx-editor-cols { grid-template-columns: 1fr; }
       .col-hide-md { display: none; }
-      th, td { padding: 10px 12px; }
-      th:first-child, td:first-child { padding-left: 16px; }
-      th:last-child, td:last-child { padding-right: 16px; }
-      tr.tx-editor-row td { padding: 12px 16px; }
+      th, td { padding: 9px 10px; }
+      th:first-child, td:first-child { padding-left: 14px; }
+      th:last-child, td:last-child { padding-right: 14px; }
     }
 
     @media (max-width: 820px) {
       .shell {
         grid-template-columns: 1fr;
-        padding: 16px 14px 56px;
-        gap: 16px;
+        padding: 14px 12px 48px;
+        gap: 14px;
       }
-      .rail-card { position: static; gap: 10px; }
+      .rail-card { position: static; gap: 8px; }
       .nav-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-      .nav-btn { padding: 8px 10px; }
-      .grid-2, .grid-3, .grid-4, .prompt-grid, .tx-filter-grid, .tx-editor-grid { grid-template-columns: 1fr; }
+      .nav-btn { padding: 7px 10px; }
+      .grid-2, .grid-3, .grid-4, .prompt-grid, .tx-filter-grid { grid-template-columns: 1fr; }
       .tx-summary-grid, .kpi-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .ledger-top { grid-template-columns: 1fr; gap: 14px; }
-      .ledger-hero { font-size: 28px; line-height: 32px; letter-spacing: -0.75px; }
-      .card { padding: 16px; }
-      details.sync-runs-log { margin: 4px -16px -16px; }
-      details.sync-runs-log summary { padding: 11px 16px; }
-      .card-head, .client-row, .pagination-bar { padding-left: 16px; padding-right: 16px; }
-      th:first-child, td:first-child { padding-left: 16px; }
-      th:last-child, td:last-child { padding-right: 16px; }
+      .ledger-top { grid-template-columns: 1fr; gap: 12px; }
+      .ledger-hero { font-size: 26px; line-height: 30px; letter-spacing: -0.7px; }
+      .card { padding: 14px; }
+      details.sync-runs-log { margin: 2px -14px -14px; }
+      details.sync-runs-log summary { padding: 9px 14px; }
+      .card-head, .client-row, .pagination-bar { padding-left: 14px; padding-right: 14px; }
+      th:first-child, td:first-child { padding-left: 14px; }
+      th:last-child, td:last-child { padding-right: 14px; }
     }
 
     @media (max-width: 640px) {
@@ -2930,7 +3252,7 @@ export function renderWizardHtml(params: {
       <div class="top-right">
         <div class="top-capsule">
           <button type="button" class="top-status-btn" id="topAutoSyncPill" data-goto="banks" title="Local read-only ledger & auto-sync settings">
-            <span class="top-live-dot" aria-hidden="true"></span>
+            ${iconSpan("lock", "top-local-ico")}
             <span class="tabular" id="topAutoSyncLabel">Local · 127.0.0.1</span>
           </button>
           <span class="top-vsep" aria-hidden="true"></span>
@@ -3748,8 +4070,8 @@ export function renderWizardHtml(params: {
           <h1>Transactions</h1>
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
             <button class="btn btn-sm" type="button" id="txUncatToggleBtn">
-              <span class="dot warn" aria-hidden="true"></span>
               <span id="txUncatToggleLabel">Uncategorized</span>
+              <span class="btn-count-pill tabular hidden" id="txUncatCount">0</span>
             </button>
             <button class="btn btn-sm" type="button" id="txRulesToggleBtn" title="View and delete categorization rules">
               ${iconSpan("tune")}
@@ -3924,7 +4246,7 @@ export function renderWizardHtml(params: {
               <span class="ledger-scope-tag" id="repScopeTag">All</span>
             </div>
             <button type="button" class="rep-uncat-btn tabular" id="repUncatBannerBtn">
-              <span class="dot warn" id="repUncatDot" aria-hidden="true"></span>
+              <span class="rep-uncat-ring" id="repUncatDot" aria-hidden="true"></span>
               <span id="repUncatBanner">All categorized</span>
             </button>
           </div>
@@ -3976,7 +4298,15 @@ export function renderWizardHtml(params: {
             <span class="label-sm tabular" id="repEntityCountLabel">RO · UK · Personal breakdown</span>
           </div>
           <div class="table-wrap">
-            <table>
+            <table class="rep-table">
+              <colgroup>
+                <col />
+                <col style="width:128px" />
+                <col style="width:128px" />
+                <col style="width:128px" />
+                <col class="col-hide-sm" style="width:74px" />
+                <col class="col-hide-sm" style="width:62px" />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Entity</th>
@@ -3992,10 +4322,10 @@ export function renderWizardHtml(params: {
           </div>
         </div>
 
-        <!-- Monthly Cashflow Bar Chart (Stitch Pill Readout) -->
+        <!-- Monthly Cashflow Bar Chart (Compact Pill Readout) -->
         <div class="card">
-          <div class="row-between" style="align-items:flex-start">
-            <div style="display:flex;flex-direction:column;gap:6px">
+          <div class="row-between" style="align-items:center;gap:8px">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
               <h2>Monthly cashflow</h2>
               <div class="chart-legend">
                 <span class="legend-key"><span class="legend-swatch" style="background:#0a0a0a"></span><span>Inflow</span></span>
@@ -4009,10 +4339,10 @@ export function renderWizardHtml(params: {
 
         <!-- Money Flow, Hubs & Pockets Topology (Deduplicated Internal Transfers) -->
         <div class="card" id="repMoneyFlowCard">
-          <div class="row-between" style="flex-wrap:wrap;gap:10px">
-            <div>
+          <div class="row-between" style="flex-wrap:wrap;gap:8px">
+            <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:8px">
               <h2>Money flow &amp; pockets</h2>
-              <span class="body-sm">Primary hubs, deduplicated FX &amp; pocket corridors, and savings/loan allocations</span>
+              <span class="label-sm">Hubs, pockets &amp; deduplicated corridors</span>
             </div>
             <span class="flow-dedup-pill tabular" id="repDedupBadge">0 internal movements deduplicated</span>
           </div>
@@ -4108,7 +4438,15 @@ export function renderWizardHtml(params: {
             <span class="mono tabular" style="color:var(--muted-ink)" id="repRecurringSummary">Detected subscriptions</span>
           </div>
           <div class="table-wrap">
-            <table>
+            <table class="rep-table">
+              <colgroup>
+                <col />
+                <col class="col-hide-sm" style="width:144px" />
+                <col style="width:86px" />
+                <col class="col-hide-sm" style="width:98px" />
+                <col style="width:116px" />
+                <col class="col-hide-sm" style="width:116px" />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Merchant</th>
@@ -4129,6 +4467,96 @@ export function renderWizardHtml(params: {
 
     </main>
   </div>
+
+  <!-- Slide-Over Transaction Inspector Drawer -->
+  <div class="tx-drawer-backdrop" id="txDrawerBackdrop" aria-hidden="true"></div>
+  <aside class="tx-drawer" id="txDrawer" role="dialog" aria-modal="true" aria-labelledby="txDrawerTitle" aria-hidden="true">
+    <div class="tx-drawer-head">
+      <div class="tx-drawer-head-left">
+        <span class="tx-drawer-eyebrow" id="txDrawerTitle">Inspect transaction</span>
+        <span class="tx-drawer-pos tabular" id="txDrawerPos">1 / 1</span>
+      </div>
+      <div class="tx-drawer-nav">
+        <button type="button" class="tx-drawer-icon-btn" id="txDrawerPrevBtn" title="Previous transaction" aria-label="Previous transaction">
+          ${iconSpan("chevron_left")}
+        </button>
+        <button type="button" class="tx-drawer-icon-btn" id="txDrawerNextBtn" title="Next transaction" aria-label="Next transaction">
+          ${iconSpan("chevron_right")}
+        </button>
+        <span class="top-vsep" aria-hidden="true" style="margin:0 4px"></span>
+        <button type="button" class="tx-drawer-icon-btn" id="txDrawerCloseBtn" title="Close (Esc)" aria-label="Close inspector">
+          ${iconSpan("close")}
+        </button>
+      </div>
+    </div>
+
+    <div class="tx-drawer-hero" id="txDrawerHero"></div>
+
+    <div class="tx-drawer-body">
+      <div class="tx-drawer-sec">
+        <div class="tx-drawer-sec-head">
+          <span class="tx-ed-lbl">Category</span>
+          <span class="label-sm" id="txDrawerCatHint">Pick or type custom</span>
+        </div>
+        <div class="tx-cat-grid" id="txDrawerCatGrid"></div>
+        <div class="tx-cat-input-wrap">
+          <input type="text" id="txDrawerCatInput" list="txCategorySuggestions" placeholder="Custom category name..." style="padding-right:32px" />
+          <button type="button" class="tx-cat-clear hidden" id="txDrawerCatClear" title="Clear category" aria-label="Clear category">
+            ${iconSpan("close")}
+          </button>
+        </div>
+      </div>
+
+      <div class="tx-drawer-sec">
+        <label class="field">
+          <span class="tx-ed-lbl">Tags</span>
+          <input type="text" id="txDrawerTagsInput" placeholder="e.g. deductible, uk-vat, q4" />
+        </label>
+        <label class="field" style="margin-top:4px">
+          <span class="tx-ed-lbl">Notes</span>
+          <textarea class="notes-input" id="txDrawerNotesInput" rows="2" placeholder="Add internal ledger note..."></textarea>
+        </label>
+      </div>
+
+      <div class="tx-drawer-sec">
+        <span class="tx-ed-lbl">Classification &amp; automation</span>
+        <div class="tx-switch-card">
+          <label class="tx-switch-row">
+            <span class="tx-switch-text">
+              <span class="tx-switch-title">Internal transfer</span>
+              <span class="tx-switch-sub">Exclude from inflow &amp; outflow totals</span>
+            </span>
+            <span class="tx-switch">
+              <input type="checkbox" id="txDrawerTransferCheck" />
+              <span class="tx-switch-track"></span>
+            </span>
+          </label>
+          <label class="tx-switch-row">
+            <span class="tx-switch-text">
+              <span class="tx-switch-title">Auto-categorize future matches</span>
+              <span class="tx-switch-sub">Create a rule matching this merchant</span>
+            </span>
+            <span class="tx-switch">
+              <input type="checkbox" id="txDrawerRuleToggle" />
+              <span class="tx-switch-track"></span>
+            </span>
+          </label>
+          <div class="tx-rule-box hidden" id="txDrawerRuleWrap">
+            <span class="tx-ed-lbl">Merchant substring match</span>
+            <input type="text" id="txDrawerRulePattern" placeholder="Merchant text to match..." />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tx-drawer-foot">
+      <button type="button" class="btn-ghost-txt" id="txDrawerCancelBtn">Cancel</button>
+      <div class="tx-drawer-foot-actions">
+        <button type="button" class="btn btn-sm" id="txDrawerSaveNextBtn" title="Save and open next transaction">Save &amp; next</button>
+        <button type="button" class="btn btn-sm btn-obsidian" id="txDrawerSaveBtn">Save</button>
+      </div>
+    </div>
+  </aside>
 
   <!-- Dark Obsidian Sonner-Style Stacked Toast Region -->
   <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
@@ -4339,6 +4767,9 @@ export function renderWizardHtml(params: {
     }
 
     function switchStep(step) {
+      if (step !== "transactions" && typeof closeTxDrawer === "function") {
+        closeTxDrawer();
+      }
       activeStep = step;
       syncHeaderContext();
       document.querySelectorAll(".nav-btn").forEach((btn) => {
@@ -6389,7 +6820,7 @@ export function renderWizardHtml(params: {
     async function loadTransactions(resetOffset = false) {
       if (resetOffset) {
         txState.offset = 0;
-        txState.expandedId = null;
+        closeTxDrawer();
       }
       updateTxFilterBadges();
       if (txAbort) txAbort.abort();
@@ -6513,7 +6944,12 @@ export function renderWizardHtml(params: {
       syncCategoryControls(txState.categories);
 
       const uncat = Number(data.uncategorizedCount || 0);
-      $("txUncatToggleLabel").textContent = uncat > 0 ? "Uncategorized (" + uncat + ")" : "Uncategorized";
+      $("txUncatToggleLabel").textContent = "Uncategorized";
+      const uncatCountEl = $("txUncatCount");
+      if (uncatCountEl) {
+        uncatCountEl.textContent = String(uncat);
+        uncatCountEl.classList.toggle("hidden", uncat <= 0);
+      }
       $("txStatCount").innerHTML = (data.totalMatches || 0) + '<span class="amt-ccy">tx</span>';
       $("txStatInflow").innerHTML = fmtNumHtml(data.inflowBase || 0, base, "+");
       $("txStatOutflow").innerHTML = fmtNumHtml(data.outflowBase || 0, base, "-");
@@ -6547,9 +6983,238 @@ export function renderWizardHtml(params: {
       return String(isoDate || "");
     }
 
+    let txDrawerSaving = false;
+
+    function getTxDrawerCategories() {
+      const seen = new Set();
+      const out = [];
+      for (const c of [...QUICK_CATEGORIES, ...(txState.categories || [])]) {
+        const clean = String(c || "").trim();
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(clean);
+      }
+      return out.slice(0, 14);
+    }
+
+    function syncTxDrawerCategoryPills(val) {
+      const norm = String(val || "").trim().toLowerCase();
+      $("txDrawerCatGrid").querySelectorAll("[data-drawer-cat]").forEach((btn) => {
+        btn.classList.toggle("picked", (btn.dataset.drawerCat || "").toLowerCase() === norm && norm.length > 0);
+      });
+      $("txDrawerCatClear").classList.toggle("hidden", !norm);
+    }
+
+    function closeTxDrawer() {
+      const wasOpen = txState.expandedId !== null;
+      txState.expandedId = null;
+      $("txDrawer")?.classList.remove("open");
+      $("txDrawerBackdrop")?.classList.remove("open");
+      $("txDrawer")?.setAttribute("aria-hidden", "true");
+      $("txDrawerBackdrop")?.setAttribute("aria-hidden", "true");
+      if (wasOpen) {
+        document.querySelectorAll("tr.tx-row.expanded").forEach((r) => r.classList.remove("expanded"));
+      }
+    }
+
+    function openTxDrawer(txId, base) {
+      const idx = txState.items.findIndex((item) => item.id === txId);
+      if (idx < 0) {
+        closeTxDrawer();
+        return;
+      }
+      const t = txState.items[idx];
+      const baseCcy = base || appState?.config?.baseCurrency || "RON";
+      txState.expandedId = t.id;
+
+      document.querySelectorAll("tr.tx-row").forEach((r) => {
+        r.classList.toggle("expanded", r.dataset.txRow === t.id);
+      });
+
+      const merchant = t.merchant || t.description || "Transaction";
+      const desc = t.description && t.description !== t.merchant ? t.description : "";
+      const sign = t.amount >= 0 ? "+" : "";
+      const amtCls = t.amount >= 0 ? "inflow" : "outflow";
+      const showBase = t.currency !== baseCcy && t.amountBase !== null;
+      const baseSign = (t.amountBase || 0) >= 0 ? "+" : "";
+
+      $("txDrawerPos").textContent = (idx + 1) + " / " + txState.items.length;
+      $("txDrawerPrevBtn").disabled = idx <= 0;
+      $("txDrawerNextBtn").disabled = idx >= txState.items.length - 1;
+      $("txDrawerSaveNextBtn").classList.toggle("hidden", idx >= txState.items.length - 1);
+
+      $("txDrawerHero").innerHTML =
+        '<div class="tx-drawer-hero-top">' +
+          '<div class="tx-drawer-merchant-wrap">' +
+            renderBankLogo(t.bankName, t.entityCountry || "", null, "sm") +
+            '<div style="min-width:0">' +
+              '<div class="tx-drawer-merchant">' + escapeHtml(merchant) + '</div>' +
+              '<div class="tx-drawer-meta tabular">' +
+                '<span class="mono">' + escapeHtml(t.date) + '</span>' +
+                '<span>·</span>' +
+                '<span class="entity-dot" style="background:' + escapeHtml(t.entityColor || "#71717A") + '"></span>' +
+                '<span>' + escapeHtml(t.accountAlias) + '</span>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="tx-drawer-amt-col tabular">' +
+            '<div class="tx-drawer-amt ' + amtCls + '">' + sign + fmtNumSafe(t.amount, t.currency) + '</div>' +
+            (showBase ? '<div class="tx-drawer-base">' + baseSign + fmtNumSafe(t.amountBase, baseCcy) + '</div>' : '') +
+          '</div>' +
+        '</div>' +
+        (desc ? '<div class="tx-drawer-raw">' + escapeHtml(desc) + '</div>' : '');
+
+      const cats = getTxDrawerCategories();
+      $("txDrawerCatGrid").innerHTML = cats.map((c) => {
+        const picked = (t.category || "").toLowerCase() === c.toLowerCase();
+        return '<button type="button" class="quick-cat-chip' + (picked ? " picked" : "") + '" data-drawer-cat="' + escapeHtml(c) + '">' + escapeHtml(c) + '</button>';
+      }).join("");
+      $("txDrawerCatGrid").querySelectorAll("[data-drawer-cat]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const picked = btn.dataset.drawerCat || "";
+          const cur = $("txDrawerCatInput").value.trim();
+          const next = cur.toLowerCase() === picked.toLowerCase() ? "" : picked;
+          $("txDrawerCatInput").value = next;
+          syncTxDrawerCategoryPills(next);
+        });
+      });
+
+      $("txDrawerCatInput").value = t.category || "";
+      syncTxDrawerCategoryPills(t.category || "");
+      $("txDrawerTagsInput").value = (t.tags || []).join(", ");
+      $("txDrawerNotesInput").value = t.notes || "";
+      $("txDrawerTransferCheck").checked = Boolean(t.isInternalTransfer);
+      $("txDrawerRuleToggle").checked = false;
+      $("txDrawerRuleWrap").classList.add("hidden");
+      $("txDrawerRulePattern").value = (t.merchant || "").trim();
+
+      $("txDrawerBackdrop").classList.add("open");
+      $("txDrawer").classList.add("open");
+      $("txDrawerBackdrop").setAttribute("aria-hidden", "false");
+      $("txDrawer").setAttribute("aria-hidden", "false");
+    }
+
+    async function saveTxDrawer(advanceNext) {
+      if (txDrawerSaving || !txState.expandedId) return;
+      const txId = txState.expandedId;
+      const curIdx = txState.items.findIndex((item) => item.id === txId);
+      const nextId = advanceNext && curIdx >= 0 && curIdx + 1 < txState.items.length
+        ? txState.items[curIdx + 1].id
+        : null;
+
+      const cat = $("txDrawerCatInput").value.trim();
+      const tagsRaw = $("txDrawerTagsInput").value;
+      const tags = tagsRaw.split(",").map((s) => s.trim()).filter(Boolean);
+      const notes = $("txDrawerNotesInput").value.trim();
+      const isInternalTransfer = $("txDrawerTransferCheck").checked;
+      const withRule = $("txDrawerRuleToggle").checked;
+      const rulePattern = ($("txDrawerRulePattern").value || "").trim();
+
+      if (withRule && !cat) {
+        showToast("Category needed", "Pick or enter a category before creating an auto-rule", "warn");
+        return;
+      }
+      if (withRule && rulePattern.length < 3) {
+        showToast("Pattern too short", "Enter at least 3 characters for the auto-rule", "warn");
+        return;
+      }
+
+      txDrawerSaving = true;
+      $("txDrawerSaveBtn").disabled = true;
+      $("txDrawerSaveNextBtn").disabled = true;
+      try {
+        const res = await api("POST", "/api/transactions/update", {
+          transactionId: txId,
+          category: cat || null,
+          tags,
+          notes: notes || null,
+          isInternalTransfer,
+          createRule: withRule ? { matchMerchant: rulePattern } : null,
+        });
+        if (res.ruleCreated) {
+          showToast(
+            "Saved + rule created",
+            res.rulesMatched > 0 ? res.rulesMatched + " other transactions matched" : "Future syncs will auto-tag",
+            "ok"
+          );
+          if (txState.rulesOpen) await loadRules();
+        } else {
+          showToast("Transaction updated", cat || "Saved", "ok");
+        }
+        txState.expandedId = nextId;
+        await Promise.all([loadTransactions(false), refreshStatus()]);
+        if (nextId && txState.items.some((item) => item.id === nextId)) {
+          openTxDrawer(nextId);
+        } else if (advanceNext && txState.onlyUncategorized && txState.items.length > 0) {
+          openTxDrawer(txState.items[Math.min(curIdx, txState.items.length - 1)].id);
+        } else {
+          closeTxDrawer();
+        }
+      } catch (e) {
+        showToast("Update failed", e.message, "err");
+      } finally {
+        txDrawerSaving = false;
+        $("txDrawerSaveBtn").disabled = false;
+        $("txDrawerSaveNextBtn").disabled = false;
+      }
+    }
+
+    $("txDrawerCatInput").addEventListener("input", (e) => {
+      syncTxDrawerCategoryPills(e.target.value);
+    });
+    $("txDrawerCatClear").addEventListener("click", () => {
+      $("txDrawerCatInput").value = "";
+      syncTxDrawerCategoryPills("");
+      $("txDrawerCatInput").focus();
+    });
+    $("txDrawerRuleToggle").addEventListener("change", (e) => {
+      const on = e.target.checked;
+      $("txDrawerRuleWrap").classList.toggle("hidden", !on);
+      if (on) $("txDrawerRulePattern").focus();
+    });
+    $("txDrawerCloseBtn").addEventListener("click", closeTxDrawer);
+    $("txDrawerCancelBtn").addEventListener("click", closeTxDrawer);
+    $("txDrawerBackdrop").addEventListener("click", closeTxDrawer);
+    $("txDrawerSaveBtn").addEventListener("click", () => saveTxDrawer(false));
+    $("txDrawerSaveNextBtn").addEventListener("click", () => saveTxDrawer(true));
+    $("txDrawerPrevBtn").addEventListener("click", () => {
+      const idx = txState.items.findIndex((item) => item.id === txState.expandedId);
+      if (idx > 0) openTxDrawer(txState.items[idx - 1].id);
+    });
+    $("txDrawerNextBtn").addEventListener("click", () => {
+      const idx = txState.items.findIndex((item) => item.id === txState.expandedId);
+      if (idx >= 0 && idx < txState.items.length - 1) openTxDrawer(txState.items[idx + 1].id);
+    });
+    window.addEventListener("keydown", (e) => {
+      if (!txState.expandedId) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeTxDrawer();
+        return;
+      }
+      const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        const idx = txState.items.findIndex((item) => item.id === txState.expandedId);
+        if (idx > 0) {
+          e.preventDefault();
+          openTxDrawer(txState.items[idx - 1].id);
+        }
+      } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        const idx = txState.items.findIndex((item) => item.id === txState.expandedId);
+        if (idx >= 0 && idx < txState.items.length - 1) {
+          e.preventDefault();
+          openTxDrawer(txState.items[idx + 1].id);
+        }
+      }
+    });
+
     function renderTxRows(base) {
       const tbody = $("txTbody");
       if (txState.items.length === 0) {
+        closeTxDrawer();
         tbody.innerHTML = '<tr><td colspan="5" class="body-sm">No transactions match the current filters.</td></tr>';
         return;
       }
@@ -6568,7 +7233,7 @@ export function renderWizardHtml(params: {
           ? '<span class="cat-pill" title="Internal Transfer"><span>Transfer</span></span>'
           : t.category
             ? '<span class="cat-pill" title="' + escapeHtml(catTitle) + '"><span>' + escapeHtml(t.category) + '</span></span>'
-            : '<span class="cat-pill uncat" title="Uncategorized"><span class="dot warn" aria-hidden="true"></span><span>Uncat</span></span>';
+            : '<span class="cat-pill uncat" title="Uncategorized — click row to assign"><span>Uncat</span></span>';
 
         const tagsHtml = (t.tags && t.tags.length > 0)
           ? '<span class="tx-tags"><span class="tx-tag">#' + escapeHtml(t.tags[0]) + (t.tags.length > 1 ? ' +' + (t.tags.length - 1) : '') + '</span></span>'
@@ -6584,7 +7249,7 @@ export function renderWizardHtml(params: {
                   '<span class="tx-merchant" title="' + escapeHtml(merchant) + '">' + escapeHtml(merchant) + '</span>' +
                   (desc ? '<span class="tx-desc-inline" title="' + escapeHtml(desc) + '">· ' + escapeHtml(desc) + '</span>' : '') +
                   tagsHtml +
-                  uiIcon("expand_more", "tx-row-chev") +
+                  uiIcon("chevron_right", "tx-row-chev") +
                 '</div>' +
               '</div>' +
             '</td>' +
@@ -6601,152 +7266,30 @@ export function renderWizardHtml(params: {
             '</td>' +
           '</tr>'
         );
-
-        if (isExp) {
-          const defaultRulePattern = (t.merchant || "").trim();
-          const chipList = QUICK_CATEGORIES.slice(0, 6);
-          const chipsHtml = chipList.map((c) => {
-            const picked = (t.category || "").toLowerCase() === c.toLowerCase();
-            return '<button type="button" class="quick-cat-chip' + (picked ? " picked" : "") + '" data-quick-cat="' + escapeHtml(c) + '">' + escapeHtml(c) + '</button>';
-          }).join("");
-
-          htmlParts.push(
-            '<tr class="tx-editor-row">' +
-              '<td colspan="5">' +
-                '<div class="tx-editor-box" data-tx-editor="' + escapeHtml(t.id) + '">' +
-                  (desc ? '<div class="body-sm" style="margin-bottom:8px;color:var(--muted-ink)"><strong style="color:var(--ink)">' + escapeHtml(t.date) + '</strong> · ' + escapeHtml(t.accountAlias) + ' · ' + escapeHtml(desc) + '</div>' : '') +
-                  '<div class="tx-editor-cols">' +
-                    '<div class="field">' +
-                      '<span class="tx-ed-lbl">Category</span>' +
-                      '<input type="text" class="tx-ed-cat" list="txCategorySuggestions" value="' + escapeHtml(t.category || "") + '" placeholder="Select or type category..." />' +
-                      '<div class="quick-cat-row">' + chipsHtml + '</div>' +
-                    '</div>' +
-                    '<div class="tx-editor-stack">' +
-                      '<label class="field">' +
-                        '<span class="tx-ed-lbl">Tags</span>' +
-                        '<input type="text" class="tx-ed-tags" value="' + escapeHtml((t.tags || []).join(", ")) + '" placeholder="e.g. deductible, uk-vat, q4" />' +
-                      '</label>' +
-                      '<label class="field">' +
-                        '<span class="tx-ed-lbl">Notes</span>' +
-                        '<input type="text" class="tx-ed-notes" value="' + escapeHtml(t.notes || "") + '" placeholder="Add internal ledger note..." />' +
-                      '</label>' +
-                      '<label class="field">' +
-                        '<span class="tx-ed-lbl">Auto-rule match (for Save + Auto-rule)</span>' +
-                        '<input type="text" class="tx-ed-rule-pattern" value="' + escapeHtml(defaultRulePattern) + '" placeholder="Merchant text to match future rows..." />' +
-                      '</label>' +
-                    '</div>' +
-                  '</div>' +
-                  '<div class="tx-editor-foot">' +
-                    '<label class="tx-check-pill">' +
-                      '<input type="checkbox" class="tx-ed-transfer"' + (t.isInternalTransfer ? " checked" : "") + ' />' +
-                      '<span>Internal transfer</span>' +
-                    '</label>' +
-                    '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">' +
-                      '<button type="button" class="btn-ghost-txt tx-ed-cancel">Cancel</button>' +
-                      '<button type="button" class="btn btn-sm tx-ed-save-rule" title="Save and create a literal substring rule matching the pattern above">Save + Auto-rule</button>' +
-                      '<button type="button" class="btn btn-sm btn-obsidian tx-ed-save">Save</button>' +
-                    '</div>' +
-                  '</div>' +
-                '</div>' +
-              '</td>' +
-            '</tr>'
-          );
-        }
       }
 
       tbody.innerHTML = htmlParts.join("");
 
       tbody.querySelectorAll("[data-tx-row]").forEach((row) => {
-        const toggleRow = () => {
+        const inspectRow = () => {
           const id = row.dataset.txRow;
-          txState.expandedId = txState.expandedId === id ? null : id;
-          renderTxRows(base);
+          if (txState.expandedId === id) {
+            closeTxDrawer();
+          } else {
+            openTxDrawer(id, base);
+          }
         };
-        row.addEventListener("click", toggleRow);
+        row.addEventListener("click", inspectRow);
         row.addEventListener("keydown", (e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            toggleRow();
+            inspectRow();
           }
         });
       });
 
-      const editor = tbody.querySelector("[data-tx-editor]");
-      if (editor) {
-        const txId = editor.dataset.txEditor;
-        const catInput = editor.querySelector(".tx-ed-cat");
-        const saveBtn = editor.querySelector(".tx-ed-save");
-        const ruleBtn = editor.querySelector(".tx-ed-save-rule");
-        let saving = false;
-
-        editor.querySelectorAll("[data-quick-cat]").forEach((chip) => {
-          chip.addEventListener("click", () => {
-            catInput.value = chip.dataset.quickCat || "";
-            editor.querySelectorAll("[data-quick-cat]").forEach((c) => {
-              c.classList.toggle("picked", c === chip);
-            });
-          });
-        });
-
-        const saveEditor = async (withRule) => {
-          if (saving) return;
-          const cat = catInput.value.trim();
-          const tagsRaw = editor.querySelector(".tx-ed-tags").value;
-          const tags = tagsRaw.split(",").map((s) => s.trim()).filter(Boolean);
-          const notes = editor.querySelector(".tx-ed-notes").value.trim();
-          const isInternalTransfer = editor.querySelector(".tx-ed-transfer").checked;
-          const rulePattern = (editor.querySelector(".tx-ed-rule-pattern")?.value || "").trim();
-          if (withRule && !cat) {
-            showToast("Category needed", "Enter a category before creating an auto-rule", "warn");
-            return;
-          }
-          if (withRule && rulePattern.length < 3) {
-            showToast("Pattern too short", "Enter at least 3 specific characters for the auto-rule", "warn");
-            return;
-          }
-          saving = true;
-          if (saveBtn) saveBtn.disabled = true;
-          if (ruleBtn) ruleBtn.disabled = true;
-          try {
-            const res = await api("POST", "/api/transactions/update", {
-              transactionId: txId,
-              category: cat || null,
-              tags,
-              notes: notes || null,
-              isInternalTransfer,
-              createRule: withRule
-                ? { matchMerchant: rulePattern }
-                : null,
-            });
-            txState.expandedId = null;
-            if (res.ruleCreated) {
-              showToast(
-                "Saved + rule created",
-                res.rulesMatched > 0 ? res.rulesMatched + " other transactions matched" : "Future syncs will auto-tag",
-                "ok"
-              );
-              if (txState.rulesOpen) await loadRules();
-            } else {
-              showToast("Transaction updated", cat || "Saved", "ok");
-            }
-            await Promise.all([loadTransactions(false), refreshStatus()]);
-          } catch (e) {
-            showToast("Update failed", e.message, "err");
-          } finally {
-            saving = false;
-            if (saveBtn) saveBtn.disabled = false;
-            if (ruleBtn) ruleBtn.disabled = false;
-          }
-        };
-
-        editor.querySelector(".tx-ed-cancel").addEventListener("click", () => {
-          txState.expandedId = null;
-          renderTxRows(base);
-        });
-        saveBtn.addEventListener("click", () => saveEditor(false));
-        if (ruleBtn) {
-          ruleBtn.addEventListener("click", () => saveEditor(true));
-        }
+      if (txState.expandedId && !txState.items.some((item) => item.id === txState.expandedId)) {
+        closeTxDrawer();
       }
     }
 
@@ -6789,13 +7332,13 @@ export function renderWizardHtml(params: {
     });
     $("txPrevBtn").addEventListener("click", () => {
       txState.offset = Math.max(0, txState.offset - txState.limit);
-      txState.expandedId = null;
+      closeTxDrawer();
       loadTransactions(false);
     });
     $("txNextBtn").addEventListener("click", () => {
       if (txState.offset + txState.limit < txState.totalMatches) {
         txState.offset += txState.limit;
-        txState.expandedId = null;
+        closeTxDrawer();
         loadTransactions(false);
       }
     });
@@ -6878,7 +7421,7 @@ export function renderWizardHtml(params: {
         $("txDateTo").classList.add("hidden");
       }
       txState.offset = 0;
-      txState.expandedId = null;
+      closeTxDrawer();
       switchStep("transactions");
     }
 
@@ -6906,11 +7449,11 @@ export function renderWizardHtml(params: {
       }
 
       const W = 800;
-      const H = 220;
-      const padL = 12;
-      const padR = 42;
-      const padT = 18;
-      const padB = 34;
+      const H = 158;
+      const padL = 10;
+      const padR = 40;
+      const padT = 12;
+      const padB = 26;
       const plotW = W - padL - padR;
       const plotH = H - padT - padB;
 
@@ -6957,7 +7500,7 @@ export function renderWizardHtml(params: {
             '<rect class="chart-col-hit" x="' + (padL + slotW * i + 2).toFixed(1) + '" y="' + padT + '" width="' + Math.max(10, slotW - 4).toFixed(1) + '" height="' + (plotH + padB - 4) + '" rx="6" fill="transparent" />' +
             '<rect x="' + inX.toFixed(1) + '" y="' + inY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + inH.toFixed(1) + '" rx="2.5" fill="#0a0a0a" pointer-events="none" />' +
             '<rect x="' + outX.toFixed(1) + '" y="' + outY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + outH.toFixed(1) + '" rx="2.5" fill="#d4d4d8" pointer-events="none" />' +
-            '<text class="chart-x-lbl" x="' + cx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="' + (isLast ? "600" : "400") + '" fill="' + (isLast ? "#0a0a0a" : "#71717a") + '" pointer-events="none">' + escapeHtml(fmtShortMonth(m.month)) + '</text>' +
+            '<text class="chart-x-lbl" x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="' + (isLast ? "600" : "400") + '" fill="' + (isLast ? "#0a0a0a" : "#71717a") + '" pointer-events="none">' + escapeHtml(fmtShortMonth(m.month)) + '</text>' +
           '</g>'
         );
       }
@@ -7018,7 +7561,7 @@ export function renderWizardHtml(params: {
       $("repScopeTag").textContent = scopeParts.join(" · ");
 
       const uncatCount = Number(data.uncategorizedCount || 0);
-      $("repUncatDot").className = uncatCount > 0 ? "dot warn" : "dot ok";
+      $("repUncatDot").className = uncatCount > 0 ? "rep-uncat-ring" : "rep-uncat-ring clean";
       $("repUncatBanner").textContent = uncatCount > 0 ? uncatCount + " uncategorized" : "All categorized";
       $("repUncatBannerBtn").onclick = () => {
         if (uncatCount > 0) {
@@ -7121,9 +7664,9 @@ export function renderWizardHtml(params: {
       // Money Flow, Primary Hubs, Corridors & Pockets Topology
       renderMoneyFlow(data.moneyFlow, cf.trends, cf.period, base);
 
-      // Spending by category
+      // Spending by category (Top 6 compact)
       $("repCatTotalLabel").textContent = totalOut > 0 ? "-" + fmtNum(totalOut, base) : "No spend";
-      const cats = (cf.expensesByCategory || []).slice(0, 8);
+      const cats = (cf.expensesByCategory || []).slice(0, 6);
       const catWrap = $("repCategoryList");
       if (cats.length === 0) {
         catWrap.innerHTML = '<span class="body-sm">No expenses recorded in this period.</span>';
@@ -7155,8 +7698,8 @@ export function renderWizardHtml(params: {
         });
       }
 
-      // Top merchants (Stitch ranked editorial rows)
-      const merch = (cf.topMerchants || []).slice(0, 8);
+      // Top merchants (Top 6 compact editorial rows)
+      const merch = (cf.topMerchants || []).slice(0, 6);
       const merchWrap = $("repMerchantList");
       if (merch.length === 0) {
         merchWrap.innerHTML = '<span class="body-sm">No merchant spend in this period.</span>';
@@ -7245,10 +7788,10 @@ export function renderWizardHtml(params: {
       } else {
         recBody.innerHTML = rec.items.map((r) =>
           '<tr>' +
-            '<td><div class="title-md">' + escapeHtml(r.merchant) + '</div><div class="label-sm">' + escapeHtml(r.accountAlias) + '</div></td>' +
-            '<td class="col-hide-sm"><span class="cat-pill' + (r.category ? "" : " uncat") + '">' + escapeHtml(r.category || "Uncategorized") + '</span></td>' +
+            '<td><div style="font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis">' + escapeHtml(r.merchant) + '</div><div class="rec-merchant-sub">' + escapeHtml(r.accountAlias) + '</div></td>' +
+            '<td class="col-hide-sm"><span class="cat-pill' + (r.category ? "" : " uncat") + '"><span>' + escapeHtml(r.category || "Uncat") + '</span></span></td>' +
             '<td class="body-sm" style="text-transform:capitalize">' + escapeHtml(r.cadence) + '</td>' +
-            '<td class="num mono tabular col-hide-sm" style="color:var(--muted-ink)">' + escapeHtml(r.nextExpectedDate) + '</td>' +
+            '<td class="num mono tabular col-hide-sm" style="color:var(--muted-ink)" title="' + escapeHtml(r.nextExpectedDate) + '">' + escapeHtml(fmtCompactTxDate(r.nextExpectedDate)) + '</td>' +
             '<td class="num tabular" style="font-weight:600">' + fmtNumSafe(r.estimatedMonthlyBase, base) + '</td>' +
             '<td class="num tabular body-sm col-hide-sm">' + fmtNumSafe(r.estimatedAnnualBase, base) + '</td>' +
           '</tr>'
@@ -7319,14 +7862,14 @@ export function renderWizardHtml(params: {
       const buckets = mf.buckets || [];
 
       const hubsHtml = hubs.length === 0
-        ? '<div class="body-sm">Pin a primary checking account in Accounts to track your main cashflow hub.</div>'
-        : hubs.slice(0, 6).map((h) => {
+        ? '<div class="body-sm">Pin a primary checking account in Accounts to track your main hub.</div>'
+        : hubs.slice(0, 4).map((h) => {
             const routedOut = Number(h.internalOutBase || 0);
             const routedIn = Number(h.internalInBase || 0);
             return '<div class="flow-node" data-flow-acc="' + escapeHtml(h.id) + '">' +
               '<div class="flow-node-top">' +
-                '<div style="display:flex;align-items:center;gap:8px;min-width:0">' +
-                  renderBankLogo(h.bankName, "", null, "sm") +
+                '<div style="display:flex;align-items:center;gap:7px;min-width:0">' +
+                  renderBankLogo(h.bankName, "", null, "xs") +
                   '<span class="flow-node-name">' + escapeHtml(h.alias) + '</span>' +
                 '</div>' +
                 (h.isPrimary ? '<span class="acc-role-pill primary">Primary</span>' : '<span class="acc-role-pill">' + escapeHtml(h.currency) + '</span>') +
@@ -7334,51 +7877,49 @@ export function renderWizardHtml(params: {
               '<div class="flow-node-stats tabular">' +
                 '<span>In <strong>+' + fmtNumSafe(h.externalInflowBase, base) + '</strong></span>' +
                 '<span>Out <strong>-' + fmtNumSafe(h.externalOutflowBase, base) + '</strong></span>' +
+                (routedOut > 0 || routedIn > 0
+                  ? '<span>Int +' + fmtNumSafe(routedIn, base) + '/-' + fmtNumSafe(routedOut, base) + '</span>'
+                  : '') +
               '</div>' +
-              (routedOut > 0 || routedIn > 0
-                ? '<div class="flow-node-stats tabular"><span>Routed internally: +' + fmtNumSafe(routedIn, base) + ' / -' + fmtNumSafe(routedOut, base) + '</span></div>'
-                : '') +
             '</div>';
           }).join("");
 
-      const corridorsHtml = corridors.length === 0
-        ? '<div class="body-sm">No paired transfers between accounts in this period. Transfers between your currencies, banks, and pockets are matched automatically.</div>'
-        : corridors.slice(0, 8).map((c) => {
-            const kindLbl = CORRIDOR_KIND_LBL[c.kind] || "Internal";
-            const fxDetail = c.fromCurrency !== c.toCurrency
-              ? fmtNumSafe(c.nativeOut, c.fromCurrency) + " -> " + fmtNumSafe(c.nativeIn, c.toCurrency)
-              : fmtNumSafe(c.amountBase, base);
-            return '<div class="flow-corridor">' +
-              '<div class="flow-corridor-route">' +
-                '<span class="flow-corridor-end" title="' + escapeHtml(c.fromAlias) + '">' + escapeHtml(c.fromAlias) + '</span>' +
-                '<span class="flow-corridor-arrow">-&gt;</span>' +
-                '<span class="flow-corridor-end" title="' + escapeHtml(c.toAlias) + '">' + escapeHtml(c.toAlias) + '</span>' +
-              '</div>' +
-              '<div class="flow-corridor-meta tabular">' +
-                '<span class="flow-kind-tag">' + escapeHtml(kindLbl) + ' · ' + c.count + 'x</span>' +
-                '<strong style="color:var(--ink)">' + escapeHtml(fxDetail) + '</strong>' +
-              '</div>' +
-            '</div>';
-          }).join("");
+      const corridorsHtml = corridors.slice(0, 6).map((c) => {
+        const kindLbl = CORRIDOR_KIND_LBL[c.kind] || "Internal";
+        const fxDetail = c.fromCurrency !== c.toCurrency
+          ? fmtNumSafe(c.nativeOut, c.fromCurrency) + " -> " + fmtNumSafe(c.nativeIn, c.toCurrency)
+          : fmtNumSafe(c.amountBase, base);
+        return '<div class="flow-corridor">' +
+          '<div class="flow-corridor-route">' +
+            '<span class="flow-corridor-end" title="' + escapeHtml(c.fromAlias) + '">' + escapeHtml(c.fromAlias) + '</span>' +
+            '<span class="flow-corridor-arrow">-&gt;</span>' +
+            '<span class="flow-corridor-end" title="' + escapeHtml(c.toAlias) + '">' + escapeHtml(c.toAlias) + '</span>' +
+          '</div>' +
+          '<div class="flow-corridor-meta tabular">' +
+            '<span class="flow-kind-tag">' + escapeHtml(kindLbl) + ' · ' + c.count + 'x</span>' +
+            '<strong style="color:var(--ink)">' + escapeHtml(fxDetail) + '</strong>' +
+          '</div>' +
+        '</div>';
+      }).join("");
 
       const bucketsHtml = buckets.length === 0
-        ? '<div class="body-sm">Tag accounts as Pocket, Savings, Portfolio, or Loan in Accounts to track where your money is parked.</div>'
-        : buckets.slice(0, 8).map((b) => {
+        ? '<div class="body-sm">Tag accounts as Pocket, Savings, Portfolio, or Loan in Accounts.</div>'
+        : buckets.slice(0, 6).map((b) => {
             const roleLbl = (ACC_ROLE_CFG[b.accountType] || ACC_ROLE_CFG.other).short;
             const stats = [];
             if (b.fundedFromHubBase > 0) stats.push('Funded <strong>+' + fmtNumSafe(b.fundedFromHubBase, base) + '</strong>');
-            if (b.returnedToHubBase > 0) stats.push('Returned <strong>-' + fmtNumSafe(b.returnedToHubBase, base) + '</strong>');
-            if (b.spentDirectlyBase > 0) stats.push('Paid out <strong>-' + fmtNumSafe(b.spentDirectlyBase, base) + '</strong>');
+            if (b.returnedToHubBase > 0) stats.push('Ret <strong>-' + fmtNumSafe(b.returnedToHubBase, base) + '</strong>');
+            if (b.spentDirectlyBase > 0) stats.push('Paid <strong>-' + fmtNumSafe(b.spentDirectlyBase, base) + '</strong>');
+            stats.push('Bal <strong>' + fmtNumSafe(b.balance, b.currency) + '</strong>');
             return '<div class="flow-node" data-flow-acc="' + escapeHtml(b.id) + '">' +
               '<div class="flow-node-top">' +
-                '<div style="display:flex;align-items:center;gap:8px;min-width:0">' +
-                  renderBankLogo(b.bankName, "", null, "sm") +
+                '<div style="display:flex;align-items:center;gap:7px;min-width:0">' +
+                  renderBankLogo(b.bankName, "", null, "xs") +
                   '<span class="flow-node-name">' + escapeHtml(b.alias) + '</span>' +
                 '</div>' +
                 '<span class="acc-role-pill ' + escapeHtml(b.accountType) + '">' + escapeHtml(roleLbl) + '</span>' +
               '</div>' +
-              (stats.length > 0 ? '<div class="flow-node-stats tabular">' + stats.join("") + '</div>' : '') +
-              '<div class="flow-node-stats tabular"><span>Current: <strong>' + fmtNumSafe(b.balance, b.currency) + '</strong></span>' + (b.notes ? '<span>· ' + escapeHtml(b.notes) + '</span>' : '') + '</div>' +
+              '<div class="flow-node-stats tabular">' + stats.join("") + (b.notes ? '<span>· ' + escapeHtml(b.notes) + '</span>' : '') + '</div>' +
             '</div>';
           }).join("");
 
@@ -7391,10 +7932,12 @@ export function renderWizardHtml(params: {
           '<div class="flow-col-head"><span>2. Pockets, savings &amp; loans</span><span class="mono">' + buckets.length + '</span></div>' +
           bucketsHtml +
         '</div>' +
-        '<div class="flow-col flow-col-wide">' +
-          '<div class="flow-col-head"><span>3. Internal corridors (deduplicated)</span><span class="mono">' + corridors.length + '</span></div>' +
-          corridorsHtml +
-        '</div>';
+        (corridors.length > 0
+          ? '<div class="flow-col flow-col-wide">' +
+              '<div class="flow-col-head"><span>3. Internal corridors (deduplicated)</span><span class="mono">' + corridors.length + '</span></div>' +
+              corridorsHtml +
+            '</div>'
+          : '');
 
       grid.querySelectorAll("[data-flow-acc]").forEach((el) => {
         const openAcc = () => {
@@ -7508,7 +8051,7 @@ export function renderWizardHtml(params: {
       try {
         await api("POST", "/api/demo/clear");
         showToast("Demo data removed", "Showing your real accounts only", "info");
-        txState.expandedId = null;
+        closeTxDrawer();
         txState.offset = 0;
         repState.data = null;
         await refreshStatus();
@@ -7711,7 +8254,7 @@ export function renderWizardHtml(params: {
       const FEATHER = 18;
       const FEATHER_SQ = FEATHER * FEATHER;
       const TEXT_SEL = "header, .page-head, .entity-bar, h1, h2";
-      const COMP_SEL = ".rail-card, .card, .card-flush, .obsidian-card, .entity-composer, .guide-card, .tx-summary-grid, .metric-tile, .prompt-grid, .prompt-card, .toast";
+      const COMP_SEL = ".rail-card, .card, .card-flush, .obsidian-card, .entity-composer, .guide-card, .tx-summary-grid, .metric-tile, .prompt-grid, .prompt-card, .toast, .tx-drawer, .tx-drawer-backdrop";
       const ALL_EXCLUDE = TEXT_SEL + ", " + COMP_SEL;
       let exclusions = [];
       let exclusionsDirty = true;
