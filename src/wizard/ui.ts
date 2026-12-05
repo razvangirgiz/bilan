@@ -79,78 +79,70 @@ export function renderWizardHtml(params: {
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --canvas: #fafafa;
-      --surface: #ffffff;
-      --surface-subtle: #f4f4f5;
-      --hairline: #e4e4e7;
-      --hairline-strong: #d4d4d8;
-      --obsidian: #0a0a0a;
-      --on-obsidian: #ffffff;
+      color-scheme: dark;
+      --canvas: #0a0a0a;
+      --surface: #0d0d0f;
+      --surface-subtle: #151517;
+      --surface-inset: #111113;
+      --surface-head: #101012;
+      --hairline: #1c1c1f;
+      --hairline-strong: #2e2e33;
+      --primary: #fafafa;
+      --on-primary: #0a0a0a;
+      --primary-hover: #e4e4e7;
+      --obsidian: #0d0d0f;
+      --on-obsidian: #fafafa;
       --obsidian-muted: #a1a1aa;
-      --obsidian-surface: #18181b;
+      --obsidian-surface: #1c1c20;
       --on-obsidian-surface: #f4f4f5;
-      --ink: #0a0a0a;
-      --muted-ink: #71717a;
-      --swiss-cobalt: #0a0a0a;
-      --on-swiss-cobalt: #ffffff;
+      --ink: #fafafa;
+      --ink-soft: #d4d4d8;
+      --muted-ink: #a1a1aa;
+      --swiss-cobalt: #fafafa;
+      --on-swiss-cobalt: #0a0a0a;
       --cobalt-bright: #d4d4d8;
-      --cobalt-tint: #f4f4f5;
-      --on-cobalt-tint: #0a0a0a;
-      --success: #18181b;
-      --success-ink: #27272a;
-      --success-tint: #f4f4f5;
-      --on-success-tint: #0a0a0a;
-      --live-dot: #16a34a;
-      --warning: #a16207;
-      --warning-tint: #fefce8;
-      --on-warning-tint: #422006;
-      --error: #dc2626;
-      --error-ink: #b91c1c;
-      --error-tint: #fef2f2;
-      --on-error-tint: #450a0a;
+      --cobalt-tint: #18181b;
+      --on-cobalt-tint: #fafafa;
+      --success: #fafafa;
+      --success-ink: #d4d4d8;
+      --success-tint: #18181b;
+      --on-success-tint: #e4e4e7;
+      --live-dot: #d4d4d8;
+      --warning: #e3a008;
+      --warning-tint: #1f1a0b;
+      --on-warning-tint: #f2c14e;
+      --error: #ef4444;
+      --error-ink: #f87171;
+      --error-tint: #2a1212;
+      --on-error-tint: #fca5a5;
       --font-display: "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, sans-serif;
       --font-body: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-      --r-sm: 4px;
-      --r: 6px;
-      --r-md: 8px;
-      --r-lg: 12px;
+      --r-sm: 6px;
+      --r: 8px;
+      --r-md: 12px;
+      --r-lg: 14px;
       --r-full: 9999px;
       --ease-state: cubic-bezier(0.2, 0, 0, 1);
     }
 
     * { box-sizing: border-box; }
-    ::selection { background: #0a0a0a; color: #ffffff; }
-    *:focus-visible { outline: 2px solid #0a0a0a; outline-offset: 2px; }
+    ::selection { background: #fafafa; color: #0a0a0a; }
+    *:focus-visible { outline: 2px solid #fafafa; outline-offset: 2px; }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: #e4e4e7; border-radius: 9999px; }
-    ::-webkit-scrollbar-thumb:hover { background: #a1a1aa; }
+    ::-webkit-scrollbar-thumb { background: #2e2e33; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #52525b; }
     html, body {
       margin: 0;
       padding: 0;
       min-height: 100%;
       background-color: var(--canvas);
-      background-image: radial-gradient(#d4d4d8 1px, transparent 1px);
-      background-size: 20px 20px;
       color: var(--ink);
       font-family: var(--font-body);
       font-size: 14px;
       line-height: 20px;
       -webkit-font-smoothing: antialiased;
-    }
-
-    body.dot-canvas-ready {
-      background-image: none;
-    }
-
-    #dotField {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-      z-index: 0;
     }
 
     .ms {
@@ -170,7 +162,7 @@ export function renderWizardHtml(params: {
       display: block;
     }
     .btn-confirm {
-      border-color: var(--error) !important;
+      border-color: #7f1d1d !important;
       background: var(--error-tint) !important;
       color: var(--error-ink) !important;
     }
@@ -218,32 +210,12 @@ export function renderWizardHtml(params: {
     .mono { font-family: var(--font-mono); font-size: 12px; line-height: 18px; }
     .hidden { display: none !important; }
 
-    /* Top Sticky Bar */
-    .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 30;
-      background: rgba(255, 255, 255, 0.86);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--hairline);
-    }
-
-    .topbar-inner {
-      max-width: 1152px;
-      margin: 0 auto;
-      padding: 0 16px;
-      height: 56px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-
     .brand {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: 9px;
+      align-self: flex-start;
+      padding: 4px 10px;
       text-decoration: none;
       color: var(--ink);
       border-radius: var(--r);
@@ -253,76 +225,36 @@ export function renderWizardHtml(params: {
     .brand:focus-visible { outline: 2px solid var(--swiss-cobalt); outline-offset: 2px; }
     .brand-word {
       font-family: var(--font-display);
-      font-size: 18px;
+      font-size: 19px;
       line-height: 24px;
       letter-spacing: -0.25px;
       font-weight: 600;
     }
 
-    .top-right {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      min-width: 0;
-    }
-
-    .host-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      border-radius: var(--r-full);
-      background: var(--surface-subtle);
-      border: 1px solid var(--hairline);
-      color: var(--muted-ink);
-    }
-
-    .summary-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 4px 12px;
-      border-radius: var(--r);
-      background: var(--surface-subtle);
-      border: 1px solid var(--hairline);
-      color: var(--ink);
-      cursor: pointer;
-      font-family: var(--font-body);
-      text-decoration: none;
-      white-space: nowrap;
-      transition: border-color 120ms ease-out;
-    }
-    .summary-chip:hover { border-color: var(--swiss-cobalt); }
-    .summary-chip:focus-visible { outline: 2px solid var(--swiss-cobalt); outline-offset: 1px; }
-    .summary-count { font-size: 12px; font-weight: 600; color: var(--muted-ink); }
-    .summary-total { font-size: 13px; font-weight: 600; color: var(--ink); }
-
     /* Shell Grid */
     .shell {
       position: relative;
-      z-index: 1;
-      max-width: 1152px;
+      display: flex;
+      align-items: flex-start;
       width: 100%;
-      margin: 0 auto;
-      padding: 24px 16px 64px;
-      display: grid;
-      grid-template-columns: 224px minmax(0, 1fr);
-      gap: 24px;
-      align-items: start;
+      min-height: 100vh;
     }
 
     /* Left Navigation Rail Card */
     .rail-card {
       position: sticky;
-      top: 80px;
-      background: var(--surface);
+      top: 12px;
+      flex: 0 0 232px;
+      height: calc(100vh - 24px);
+      margin: 12px;
+      padding: 18px 10px 14px;
+      overflow-y: auto;
+      background: #0e0e10;
       border: 1px solid var(--hairline);
-      border-radius: var(--r-md);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-      padding: 12px;
+      border-radius: 20px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 18px;
     }
 
     .nav-group {
@@ -331,43 +263,30 @@ export function renderWizardHtml(params: {
       gap: 6px;
     }
     .nav-group-lbl {
-      padding: 0 10px;
-      font-size: 10px;
-      line-height: 14px;
+      padding: 0 12px;
+      font-size: 11px;
+      line-height: 16px;
       font-weight: 600;
-      letter-spacing: 0.7px;
-      text-transform: uppercase;
-      color: var(--muted-ink);
-    }
-    .nav-divider {
-      height: 1px;
-      background: var(--hairline);
-      margin: 2px 4px;
+      color: #8a8a93;
     }
     .nav-badge {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       min-width: 20px;
-      height: 18px;
+      height: 20px;
       padding: 0 6px;
       border-radius: var(--r-full);
-      background: var(--surface-subtle);
-      border: 1px solid var(--hairline);
-      color: var(--ink);
+      background: var(--warning);
+      color: #0a0a0a;
       font-size: 11px;
-      font-weight: 600;
+      font-weight: 700;
+      flex-shrink: 0;
     }
-    .nav-btn[aria-current="page"] .nav-badge {
-      background: var(--obsidian-surface);
-      border-color: #3f3f46;
-      color: var(--on-obsidian);
-    }
-
     .nav-list {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 2px;
     }
 
     .nav-btn {
@@ -377,67 +296,94 @@ export function renderWizardHtml(params: {
       justify-content: space-between;
       gap: 8px;
       padding: 8px 12px;
-      border-radius: var(--r);
-      border: 1px solid transparent;
+      border-radius: var(--r-md);
+      border: 0;
       background: transparent;
-      color: var(--ink);
+      color: var(--muted-ink);
       font-family: var(--font-body);
-      font-size: 13px;
-      line-height: 18px;
+      font-size: 14px;
+      line-height: 20px;
       font-weight: 600;
       cursor: pointer;
       text-align: left;
-      transition: background-color 100ms ease-out, border-color 100ms ease-out, color 100ms ease-out;
+      transition: background-color 140ms var(--ease-state), color 140ms var(--ease-state);
     }
-    .nav-btn:hover { background: var(--surface-subtle); }
-    .nav-btn:focus-visible { outline: 2px solid var(--swiss-cobalt); outline-offset: 1px; }
-    .nav-btn .nav-icon { color: var(--muted-ink); }
-    .nav-btn .nav-check { color: var(--success-ink); display: none; }
-    .nav-btn.done .nav-check { display: inline-block; }
-
+    .nav-btn:hover {
+      background: #1a1a1d;
+    }
     .nav-btn[aria-current="page"] {
-      background: var(--obsidian);
-      color: var(--on-obsidian);
-      border-color: var(--obsidian);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+      background: #1c1c20;
+      color: var(--ink);
     }
-    .nav-btn[aria-current="page"] .nav-icon { color: var(--on-obsidian); }
-    .nav-btn[aria-current="page"] .nav-check { color: var(--obsidian-muted); }
 
-    .nav-left {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
+    .nav-main {
+      display: flex;
+      flex-direction: column;
       min-width: 0;
-      overflow: hidden;
     }
-    .nav-left > span:last-child {
+
+    .nav-sub {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 16px;
+      font-weight: 400;
+      color: #8a8a93;
+      white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      white-space: nowrap;
     }
 
+    .nav-btn[aria-current="page"] .nav-sub { color: var(--ink-soft); }
+    .nav-sub.warn,
+    .nav-btn[aria-current="page"] .nav-sub.warn { color: var(--warning); }
     .rail-footer {
-      padding: 12px 4px 0;
+      margin-top: auto;
+      padding: 12px 12px 0;
       border-top: 1px solid var(--hairline);
       display: flex;
-      align-items: center;
-      justify-content: space-between;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
       font-size: 12px;
       font-weight: 500;
       color: var(--muted-ink);
     }
 
+    .rail-foot-btn {
+      border: 0;
+      background: transparent;
+      padding: 0;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--ink-soft);
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .rail-foot-btn:hover { color: var(--ink); }
+
+    .rail-foot-line {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .rail-foot-line .ms { font-size: 14px; }
+
     /* Main Column & Modular Cards */
     .main-col {
+      flex: 1;
       min-width: 0;
-      max-width: 896px;
+      max-width: 1160px;
+      margin: 0 auto;
+      padding: 28px 32px 56px 20px;
     }
 
     .panel {
       display: none;
       flex-direction: column;
-      gap: 16px;
+      gap: 12px;
       animation: panel-in 180ms var(--ease-state);
     }
     .panel.active { display: flex; }
@@ -458,19 +404,19 @@ export function renderWizardHtml(params: {
     h1 {
       margin: 0;
       font-family: var(--font-display);
-      font-size: 24px;
-      line-height: 30px;
-      letter-spacing: -0.5px;
+      font-size: 22px;
+      line-height: 28px;
+      letter-spacing: -0.4px;
       font-weight: 600;
       color: var(--ink);
     }
 
     h2 {
       margin: 0;
-      font-family: var(--font-display);
-      font-size: 18px;
-      line-height: 24px;
-      letter-spacing: -0.25px;
+      font-family: var(--font-body);
+      font-size: 15px;
+      line-height: 20px;
+      letter-spacing: -0.1px;
       font-weight: 600;
       color: var(--ink);
     }
@@ -478,29 +424,28 @@ export function renderWizardHtml(params: {
     .card {
       background: var(--surface);
       border: 1px solid var(--hairline);
-      border-radius: var(--r-md);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-      padding: 20px 24px;
+      border-radius: var(--r-lg);
+      padding: 16px 18px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 12px;
     }
 
     .card-flush {
       background: var(--surface);
       border: 1px solid var(--hairline);
-      border-radius: var(--r-md);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+      border-radius: var(--r-lg);
       overflow: hidden;
     }
 
     .card-head {
-      padding: 12px 24px;
+      padding: 8px 16px;
       border-bottom: 1px solid var(--hairline);
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+      min-height: 46px;
     }
 
     .row-between {
@@ -512,8 +457,8 @@ export function renderWizardHtml(params: {
     }
 
     .icon-box {
-      width: 36px;
-      height: 36px;
+      width: 32px;
+      height: 32px;
       border-radius: var(--r);
       background: var(--surface-subtle);
       border: 1px solid var(--hairline);
@@ -524,7 +469,13 @@ export function renderWizardHtml(params: {
       color: var(--ink);
     }
 
-    .title-md { font-size: 15px; line-height: 20px; letter-spacing: -0.1px; font-weight: 600; color: var(--ink); }
+    .title-md {
+      font-size: 13px;
+      line-height: 18px;
+      letter-spacing: -0.1px;
+      font-weight: 600;
+      color: var(--ink);
+    }
     .body-sm { font-size: 13px; line-height: 18px; color: var(--muted-ink); }
     .label-md { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink); }
     .label-sm { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted-ink); }
@@ -534,14 +485,18 @@ export function renderWizardHtml(params: {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 4px 10px;
+      padding: 2px 8px;
       border-radius: var(--r-full);
       font-size: 12px;
       line-height: 16px;
       font-weight: 500;
       white-space: nowrap;
     }
-    .status-pill.ok { background: var(--success-tint); color: var(--on-success-tint); }
+    .status-pill.ok {
+      background: transparent;
+      color: var(--ink-soft);
+      border: 1px solid var(--hairline-strong);
+    }
     .status-pill.warn { background: var(--warning-tint); color: var(--on-warning-tint); }
     .status-pill.err { background: var(--error-tint); color: var(--on-error-tint); }
     .status-pill.neutral { background: var(--surface-subtle); color: var(--muted-ink); border: 1px solid var(--hairline); }
@@ -565,10 +520,10 @@ export function renderWizardHtml(params: {
       align-items: center;
       justify-content: center;
       gap: 6px;
-      padding: 8px 16px;
+      padding: 6px 12px;
       border-radius: var(--r);
-      border: 1px solid var(--hairline);
-      background: var(--surface);
+      border: 1px solid var(--hairline-strong);
+      background: transparent;
       color: var(--ink);
       font-family: var(--font-body);
       font-size: 13px;
@@ -579,38 +534,50 @@ export function renderWizardHtml(params: {
       white-space: nowrap;
       transition: background-color 100ms ease-out, border-color 100ms ease-out, opacity 100ms ease-out;
     }
-    .btn:hover:not(:disabled) { background: var(--surface-subtle); border-color: var(--hairline-strong); }
+    .btn:hover:not(:disabled) {
+      background: var(--surface-subtle);
+      border-color: #52525b;
+    }
     .btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-    .btn-sm { padding: 6px 12px; font-size: 12px; line-height: 16px; }
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12px;
+      line-height: 16px;
+    }
 
     .btn-obsidian,
     .btn-cobalt {
-      background: var(--obsidian);
-      border-color: var(--obsidian);
-      color: var(--on-obsidian);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--on-primary);
     }
     .btn-obsidian:hover:not(:disabled),
-    .btn-cobalt:hover:not(:disabled) { background: #27272a; border-color: #27272a; }
+    .btn-cobalt:hover:not(:disabled) {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+    }
 
     .btn-dark-ghost {
-      background: var(--obsidian-surface);
-      border-color: #27272a;
-      color: var(--on-obsidian-surface);
+      background: transparent;
+      border-color: var(--hairline-strong);
+      color: var(--ink);
     }
-    .btn-dark-ghost:hover:not(:disabled) { background: #27272a; border-color: #52525b; }
+    .btn-dark-ghost:hover:not(:disabled) {
+      background: var(--surface-subtle);
+      border-color: #52525b;
+    }
 
     /* Collapsible Guide */
     details.guide-card {
       background: var(--surface);
       border: 1px solid var(--hairline);
-      border-radius: var(--r-md);
+      border-radius: var(--r-lg);
       overflow: hidden;
     }
     details.guide-card summary {
-      padding: 12px 24px;
+      padding: 10px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -627,7 +594,7 @@ export function renderWizardHtml(params: {
     details.guide-card[open] .guide-chev { transform: rotate(180deg); }
     .guide-chev { transition: transform 150ms ease-out; color: var(--muted-ink); }
     .guide-body {
-      padding: 12px 24px 18px;
+      padding: 12px 16px 16px;
       border-top: 1px solid var(--hairline);
       display: flex;
       flex-direction: column;
@@ -657,10 +624,10 @@ export function renderWizardHtml(params: {
 
     /* Dropzone */
     .dropzone {
-      border: 2px dashed var(--hairline);
+      border: 1px dashed var(--hairline-strong);
       border-radius: var(--r-md);
-      background: var(--surface-subtle);
-      padding: 24px;
+      background: var(--surface-inset);
+      padding: 20px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -704,10 +671,10 @@ export function renderWizardHtml(params: {
     input[type="number"],
     select {
       width: 100%;
-      height: 36px;
-      padding: 0 12px;
-      background: var(--surface);
-      border: 1px solid var(--hairline);
+      height: 32px;
+      padding: 0 10px;
+      background: var(--surface-inset);
+      border: 1px solid var(--hairline-strong);
       border-radius: var(--r);
       font-family: var(--font-body);
       font-size: 13px;
@@ -747,8 +714,8 @@ export function renderWizardHtml(params: {
     .segmented {
       display: inline-flex;
       padding: 3px;
-      background: var(--surface);
-      border: 1px solid var(--hairline);
+      background: transparent;
+      border: 1px solid var(--hairline-strong);
       border-radius: var(--r);
     }
     .segmented button {
@@ -764,17 +731,17 @@ export function renderWizardHtml(params: {
       transition: background-color 100ms ease-out, color 100ms ease-out;
     }
     .segmented button[aria-selected="true"] {
-      background: var(--obsidian);
-      color: var(--on-obsidian);
+      background: var(--primary);
+      color: var(--on-primary);
     }
 
     .acct-toggle {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
       padding: 3px;
-      height: 36px;
-      background: var(--surface-subtle);
-      border: 1px solid var(--hairline);
+      height: 32px;
+      background: var(--surface-inset);
+      border: 1px solid var(--hairline-strong);
       border-radius: var(--r);
     }
     .acct-toggle button {
@@ -789,8 +756,8 @@ export function renderWizardHtml(params: {
       transition: background-color 100ms ease-out, color 100ms ease-out, border-color 100ms ease-out;
     }
     .acct-toggle button[aria-pressed="true"] {
-      background: var(--surface);
-      border-color: var(--hairline);
+      background: var(--obsidian-surface);
+      border-color: var(--hairline-strong);
       color: var(--ink);
     }
 
@@ -802,7 +769,7 @@ export function renderWizardHtml(params: {
       overflow-y: auto;
     }
     .bank-row {
-      padding: 12px 16px;
+      padding: 8px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -815,12 +782,11 @@ export function renderWizardHtml(params: {
     .bank-row:hover { background: var(--surface-subtle); }
 
     .bank-logo {
-      width: 36px;
-      height: 36px;
+      width: 32px;
+      height: 32px;
       border-radius: var(--r);
-      background: var(--surface);
-      border: 1px solid var(--hairline);
-      box-shadow: 0 1px 2px rgba(11, 19, 32, 0.04);
+      background: #ffffff;
+      border: 0;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -828,7 +794,12 @@ export function renderWizardHtml(params: {
       overflow: hidden;
       padding: 4px;
     }
-    .bank-logo.sm { width: 32px; height: 32px; border-radius: 7px; padding: 3px; }
+    .bank-logo.sm {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      padding: 3px;
+    }
     .bank-logo.xs { width: 24px; height: 24px; border-radius: 5px; padding: 2px; }
     .bank-logo.png { padding: 2px; }
     .bank-logo img {
@@ -851,8 +822,8 @@ export function renderWizardHtml(params: {
 
     /* Inline Approval Drawer */
     .approval-drawer {
-      border: 1px solid var(--swiss-cobalt);
-      background: var(--cobalt-tint);
+      border: 1px solid var(--hairline-strong);
+      background: var(--surface-inset);
       border-radius: var(--r-md);
       padding: 16px;
       display: none;
@@ -884,28 +855,34 @@ export function renderWizardHtml(params: {
     /* Tables */
     .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
     table { width: 100%; border-collapse: collapse; text-align: left; }
-    thead tr { background: var(--surface-subtle); border-bottom: 1px solid var(--hairline); }
+    thead tr {
+      background: var(--surface-head);
+      border-bottom: 1px solid var(--hairline);
+    }
     th {
-      padding: 10px 16px;
+      height: 32px;
+      padding: 0 12px;
       font-size: 11px;
       line-height: 16px;
       font-weight: 600;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
       color: var(--muted-ink);
       white-space: nowrap;
     }
-    th:first-child, td:first-child { padding-left: 24px; }
-    th:last-child, td:last-child { padding-right: 24px; }
+    th:first-child, td:first-child { padding-left: 16px; }
+    th:last-child, td:last-child { padding-right: 16px; }
     tbody tr { border-bottom: 1px solid var(--hairline); transition: background-color 100ms ease-out; }
     tbody tr:last-child { border-bottom: 0; }
     tbody tr:hover { background: var(--surface-subtle); }
-    td { padding: 12px 16px; vertical-align: middle; }
+    td {
+      padding: 7px 12px;
+      height: 44px;
+      vertical-align: middle;
+    }
     .num { text-align: right; white-space: nowrap; }
 
     /* AI Apps Rows */
     .client-row {
-      padding: 16px 24px;
+      padding: 8px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -914,12 +891,11 @@ export function renderWizardHtml(params: {
     }
     .client-row:last-child { border-bottom: 0; }
     .client-icon {
-      width: 40px;
-      height: 40px;
+      width: 32px;
+      height: 32px;
       border-radius: var(--r);
-      background: var(--surface);
-      border: 1px solid var(--hairline);
-      box-shadow: 0 1px 2px rgba(11, 19, 32, 0.04);
+      background: #ffffff;
+      border: 0;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -932,7 +908,7 @@ export function renderWizardHtml(params: {
     .more-clients summary {
       list-style: none;
       cursor: pointer;
-      padding: 13px 24px;
+      padding: 10px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -980,11 +956,11 @@ export function renderWizardHtml(params: {
       gap: 6px;
     }
     .entity-pill {
-      height: 32px;
+      height: 28px;
       padding: 0 11px;
       border-radius: var(--r-full);
-      border: 1px solid var(--hairline);
-      background: var(--surface);
+      border: 1px solid var(--hairline-strong);
+      background: transparent;
       color: var(--muted-ink);
       font-family: var(--font-body);
       font-size: 12px;
@@ -998,17 +974,18 @@ export function renderWizardHtml(params: {
     }
     .entity-pill:hover { border-color: var(--hairline-strong); color: var(--ink); }
     .entity-pill.active {
-      background: var(--obsidian);
-      border-color: var(--obsidian);
-      color: var(--on-obsidian);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--on-primary);
     }
-    .entity-pill.active .ep-cnt { color: var(--obsidian-muted); }
+    .entity-pill.active .ep-cnt {
+      color: #52525b;
+    }
     .entity-pill-add {
       border-style: dashed;
       border-color: var(--hairline-strong);
       color: var(--ink);
-      background: var(--surface);
+      background: transparent;
     }
     .entity-pill-add:hover {
       border-color: var(--ink);
@@ -1021,18 +998,14 @@ export function renderWizardHtml(params: {
       border-radius: 50%;
       display: inline-block;
       flex-shrink: 0;
-      box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
-    }
-    .entity-pill.active .entity-dot,
-    .obsidian-card .entity-dot {
-      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.32);
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.28);
     }
     .ep-cnt { font-size: 11px; font-weight: 500; color: var(--muted-ink); }
 
     .entity-composer {
       background: var(--surface);
-      border: 1px solid var(--swiss-cobalt);
-      border-radius: var(--r-md);
+      border: 1px solid var(--hairline-strong);
+      border-radius: var(--r-lg);
       padding: 16px;
       display: none;
       flex-direction: column;
@@ -1052,7 +1025,7 @@ export function renderWizardHtml(params: {
     }
     .swatch-btn:hover { transform: scale(1.1); }
     .swatch-btn[aria-pressed="true"] {
-      outline: 2px solid var(--obsidian);
+      outline: 2px solid var(--primary);
       outline-offset: 2px;
     }
 
@@ -1068,7 +1041,7 @@ export function renderWizardHtml(params: {
       font-size: 12px;
       font-weight: 500;
       border-radius: 6px;
-      background-color: var(--surface-subtle);
+      background-color: var(--surface-inset);
       width: auto;
       min-width: 118px;
       max-width: 168px;
@@ -1162,7 +1135,7 @@ export function renderWizardHtml(params: {
     }
     .acc-pick:hover { border-color: var(--hairline-strong); background: var(--surface); }
     .acc-pick:has(input:checked) {
-      border-color: var(--swiss-cobalt);
+      border-color: #52525b;
       background: var(--cobalt-tint);
     }
     .acc-pick input[type="checkbox"] {
@@ -1196,8 +1169,8 @@ export function renderWizardHtml(params: {
       color: var(--muted-ink);
     }
     .entity-pill.active .ep-cc {
-      background: var(--obsidian-surface);
-      color: var(--on-obsidian-surface);
+      background: #e4e4e7;
+      color: #3f3f46;
     }
     @media (max-width: 640px) {
       .acc-pick-grid { grid-template-columns: 1fr; }
@@ -1205,22 +1178,21 @@ export function renderWizardHtml(params: {
 
     /* Dark Obsidian Cards (Manual JSON + Balance Sheet) */
     .obsidian-card {
-      background: linear-gradient(180deg, #131316 0%, #09090b 100%);
-      color: var(--on-obsidian);
-      border: 1px solid #27272a;
-      box-shadow: 0 14px 36px -16px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--hairline);
       border-radius: var(--r-lg);
-      padding: 24px;
+      padding: 16px 18px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 12px;
     }
 
     pre.json-pre {
       margin: 0;
-      background: var(--obsidian-surface);
+      background: var(--surface-inset);
       border-radius: var(--r);
-      padding: 16px;
+      padding: 14px 16px;
       color: var(--on-obsidian-surface);
       font-family: var(--font-mono);
       font-size: 12px;
@@ -1228,34 +1200,45 @@ export function renderWizardHtml(params: {
       white-space: pre-wrap;
       word-break: break-all;
       overflow-x: auto;
+      border: 1px solid var(--hairline);
     }
 
     .ledger-top {
-      display: grid;
-      grid-template-columns: 1fr auto auto;
-      gap: 24px;
-      align-items: end;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 14px 40px;
     }
+
+    .ledger-top > :first-child { margin-right: auto; }
     .ledger-lbl { font-size: 12px; font-weight: 600; color: var(--obsidian-muted); margin-bottom: 4px; }
     .ledger-hero {
       font-family: var(--font-display);
-      font-size: 40px;
-      line-height: 44px;
+      font-size: 36px;
+      line-height: 40px;
       letter-spacing: -1px;
       font-weight: 700;
-      color: var(--on-obsidian);
+      color: var(--ink);
     }
+    .ledger-hero .amt-ccy {
+      font-size: 15px;
+      font-weight: 600;
+      margin-left: 8px;
+      color: var(--muted-ink);
+    }
+
     .ledger-stat {
-      font-family: var(--font-display);
-      font-size: 18px;
+      font-family: var(--font-body);
+      font-size: 17px;
       line-height: 24px;
       letter-spacing: -0.25px;
       font-weight: 600;
+      color: var(--ink);
     }
 
     .ccy-section {
-      padding-top: 14px;
-      border-top: 1px solid var(--obsidian-surface);
+      padding-top: 12px;
+      border-top: 1px solid var(--hairline);
       display: none;
       flex-direction: column;
       gap: 10px;
@@ -1264,7 +1247,7 @@ export function renderWizardHtml(params: {
 
     .ccy-bar {
       width: 100%;
-      height: 8px;
+      height: 6px;
       border-radius: var(--r-full);
       overflow: hidden;
       display: flex;
@@ -1294,7 +1277,7 @@ export function renderWizardHtml(params: {
       background: var(--surface);
       border: 1px solid var(--hairline);
       border-radius: var(--r-md);
-      padding: 12px 16px;
+      padding: 10px 14px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -1340,9 +1323,9 @@ export function renderWizardHtml(params: {
     }
     .preset-btn:hover { color: var(--ink); }
     .preset-btn[aria-pressed="true"] {
-      background: var(--obsidian);
-      color: var(--on-obsidian);
-      border-color: var(--obsidian);
+      background: var(--primary);
+      color: var(--on-primary);
+      border-color: var(--primary);
     }
     .autosync-meta {
       display: flex;
@@ -1350,8 +1333,8 @@ export function renderWizardHtml(params: {
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 10px 14px;
-      background: var(--canvas);
+      padding: 8px 12px;
+      background: var(--surface-inset);
       border: 1px solid var(--hairline);
       border-radius: var(--r);
       font-size: 12px;
@@ -1367,7 +1350,7 @@ export function renderWizardHtml(params: {
     .autosync-id-pill {
       padding: 2px 8px;
       border-radius: var(--r-sm);
-      background: var(--surface);
+      background: transparent;
       border: 1px solid var(--hairline);
       font-family: var(--font-mono);
       font-size: 11px;
@@ -1375,19 +1358,19 @@ export function renderWizardHtml(params: {
     }
     details.sync-runs-log {
       border-top: 1px solid var(--hairline);
-      margin: 4px -24px -20px;
+      margin: 4px -18px -16px;
     }
     details.sync-runs-log summary {
       list-style: none;
       cursor: pointer;
-      padding: 11px 24px;
+      padding: 10px 18px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       font-size: 12px;
       font-weight: 600;
       color: var(--muted-ink);
-      background: var(--surface-subtle);
+      background: var(--surface-head);
       transition: color 100ms ease-out;
     }
     details.sync-runs-log summary::-webkit-details-marker { display: none; }
@@ -1443,7 +1426,10 @@ export function renderWizardHtml(params: {
       cursor: pointer;
       user-select: none;
     }
-    .tx-check-pill input { accent-color: var(--obsidian); cursor: pointer; }
+    .tx-check-pill input {
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
 
     .tx-summary-grid {
       display: grid;
@@ -1454,17 +1440,15 @@ export function renderWizardHtml(params: {
       background: var(--surface);
       border: 1px solid var(--hairline);
       border-radius: var(--r-md);
-      padding: 12px 16px;
+      padding: 10px 14px;
       display: flex;
       flex-direction: column;
       gap: 2px;
     }
-    .metric-tile.dark {
-      background: var(--obsidian);
-      border-color: #27272a;
-      color: var(--on-obsidian);
+    .metric-tile.strong {
+      border-color: var(--hairline-strong);
+      background: var(--surface-subtle);
     }
-    .metric-tile.dark .label-sm { color: var(--obsidian-muted); }
     .metric-tile-val {
       font-family: var(--font-display);
       font-size: clamp(15px, 1.55vw, 18px);
@@ -1506,7 +1490,7 @@ export function renderWizardHtml(params: {
       font-weight: 600;
       padding: 1px 6px;
       border-radius: var(--r-full);
-      background: var(--surface-subtle);
+      background: transparent;
       border: 1px solid var(--hairline);
       color: var(--muted-ink);
     }
@@ -1514,13 +1498,13 @@ export function renderWizardHtml(params: {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      padding: 3px 9px;
+      padding: 2px 8px;
       border-radius: var(--r-full);
-      background: var(--surface-subtle);
-      border: 1px solid var(--hairline);
+      background: transparent;
+      border: 1px solid var(--hairline-strong);
       font-size: 12px;
       font-weight: 500;
-      color: var(--ink);
+      color: var(--ink-soft);
       white-space: nowrap;
     }
     .amt-ccy {
@@ -1531,14 +1515,13 @@ export function renderWizardHtml(params: {
       margin-left: 4px;
       letter-spacing: 0;
     }
-    .metric-tile.dark .amt-ccy,
     .obsidian-card .amt-ccy {
       color: var(--obsidian-muted);
     }
     .cat-pill.uncat {
-      background: #fefce8;
-      border: 1px solid #fde68a;
-      color: #92400e;
+      background: transparent;
+      border: 1px solid #5c4708;
+      color: var(--warning);
     }
     .tx-row-chev {
       font-size: 16px;
@@ -1578,20 +1561,23 @@ export function renderWizardHtml(params: {
     .quick-cat-chip {
       padding: 4px 10px;
       border-radius: var(--r-sm);
-      border: 1px solid var(--hairline);
-      background: var(--surface-subtle);
+      border: 1px solid var(--hairline-strong);
+      background: transparent;
       color: var(--ink);
       font-family: var(--font-body);
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 500;
       cursor: pointer;
       transition: background-color 100ms ease-out, border-color 100ms ease-out, color 100ms ease-out;
     }
-    .quick-cat-chip:hover { border-color: var(--ink); background: var(--surface); }
+    .quick-cat-chip:hover {
+      border-color: #71717a;
+      background: var(--surface-subtle);
+    }
     .quick-cat-chip.picked {
-      background: var(--obsidian);
-      border-color: var(--obsidian);
-      color: var(--on-obsidian);
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--on-primary);
     }
     .btn-ghost-txt {
       border: 0;
@@ -1608,7 +1594,7 @@ export function renderWizardHtml(params: {
     /* Obsidian Inflow/Outflow Ratio Strip (Stitch Reports) */
     .ratio-section {
       padding-top: 12px;
-      border-top: 1px solid var(--obsidian-surface);
+      border-top: 1px solid var(--hairline);
       display: flex;
       flex-direction: column;
       gap: 6px;
@@ -1697,7 +1683,7 @@ export function renderWizardHtml(params: {
     .merchant-rank-fill {
       height: 100%;
       border-radius: var(--r-full);
-      background: var(--obsidian);
+      background: var(--ink-soft);
     }
 
     /* Streamlined Budgets List (Stitch) */
@@ -1727,7 +1713,7 @@ export function renderWizardHtml(params: {
       justify-content: space-between;
       gap: 10px;
       padding: 10px 14px;
-      background: var(--canvas);
+      background: var(--surface-inset);
       border: 1px solid var(--hairline);
       border-radius: var(--r);
     }
@@ -1752,13 +1738,13 @@ export function renderWizardHtml(params: {
     .gw-error-note {
       padding: 9px 12px;
       background: var(--error-tint);
-      border: 1px solid #fecaca;
+      border: 1px solid #5c1f1f;
       border-radius: var(--r);
       font-size: 12px;
       color: var(--on-error-tint);
     }
     .gw-reveal {
-      padding: 18px 20px;
+      padding: 16px 18px;
       gap: 12px;
     }
     .gw-reveal-row {
@@ -1768,7 +1754,7 @@ export function renderWizardHtml(params: {
       gap: 10px;
       padding: 9px 12px;
       background: var(--obsidian-surface);
-      border: 1px solid #27272a;
+      border: 1px solid var(--hairline-strong);
       border-radius: var(--r);
     }
     .gw-reveal-code {
@@ -1779,8 +1765,8 @@ export function renderWizardHtml(params: {
       min-width: 0;
     }
     .token-composer {
-      background: var(--canvas);
-      border: 1px solid var(--ink);
+      background: var(--surface-inset);
+      border: 1px solid var(--hairline-strong);
       border-radius: var(--r-md);
       padding: 16px;
       display: none;
@@ -1801,9 +1787,9 @@ export function renderWizardHtml(params: {
       white-space: nowrap;
     }
     .scope-pill.rw {
-      background: var(--obsidian);
-      border-color: var(--obsidian);
-      color: var(--on-obsidian);
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--on-primary);
     }
     tr.revoked-row { opacity: 0.55; }
     .gw-subhead {
@@ -1816,7 +1802,7 @@ export function renderWizardHtml(params: {
     }
     .gw-table-inset {
       width: auto;
-      margin: 0 -24px;
+      margin: 0 -18px;
       border-top: 1px solid var(--hairline);
     }
     .budget-del-btn {
@@ -1832,12 +1818,17 @@ export function renderWizardHtml(params: {
     .budget-del-btn:hover { color: var(--error-ink); background: var(--error-tint); }
     .tx-amt-main { font-size: 13px; font-weight: 600; color: var(--ink); }
     .tx-amt-main.inflow { color: var(--ink); }
-    .tx-amt-main.outflow { color: #52525b; }
+    .tx-amt-main.outflow {
+      color: var(--ink-soft);
+    }
     .tx-amt-sub { font-size: 11px; color: var(--muted-ink); }
 
     tr.tx-editor-row { background: var(--surface-subtle); }
     tr.tx-editor-row:hover { background: var(--surface-subtle); }
-    tr.tx-editor-row td { padding: 14px 24px; }
+    tr.tx-editor-row td {
+      padding: 12px 16px;
+      height: auto;
+    }
     .tx-editor-box {
       background: var(--surface);
       border: 1px solid var(--hairline-strong);
@@ -1863,14 +1854,156 @@ export function renderWizardHtml(params: {
     }
 
     .pagination-bar {
-      padding: 12px 24px;
+      padding: 8px 16px;
       border-top: 1px solid var(--hairline);
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      background: var(--surface-subtle);
+      background: var(--surface-head);
     }
+
+    /* Overview: attention list, accounts + activity */
+    .head-note {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--muted-ink);
+      white-space: nowrap;
+    }
+
+    .count-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--warning);
+    }
+
+    .attn-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 44px;
+      padding: 6px 16px;
+      border-top: 1px solid var(--hairline);
+      font-size: 13px;
+    }
+
+    .attn-row:first-child { border-top: 0; }
+
+    .attn-text {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .ov-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr);
+      gap: 12px;
+      align-items: start;
+    }
+
+    .acc-sub {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--muted-ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .act-row {
+      display: grid;
+      grid-template-columns: 52px minmax(0, 1fr) auto;
+      gap: 12px;
+      align-items: center;
+      min-height: 44px;
+      padding: 5px 16px;
+      border-top: 1px solid var(--hairline);
+    }
+
+    .act-row:first-child { border-top: 0; }
+
+    .act-when {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted-ink);
+      white-space: nowrap;
+    }
+
+    .act-name,
+    .act-sub {
+      display: block;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .act-name { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink); }
+    .act-sub { font-size: 11px; line-height: 16px; color: var(--muted-ink); }
+    .act-amt { font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+    .act-amt.out { color: var(--ink-soft); }
+    .act-amt.transfer { color: var(--muted-ink); }
+
+    .act-empty {
+      padding: 14px 16px;
+      font-size: 13px;
+      color: var(--muted-ink);
+    }
+
+    .card-foot-link {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      padding: 10px 16px;
+      border: 0;
+      border-top: 1px solid var(--hairline);
+      background: transparent;
+      color: var(--ink-soft);
+      font-family: var(--font-body);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .card-foot-link:hover { color: var(--ink); background: var(--surface-subtle); }
+    .card-foot-link .ms { font-size: 14px; }
+
+    /* Transactions: one-click sort queue */
+    .sort-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 16px;
+      padding: 8px 16px;
+      border-top: 1px solid var(--hairline);
+    }
+
+    .sort-row:first-child { border-top: 0; }
+    .sort-main { min-width: 0; flex: 1 1 260px; }
+
+    .sort-title {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .sort-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sort-actions .tx-check-pill { margin-left: 6px; }
 
     /* Reports & Visual Charts */
     .kpi-grid-4 {
@@ -1922,7 +2055,9 @@ export function renderWizardHtml(params: {
       display: block;
     }
     .chart-col-hit { cursor: pointer; transition: fill 120ms ease-out; }
-    .chart-col-hit:hover { fill: rgba(10, 10, 10, 0.045); }
+    .chart-col-hit:hover {
+      fill: rgba(255, 255, 255, 0.05);
+    }
 
     .breakdown-list {
       display: flex;
@@ -1988,7 +2123,11 @@ export function renderWizardHtml(params: {
       background: var(--surface-subtle);
       overflow: hidden;
     }
-    .budget-fill { height: 100%; border-radius: var(--r-full); background: var(--obsidian); }
+    .budget-fill {
+      height: 100%;
+      border-radius: var(--r-full);
+      background: var(--ink-soft);
+    }
     .budget-fill.warn { background: var(--warning); }
     .budget-fill.err { background: var(--error); }
 
@@ -1997,20 +2136,20 @@ export function renderWizardHtml(params: {
       flex-direction: column;
       gap: 12px;
       padding: 14px;
-      border: 1px solid var(--obsidian);
+      border: 1px solid var(--hairline-strong);
       border-radius: var(--r-md);
       background: var(--surface-subtle);
     }
     .budget-composer.show { display: flex; }
 
     .btn-active-filter {
-      background: var(--obsidian);
-      border-color: var(--obsidian);
-      color: var(--on-obsidian);
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--on-primary);
     }
     .btn-active-filter:hover:not(:disabled) {
-      background: #27272a;
-      border-color: #27272a;
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
     }
 
     /* Dark Obsidian Sonner-Style Stacked Toasts */
@@ -2030,12 +2169,12 @@ export function renderWizardHtml(params: {
       pointer-events: auto;
       position: relative;
       overflow: hidden;
-      background: var(--obsidian);
+      background: #18181b;
       color: var(--on-obsidian);
-      border: 1px solid #27272a;
+      border: 1px solid var(--hairline-strong);
       border-radius: var(--r-md);
       padding: 12px 14px 14px;
-      box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.6);
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
@@ -2090,20 +2229,20 @@ export function renderWizardHtml(params: {
     }
 
     @media (max-width: 820px) {
-      .shell {
-        grid-template-columns: 1fr;
-        padding: 16px 14px 56px;
-        gap: 16px;
-      }
-      .rail-card { position: static; gap: 10px; }
+      .shell { flex-direction: column; }
+      .main-col { width: 100%; padding: 8px 14px 48px; }
+      .ov-grid { grid-template-columns: 1fr; }
+      .rail-card { position: static; flex: none; width: calc(100% - 24px); height: auto; gap: 12px; }
       .nav-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
       .nav-btn { padding: 8px 10px; }
       .grid-2, .grid-3, .grid-4, .prompt-grid, .tx-filter-grid, .tx-editor-grid { grid-template-columns: 1fr; }
       .tx-summary-grid, .kpi-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .ledger-top { grid-template-columns: 1fr; gap: 14px; }
+      .ledger-top { gap: 12px 28px; }
+      .ledger-top > :first-child { flex-basis: 100%; }
       .ledger-hero { font-size: 28px; line-height: 32px; letter-spacing: -0.75px; }
       .card { padding: 16px; }
       details.sync-runs-log { margin: 4px -16px -16px; }
+      .gw-table-inset { margin: 0 -16px; }
       details.sync-runs-log summary { padding: 11px 16px; }
       .card-head, .client-row, .pagination-bar { padding-left: 16px; padding-right: 16px; }
       th:first-child, td:first-child { padding-left: 16px; }
@@ -2111,7 +2250,7 @@ export function renderWizardHtml(params: {
     }
 
     @media (max-width: 640px) {
-      .host-pill, .col-hide-sm { display: none; }
+      .col-hide-sm { display: none; }
       .drawer-grid { grid-template-columns: 1fr; }
       .toast-stack {
         left: 16px;
@@ -2132,105 +2271,81 @@ export function renderWizardHtml(params: {
   </style>
 </head>
 <body>
-  <canvas id="dotField" aria-hidden="true"></canvas>
-  <!-- Top Sticky Bar -->
-  <header class="topbar">
-    <div class="topbar-inner">
-      <a class="brand" href="#" id="brandHomeLink">
-        <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-          <rect width="28" height="28" rx="6" fill="#0A0A0A"/>
-          <rect x="7" y="6" width="3.5" height="16" rx="1" fill="#FFFFFF"/>
-          <rect x="10.5" y="13" width="8.5" height="3" rx="1" fill="#FFFFFF"/>
-          <rect x="10.5" y="19" width="8.5" height="3" rx="1" fill="#FFFFFF"/>
-          <rect x="17.5" y="13" width="3.5" height="9" rx="1" fill="#FFFFFF"/>
-          <rect x="19" y="5" width="4" height="4" rx="1" fill="#A1A1AA"/>
-        </svg>
-        <span class="brand-word">bilan</span>
-      </a>
-
-      <div class="top-right">
-        <button type="button" class="host-pill hidden" id="topAutoSyncPill" data-goto="banks" style="cursor:pointer;font-family:var(--font-body);font-size:12px;font-weight:500">
-          <span class="dot ok" aria-hidden="true"></span>
-          <span id="topAutoSyncLabel">Auto-sync</span>
-        </button>
-        <div class="host-pill">
-          <span class="dot ok" aria-hidden="true"></span>
-          <span class="mono tabular">127.0.0.1</span>
-        </div>
-        <button type="button" class="summary-chip" data-goto="overview">
-          <span class="summary-count tabular" id="topCount">0 accounts</span>
-          <span style="color:var(--muted-ink)" aria-hidden="true">·</span>
-          <span class="summary-total tabular" id="topTotal">0.00 RON</span>
-        </button>
-      </div>
-    </div>
-  </header>
 
   <!-- Main Workspace -->
   <div class="shell">
     <!-- Left Navigation Rail -->
     <aside class="rail-card">
-      <div class="nav-group">
-        <div class="nav-group-lbl">Ledger</div>
-        <nav class="nav-list" aria-label="Ledger views">
-          <button class="nav-btn" type="button" data-step="overview">
-            <span class="nav-left">
-              ${iconSpan("account_balance_wallet", "nav-icon")}
-              <span>Accounts</span>
-            </span>
-          </button>
+      <a class="brand" href="#" id="brandHomeLink">
+        <svg width="24" height="24" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect width="28" height="28" rx="6" fill="#FAFAFA"/>
+          <rect x="7" y="6" width="3.5" height="16" rx="1" fill="#0A0A0A"/>
+          <rect x="10.5" y="13" width="8.5" height="3" rx="1" fill="#0A0A0A"/>
+          <rect x="10.5" y="19" width="8.5" height="3" rx="1" fill="#0A0A0A"/>
+          <rect x="17.5" y="13" width="3.5" height="9" rx="1" fill="#0A0A0A"/>
+          <rect x="19" y="5" width="4" height="4" rx="1" fill="#71717A"/>
+        </svg>
+        <span class="brand-word">bilan</span>
+      </a>
 
-          <button class="nav-btn" type="button" data-step="transactions">
-            <span class="nav-left">
-              ${iconSpan("receipt_long", "nav-icon")}
-              <span>Transactions</span>
-            </span>
-            <span class="nav-badge tabular hidden" id="navUncatBadge" title="Uncategorized transactions">0</span>
-          </button>
+      <nav class="nav-list" aria-label="Ledger views">
+        <button class="nav-btn" type="button" data-step="overview">
+          <span class="nav-main">
+            <span>Overview</span>
+            <span class="nav-sub tabular" id="navSubOverview">No accounts yet</span>
+          </span>
+        </button>
 
-          <button class="nav-btn" type="button" data-step="reports">
-            <span class="nav-left">
-              ${iconSpan("bar_chart", "nav-icon")}
-              <span>Reports</span>
-            </span>
-          </button>
-        </nav>
-      </div>
+        <button class="nav-btn" type="button" data-step="transactions">
+          <span class="nav-main">
+            <span>Transactions</span>
+            <span class="nav-sub" id="navSubTransactions">Search, sort, export</span>
+          </span>
+          <span class="nav-badge tabular hidden" id="navUncatBadge" title="Uncategorized transactions">0</span>
+        </button>
 
-      <div class="nav-divider"></div>
+        <button class="nav-btn" type="button" data-step="reports">
+          <span class="nav-main">
+            <span>Reports</span>
+            <span class="nav-sub">Cashflow · budgets</span>
+          </span>
+        </button>
+      </nav>
 
       <div class="nav-group">
         <div class="nav-group-lbl">Setup</div>
         <nav class="nav-list" aria-label="Setup steps">
           <button class="nav-btn" type="button" data-step="key" aria-current="page">
-            <span class="nav-left">
-              ${iconSpan("vpn_key", "nav-icon")}
-              <span>1. Key</span>
+            <span class="nav-main">
+              <span>Key</span>
+              <span class="nav-sub" id="navSubKey">No key yet</span>
             </span>
-            ${iconSpan("check_circle", "nav-check")}
           </button>
 
           <button class="nav-btn" type="button" data-step="banks">
-            <span class="nav-left">
-              ${iconSpan("account_balance", "nav-icon")}
-              <span>2. Banks</span>
+            <span class="nav-main">
+              <span>Banks</span>
+              <span class="nav-sub" id="navSubBanks">None connected</span>
             </span>
-            ${iconSpan("check_circle", "nav-check")}
           </button>
 
           <button class="nav-btn" type="button" data-step="clients">
-            <span class="nav-left">
-              ${iconSpan("smart_toy", "nav-icon")}
-              <span>3. AI apps</span>
+            <span class="nav-main">
+              <span>AI apps</span>
+              <span class="nav-sub" id="navSubClients">None connected</span>
             </span>
-            ${iconSpan("check_circle", "nav-check")}
           </button>
         </nav>
       </div>
 
       <div class="rail-footer">
-        <span>Local · Read-only</span>
-        ${iconSpan("lock")}
+        <button type="button" class="rail-foot-btn" id="topAutoSyncPill" data-goto="banks">
+          <span id="topAutoSyncLabel">Auto-sync off</span>
+        </button>
+        <span class="rail-foot-line">
+          ${iconSpan("lock")}
+          <span>Local · read-only</span>
+        </span>
       </div>
     </aside>
 
@@ -2256,7 +2371,7 @@ export function renderWizardHtml(params: {
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
               <button type="button" class="btn btn-sm btn-dark-ghost" id="firstRunRealBtn">Connect real bank</button>
-              <button type="button" class="btn btn-sm" id="firstRunDemoBtn" style="background:#ffffff;color:#0a0a0a;border-color:#ffffff">
+              <button type="button" class="btn btn-sm btn-obsidian" id="firstRunDemoBtn">
                 ${iconSpan("bolt")}
                 <span>Try demo accounts</span>
               </button>
@@ -2600,7 +2715,7 @@ export function renderWizardHtml(params: {
                   <th>Bank</th>
                   <th>Entity</th>
                   <th>Status</th>
-                  <th class="num">Expires</th>
+                  <th class="num">Consent</th>
                   <th class="num col-hide-sm">Synced</th>
                   <th class="num" aria-label="Actions"></th>
                 </tr>
@@ -2811,7 +2926,7 @@ export function renderWizardHtml(params: {
       <!-- 4. ACCOUNTS -->
       <section class="panel" id="panel-overview">
         <div class="page-head">
-          <h1>Accounts</h1>
+          <h1>Overview</h1>
           <div style="display:flex;align-items:center;gap:8px">
             <button class="btn btn-sm" type="button" id="demoToggleBtn">Load demo</button>
             <button class="btn btn-sm btn-obsidian" type="button" id="refreshOverviewBtn">
@@ -2906,8 +3021,8 @@ export function renderWizardHtml(params: {
           </div>
         </form>
 
-        <!-- Signature Obsidian Balance Sheet Band -->
-        <div class="obsidian-card">
+        <!-- Net worth summary -->
+        <div class="card">
           <div class="ledger-top">
             <div>
               <div class="ledger-lbl">
@@ -2917,12 +3032,16 @@ export function renderWizardHtml(params: {
               <div class="ledger-hero tabular" id="metricNetWorth">0.00 RON</div>
             </div>
             <div>
-              <div class="ledger-lbl">Month in</div>
-              <div class="ledger-stat tabular" id="metricIncome" style="color:var(--on-obsidian)">+0.00 RON</div>
+              <div class="ledger-lbl">In this month</div>
+              <div class="ledger-stat tabular" id="metricIncome">+0.00 RON</div>
             </div>
             <div>
-              <div class="ledger-lbl">Month out</div>
-              <div class="ledger-stat tabular" id="metricExpenses" style="color:var(--obsidian-muted)">-0.00 RON</div>
+              <div class="ledger-lbl">Out this month</div>
+              <div class="ledger-stat tabular" id="metricExpenses">-0.00 RON</div>
+            </div>
+            <div>
+              <div class="ledger-lbl">Kept</div>
+              <div class="ledger-stat tabular" id="metricKept">—</div>
             </div>
           </div>
 
@@ -2938,23 +3057,52 @@ export function renderWizardHtml(params: {
           </div>
         </div>
 
-        <!-- Accounts Table Card -->
-        <div class="card-flush">
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Account</th>
-                  <th>Entity</th>
-                  <th class="col-hide-sm">Bank</th>
-                  <th class="num">Native balance</th>
-                  <th class="num">Base equivalent</th>
-                </tr>
-              </thead>
-              <tbody id="accountsTbody">
-                <tr><td colspan="5" class="body-sm">No accounts yet.</td></tr>
-              </tbody>
-            </table>
+        <!-- Needs attention: only what asks for an action -->
+        <div class="card-flush hidden" id="attentionCard">
+          <div class="card-head">
+            <h2>Needs attention</h2>
+            <span class="count-tag tabular" id="attentionCount">0</span>
+          </div>
+          <div id="attentionList"></div>
+        </div>
+
+        <!-- Accounts + recent activity -->
+        <div class="ov-grid">
+          <div class="card-flush">
+            <div class="card-head">
+              <h2>Accounts</h2>
+              <span class="head-note tabular" id="accountsSummary"></span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Account</th>
+                    <th class="col-hide-sm">Entity</th>
+                    <th class="num">Balance</th>
+                    <th class="num col-hide-sm" id="accBaseTh">In base</th>
+                    <th class="num col-hide-md">Share</th>
+                  </tr>
+                </thead>
+                <tbody id="accountsTbody">
+                  <tr><td colspan="5" class="body-sm">No accounts yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card-flush">
+            <div class="card-head">
+              <h2>Recent activity</h2>
+              <span class="head-note" id="activityScope"></span>
+            </div>
+            <div id="activityList">
+              <div class="act-empty">No transactions yet.</div>
+            </div>
+            <button type="button" class="card-foot-link" data-goto="transactions">
+              <span>All transactions</span>
+              ${iconSpan("arrow_forward")}
+            </button>
           </div>
         </div>
 
@@ -3020,6 +3168,15 @@ export function renderWizardHtml(params: {
 
         <div class="entity-bar" id="txEntityFilterBar" role="tablist" aria-label="Filter transactions by entity"></div>
 
+        <!-- To sort: one-click categorization of what the rules did not catch -->
+        <div class="card-flush hidden" id="txSortCard">
+          <div class="card-head">
+            <h2>To sort</h2>
+            <span class="count-tag tabular" id="txSortCount">0</span>
+          </div>
+          <div id="txSortList"></div>
+        </div>
+
         <!-- Streamlined Filter Toolbar Card (Stitch) -->
         <div class="card" style="gap:10px;padding:14px 16px">
           <div class="tx-filter-grid">
@@ -3080,7 +3237,7 @@ export function renderWizardHtml(params: {
             <span class="label-sm">Outflow</span>
             <span class="metric-tile-val" style="color:var(--muted-ink)" id="txStatOutflow">-0.00 RON</span>
           </div>
-          <div class="metric-tile dark">
+          <div class="metric-tile strong">
             <span class="label-sm">Net flow</span>
             <span class="metric-tile-val" id="txStatNet">0.00 RON</span>
           </div>
@@ -3219,8 +3376,8 @@ export function renderWizardHtml(params: {
             <div style="display:flex;flex-direction:column;gap:6px">
               <h2>Monthly cashflow</h2>
               <div class="chart-legend">
-                <span class="legend-key"><span class="legend-swatch" style="background:#0a0a0a"></span><span>Inflow</span></span>
-                <span class="legend-key"><span class="legend-swatch" style="background:#d4d4d8;border:1px solid #a1a1aa"></span><span>Outflow</span></span>
+                <span class="legend-key"><span class="legend-swatch" style="background:#fafafa"></span><span>Inflow</span></span>
+                <span class="legend-key"><span class="legend-swatch" style="background:#52525b"></span><span>Outflow</span></span>
               </div>
             </div>
             <div class="chart-readout-pill tabular" id="repChartReadout">Hover a month · click to inspect</div>
@@ -3369,7 +3526,7 @@ export function renderWizardHtml(params: {
     let repReqId = 0;
     const txState = {
       offset: 0,
-      limit: 50,
+      limit: 25,
       totalMatches: 0,
       onlyUncategorized: false,
       expandedId: null,
@@ -3452,9 +3609,6 @@ export function renderWizardHtml(params: {
 
     /* Dark Obsidian Sonner-Style Stacked Toasts */
     function showToast(title, detail, tone = "ok", durationMs = 3600) {
-      if (typeof window.__bilanPulse === "function") {
-        window.__bilanPulse(tone);
-      }
       const stack = $("toastStack");
       while (stack.children.length >= 4) {
         stack.lastElementChild?.remove();
@@ -3528,6 +3682,7 @@ export function renderWizardHtml(params: {
       }
       if (step === "transactions") {
         loadTransactions(false);
+        loadSortQueue();
       }
       if (step === "reports") {
         loadReports();
@@ -3697,8 +3852,7 @@ export function renderWizardHtml(params: {
       const totalNetWorth = byEntity.length > 0
         ? byEntity.reduce((s, e) => s + (e.netWorthBase || 0), 0)
         : overview.netWorthBase;
-      $("topCount").textContent = totalAccCount + (totalAccCount === 1 ? " account" : " accounts");
-      $("topTotal").textContent = fmtNum(totalNetWorth, base);
+      $("navSubOverview").textContent = totalAccCount > 0 ? fmtNum(totalNetWorth, base) : "No accounts yet";
 
       // Step checkmarks
       document.querySelector('[data-step="key"]')?.classList.toggle("done", Boolean(enableBankingApp && enableBankingApp.active));
@@ -3715,6 +3869,26 @@ export function renderWizardHtml(params: {
         uncatBadge.textContent = String(globalUncat);
         uncatBadge.classList.toggle("hidden", globalUncat <= 0);
       }
+
+      // Sidebar sub-lines: the state of each area, readable without opening it
+      const keyReady = Boolean(enableBankingApp && enableBankingApp.active);
+      const expiringConns = connections.filter((c) => c.status === "expiring_soon" || c.status === "expired" || c.status === "error");
+      const installedClients = clients.filter((c) => c.installed).length;
+      const remoteKeys = Number(appState.gateway?.activeTokenCount || 0);
+      $("navSubTransactions").textContent = globalUncat > 0
+        ? globalUncat + " to sort"
+        : totalAccCount > 0 ? "All sorted" : "Search, sort, export";
+      const keySub = $("navSubKey");
+      keySub.textContent = keyReady ? "Ready" : enableBankingApp ? "Inactive" : enableBankingError ? "Key error" : "No key yet";
+      keySub.classList.toggle("warn", !keyReady && Boolean(enableBankingApp || enableBankingError));
+      const banksSub = $("navSubBanks");
+      banksSub.textContent = connections.length === 0
+        ? "None connected"
+        : connections.length + " connected" + (expiringConns.length > 0 ? " · " + expiringConns.length + " to check" : "");
+      banksSub.classList.toggle("warn", expiringConns.length > 0);
+      $("navSubClients").textContent = installedClients + remoteKeys === 0
+        ? "None connected"
+        : [installedClients > 0 ? installedClients + " installed" : null, remoteKeys > 0 ? remoteKeys + " remote" : null].filter(Boolean).join(" · ");
 
       // Auto-sync status card & topbar pill
       renderAutoSync(appState.autosync);
@@ -3838,13 +4012,16 @@ export function renderWizardHtml(params: {
       } else {
         connBody.innerHTML = connections.map((c) => {
           const st = statusMeta(c.status);
-          const exp = c.consentValidUntil ? c.consentValidUntil.slice(0, 10) : "Local";
+          const expDate = c.consentValidUntil ? c.consentValidUntil.slice(0, 10) : "";
+          const daysLeft = c.consentValidUntil ? Math.ceil((new Date(c.consentValidUntil).getTime() - Date.now()) / 86400000) : null;
+          const exp = daysLeft === null ? "Local" : daysLeft <= 0 ? "Expired" : daysLeft + (daysLeft === 1 ? " day" : " days");
+          const expTone = daysLeft !== null && daysLeft < 15 ? "var(--warning)" : "var(--ink)";
           const synced = fmtRelative(c.lastSyncedAt);
           return '<tr' + (c.lastError ? ' title="' + escapeHtml(c.lastError) + '"' : '') + '>' +
             '<td><div class="bank-cell">' + renderBankLogo(c.bankName, c.country, null, "sm") + '<span class="title-md">' + escapeHtml(c.bankName) + ' <span class="label-sm">' + escapeHtml(c.country) + '</span></span></div></td>' +
             '<td>' + buildEntitySelect("data-assign-conn", c.id, c.defaultEntityId || "personal", c.defaultEntityColor) + '</td>' +
             '<td><span class="status-pill ' + st.cls + '"><span class="dot ' + st.cls + '"></span><span>' + escapeHtml(st.label) + '</span></span></td>' +
-            '<td class="num body-sm tabular" style="color:var(--ink)">' + escapeHtml(exp) + '</td>' +
+            '<td class="num body-sm tabular" style="color:' + expTone + '"' + (expDate ? ' title="Valid until ' + escapeHtml(expDate) + '"' : '') + '>' + escapeHtml(exp) + '</td>' +
             '<td class="num body-sm tabular col-hide-sm">' + escapeHtml(synced) + '</td>' +
             '<td class="num"><button type="button" class="btn btn-sm" data-del-conn="' + escapeHtml(c.id) + '" data-del-conn-name="' + escapeHtml(c.bankName) + '" style="color:var(--muted-ink)" title="Disconnect ' + escapeHtml(c.bankName) + '">Disconnect</button></td>' +
           '</tr>';
@@ -4084,9 +4261,39 @@ export function renderWizardHtml(params: {
       } else {
         ctxNoteEl.classList.add("hidden");
       }
-      $("metricNetWorth").textContent = fmtNum(overview.netWorthBase, base);
+      $("metricNetWorth").innerHTML = fmtNumHtml(overview.netWorthBase, base);
       $("metricIncome").textContent = "+" + fmtNum(overview.currentMonth.incomeBase, base);
       $("metricExpenses").textContent = "-" + fmtNum(overview.currentMonth.expensesBase, base);
+      const monthIn = Number(overview.currentMonth.incomeBase || 0);
+      const monthOut = Number(overview.currentMonth.expensesBase || 0);
+      $("metricKept").textContent = monthIn > 0 ? Math.max(0, ((monthIn - monthOut) / monthIn) * 100).toFixed(1) + "%" : "—";
+
+      // Needs attention: built only from real, actionable state
+      const attn = [];
+      if (globalUncat > 0) {
+        attn.push({ text: globalUncat + (globalUncat === 1 ? " transaction needs a category" : " transactions need a category"), action: "Sort now", run: () => switchStep("transactions") });
+      }
+      for (const c of expiringConns) {
+        const left = c.consentValidUntil ? Math.ceil((new Date(c.consentValidUntil).getTime() - Date.now()) / 86400000) : null;
+        const why = c.status === "error"
+          ? " did not sync"
+          : left !== null && left > 0 ? " consent expires in " + left + (left === 1 ? " day" : " days") : " consent has expired";
+        attn.push({ text: c.bankName + why, action: "Open banks", run: () => switchStep("banks") });
+      }
+      if (totalAccCount > 0 && installedClients + remoteKeys === 0) {
+        attn.push({ text: "No AI app is connected to this ledger yet", action: "Connect", run: () => switchStep("clients") });
+      }
+      $("attentionCard").classList.toggle("hidden", attn.length === 0);
+      $("attentionCount").textContent = String(attn.length);
+      $("attentionList").innerHTML = attn.map((a, i) =>
+        '<div class="attn-row">' +
+          '<span class="attn-text"><span class="dot warn" aria-hidden="true"></span><span>' + escapeHtml(a.text) + '</span></span>' +
+          '<button type="button" class="btn btn-sm" data-attn="' + i + '">' + escapeHtml(a.action) + '</button>' +
+        '</div>'
+      ).join("");
+      $("attentionList").querySelectorAll("[data-attn]").forEach((btn) => {
+        btn.addEventListener("click", () => attn[Number(btn.dataset.attn)].run());
+      });
 
       const ccyEntries = Object.entries(overview.byCurrency || {})
         .filter(([, v]) => v.baseTotal !== null && Math.abs(v.baseTotal) > 0.01)
@@ -4129,6 +4336,12 @@ export function renderWizardHtml(params: {
         splitEl.classList.add("hidden");
       }
 
+      const accCurrencies = new Set(overview.accounts.map((a) => a.currency)).size;
+      $("accountsSummary").textContent = overview.accounts.length === 0
+        ? ""
+        : overview.accounts.length + (overview.accounts.length === 1 ? " account · " : " accounts · ") + accCurrencies + (accCurrencies === 1 ? " currency" : " currencies");
+      $("accBaseTh").textContent = "In " + base;
+      $("activityScope").textContent = scopeLabel === "All" ? "" : scopeLabel;
       const accBody = $("accountsTbody");
       if (overview.accounts.length === 0) {
         const emptyMsg = selectedEntityFilter === "all"
@@ -4136,15 +4349,21 @@ export function renderWizardHtml(params: {
           : "No accounts linked to " + escapeHtml(scopeLabel) + " yet. Link accounts from All or connect a bank.";
         accBody.innerHTML = '<tr><td colspan="5" class="body-sm">' + emptyMsg + '</td></tr>';
       } else {
-        accBody.innerHTML = overview.accounts.map((a) =>
-          '<tr>' +
-            '<td><div class="bank-cell">' + renderBankLogo(a.bankName, "", null, "sm") + '<div class="title-md tabular">' + escapeHtml(a.alias) + ' <span class="body-sm">' + escapeHtml(a.maskedAccount) + '</span></div></div></td>' +
-            '<td>' + buildEntitySelect("data-assign-account", a.id, a.entityId || "personal", a.entityColor) + '</td>' +
-            '<td class="body-sm col-hide-sm">' + escapeHtml(a.bankName) + '</td>' +
-            '<td class="num tabular">' + fmtNumSafe(a.balance, a.currency) + '</td>' +
-            '<td class="num tabular" style="font-weight:600">' + fmtNumSafe(a.balanceBase, base) + '</td>' +
-          '</tr>'
-        ).join("");
+        const nwAbs = Math.abs(Number(overview.netWorthBase || 0));
+        accBody.innerHTML = overview.accounts.map((a) => {
+          const share = nwAbs > 0 && a.balanceBase !== null && a.balanceBase !== undefined
+            ? ((Number(a.balanceBase) / nwAbs) * 100).toFixed(1) + "%"
+            : "—";
+          return '<tr>' +
+            '<td><div class="bank-cell">' + renderBankLogo(a.bankName, "", null, "sm") +
+              '<div style="min-width:0"><div class="title-md">' + escapeHtml(a.alias) + '</div>' +
+              '<div class="acc-sub">' + escapeHtml(a.maskedAccount) + ' · ' + escapeHtml(a.bankName) + '</div></div></div></td>' +
+            '<td class="col-hide-sm">' + buildEntitySelect("data-assign-account", a.id, a.entityId || "personal", a.entityColor) + '</td>' +
+            '<td class="num tabular" style="font-weight:600">' + fmtNumSafe(a.balance, a.currency) + '</td>' +
+            '<td class="num tabular col-hide-sm" style="color:var(--muted-ink)">' + fmtNumSafe(a.balanceBase, "").trim() + '</td>' +
+            '<td class="num mono tabular col-hide-md" style="color:var(--muted-ink)">' + share + '</td>' +
+          '</tr>';
+        }).join("");
 
         accBody.querySelectorAll("[data-assign-account]").forEach((sel) => {
           sel.addEventListener("change", async () => {
@@ -4433,8 +4652,7 @@ export function renderWizardHtml(params: {
       // Topbar pill
       const topPill = $("topAutoSyncPill");
       if (topPill) {
-        topPill.classList.toggle("hidden", !as.enabled);
-        $("topAutoSyncLabel").textContent = "Auto-sync · " + (as.preset || "2x");
+        $("topAutoSyncLabel").textContent = as.enabled ? "Auto-sync · " + (as.preset || "2x") + " daily" : "Auto-sync off";
       }
 
       // Status pill
@@ -4527,9 +4745,137 @@ export function renderWizardHtml(params: {
         if (myReq !== statusReqId) return;
         appState = nextState;
         renderState();
+        loadRecentActivity();
+        if (activeStep === "transactions") loadSortQueue();
       } catch (e) {
         if (e && e.name === "AbortError") return;
         showToast("Status error", e.message, "err");
+      }
+    }
+
+    function entityQuery() {
+      return selectedEntityFilter && selectedEntityFilter !== "all"
+        ? "&entity=" + encodeURIComponent(selectedEntityFilter)
+        : "";
+    }
+
+    function fmtShortDay(isoDate) {
+      const d = new Date(String(isoDate).slice(0, 10) + "T00:00:00");
+      if (Number.isNaN(d.getTime())) return String(isoDate || "");
+      return d.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
+    }
+
+    // Overview: the last bookings in the selected entity scope
+    let activityReqId = 0;
+    async function loadRecentActivity() {
+      const myReq = ++activityReqId;
+      const box = $("activityList");
+      try {
+        const data = await api("GET", "/api/transactions?limit=8&offset=0&includeInternalTransfers=true" + entityQuery());
+        if (myReq !== activityReqId) return;
+        const rows = data.transactions || [];
+        if (rows.length === 0) {
+          box.innerHTML = '<div class="act-empty">No transactions yet.</div>';
+          return;
+        }
+        box.innerHTML = rows.map((t) => {
+          const name = t.merchant || t.description || "Transaction";
+          const cls = t.isInternalTransfer ? " transfer" : t.amount >= 0 ? "" : " out";
+          return '<div class="act-row">' +
+            '<span class="act-when tabular">' + escapeHtml(fmtShortDay(t.date)) + '</span>' +
+            '<span style="min-width:0"><span class="act-name">' + escapeHtml(name) + '</span>' +
+              '<span class="act-sub">' + escapeHtml(t.accountAlias || "") + (t.isInternalTransfer ? " · transfer" : "") + '</span></span>' +
+            '<span class="act-amt tabular' + cls + '">' + (t.amount >= 0 ? "+" : "") + fmtNumSafe(t.amount, t.currency) + '</span>' +
+          '</div>';
+        }).join("");
+      } catch (e) {
+        if (myReq !== activityReqId) return;
+        box.innerHTML = '<div class="act-empty">' + escapeHtml(e.message) + '</div>';
+      }
+    }
+
+    // Transactions: one-click queue for what the rules did not categorize
+    let sortReqId = 0;
+    async function loadSortQueue() {
+      const myReq = ++sortReqId;
+      const card = $("txSortCard");
+      try {
+        const data = await api("GET", "/api/transactions?onlyUncategorized=true&limit=4&offset=0&includeInternalTransfers=false" + entityQuery());
+        if (myReq !== sortReqId) return;
+        const rows = data.transactions || [];
+        const total = Number(data.totalMatches || rows.length);
+        card.classList.toggle("hidden", rows.length === 0);
+        $("txSortCount").textContent = String(total);
+        if (rows.length === 0) return;
+        const base = data.baseCurrency || appState?.config?.baseCurrency || "RON";
+        $("txSortList").innerHTML = rows.map((t) => {
+          const name = t.merchant || t.description || "Transaction";
+          const canRule = (t.merchant || "").trim().length >= 3;
+          const chips = QUICK_CATEGORIES.filter((c) => (t.amount >= 0) === (c === "Income")).slice(0, 4);
+          return '<div class="sort-row" data-sort-tx="' + escapeHtml(t.id) + '">' +
+            '<div class="sort-main">' +
+              '<div class="sort-title"><span class="act-name">' + escapeHtml(name) + '</span>' +
+                '<span class="act-amt tabular' + (t.amount >= 0 ? "" : " out") + '">' + (t.amount >= 0 ? "+" : "") + fmtNumSafe(t.amount, t.currency) + '</span></div>' +
+              '<div class="act-sub">' + escapeHtml(fmtShortDay(t.date)) + ' · ' + escapeHtml(t.accountAlias || "") +
+                (t.description && t.description !== t.merchant ? ' · ' + escapeHtml(t.description) : '') + '</div>' +
+            '</div>' +
+            '<div class="sort-actions">' +
+              chips.map((c) => '<button type="button" class="quick-cat-chip" data-sort-cat="' + escapeHtml(c) + '">' + escapeHtml(c) + '</button>').join("") +
+              '<button type="button" class="quick-cat-chip" data-sort-transfer="1" title="Money moved between your own accounts: not counted as spending">Transfer</button>' +
+              (canRule
+                ? '<label class="tx-check-pill" title="Also create a rule so future bookings from this merchant are categorized the same way"><input type="checkbox" class="sort-rule" checked /><span>Always</span></label>'
+                : '') +
+            '</div>' +
+          '</div>';
+        }).join("") + (total > rows.length
+          ? '<button type="button" class="card-foot-link" id="txSortMoreBtn"><span>Show all ' + total + ' uncategorized</span>' + uiIcon("arrow_forward") + '</button>'
+          : '');
+
+        const byId = new Map(rows.map((t) => [t.id, t]));
+        $("txSortList").querySelectorAll("[data-sort-tx]").forEach((rowEl) => {
+          const t = byId.get(rowEl.dataset.sortTx);
+          if (!t) return;
+          const save = async (category, isInternalTransfer) => {
+            rowEl.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+            const withRule = !isInternalTransfer && Boolean(rowEl.querySelector(".sort-rule")?.checked);
+            try {
+              const res = await api("POST", "/api/transactions/update", {
+                transactionId: t.id,
+                category,
+                tags: t.tags || [],
+                notes: t.notes || null,
+                isInternalTransfer,
+                createRule: withRule ? { matchMerchant: (t.merchant || "").trim() } : null,
+              });
+              if (isInternalTransfer) {
+                showToast("Marked as transfer", "Not counted as spending", "ok");
+              } else if (res.ruleCreated) {
+                showToast(category + " + rule saved", res.rulesMatched > 0 ? res.rulesMatched + " other transactions matched" : "Future syncs will auto-tag", "ok");
+              } else {
+                showToast("Transaction updated", category, "ok");
+              }
+              await Promise.all([loadTransactions(false), refreshStatus()]);
+            } catch (e) {
+              showToast("Update failed", e.message, "err");
+              rowEl.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+            }
+          };
+          rowEl.querySelectorAll("[data-sort-cat]").forEach((chip) => {
+            chip.addEventListener("click", () => save(chip.dataset.sortCat, false));
+          });
+          rowEl.querySelector("[data-sort-transfer]").addEventListener("click", () => save(t.category || null, true));
+        });
+        const moreBtn = $("txSortMoreBtn");
+        if (moreBtn) {
+          moreBtn.addEventListener("click", () => {
+            txState.onlyUncategorized = true;
+            $("txCategoryFilter").value = "__uncat__";
+            loadTransactions(true);
+          });
+        }
+      } catch (e) {
+        if (myReq !== sortReqId) return;
+        card.classList.add("hidden");
       }
     }
 
@@ -5746,7 +6092,7 @@ export function renderWizardHtml(params: {
         const y = padT + plotH * (1 - frac);
         const tick = niceMax * frac;
         gridLines.push(
-          '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="' + (i === 0 ? "#d4d4d8" : "#e4e4e7") + '" stroke-dasharray="' + (i === 0 ? "" : "3 3") + '" />' +
+          '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="' + (i === 0 ? "#3f3f46" : "#1f1f23") + '" stroke-dasharray="' + (i === 0 ? "" : "3 3") + '" />' +
           '<text x="' + (W - 4) + '" y="' + (y - 3).toFixed(1) + '" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10" fill="#a1a1aa">' + fmtCompactTick(tick) + '</text>'
         );
       }
@@ -5771,9 +6117,9 @@ export function renderWizardHtml(params: {
         bars.push(
           '<g class="chart-col" data-chart-idx="' + i + '">' +
             '<rect class="chart-col-hit" x="' + (padL + slotW * i + 2).toFixed(1) + '" y="' + padT + '" width="' + Math.max(10, slotW - 4).toFixed(1) + '" height="' + (plotH + padB - 4) + '" rx="6" fill="transparent" />' +
-            '<rect x="' + inX.toFixed(1) + '" y="' + inY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + inH.toFixed(1) + '" rx="2.5" fill="#0a0a0a" pointer-events="none" />' +
-            '<rect x="' + outX.toFixed(1) + '" y="' + outY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + outH.toFixed(1) + '" rx="2.5" fill="#d4d4d8" pointer-events="none" />' +
-            '<text class="chart-x-lbl" x="' + cx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="' + (isLast ? "600" : "400") + '" fill="' + (isLast ? "#0a0a0a" : "#71717a") + '" pointer-events="none">' + escapeHtml(fmtShortMonth(m.month)) + '</text>' +
+            '<rect x="' + inX.toFixed(1) + '" y="' + inY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + inH.toFixed(1) + '" rx="2.5" fill="#fafafa" pointer-events="none" />' +
+            '<rect x="' + outX.toFixed(1) + '" y="' + outY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + outH.toFixed(1) + '" rx="2.5" fill="#52525b" pointer-events="none" />' +
+            '<text class="chart-x-lbl" x="' + cx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="11" font-weight="' + (isLast ? "600" : "400") + '" fill="' + (isLast ? "#fafafa" : "#8a8a93") + '" pointer-events="none">' + escapeHtml(fmtShortMonth(m.month)) + '</text>' +
           '</g>'
         );
       }
@@ -5798,7 +6144,7 @@ export function renderWizardHtml(params: {
           const lbl = col.querySelector(".chart-x-lbl");
           if (lbl) {
             lbl.setAttribute("font-weight", i === idx ? "600" : "400");
-            lbl.setAttribute("fill", i === idx ? "#0a0a0a" : "#71717a");
+            lbl.setAttribute("fill", i === idx ? "#fafafa" : "#8a8a93");
           }
         });
       };
@@ -5820,7 +6166,7 @@ export function renderWizardHtml(params: {
       });
     }
 
-    const BAR_SHADES = ["#0a0a0a", "#27272a", "#3f3f46", "#52525b", "#71717a", "#a1a1aa"];
+    const BAR_SHADES = ["#fafafa", "#d4d4d8", "#a1a1aa", "#8a8a93", "#71717a", "#52525b"];
 
     function renderReports(data) {
       const base = data.baseCurrency || "RON";
@@ -6294,342 +6640,6 @@ export function renderWizardHtml(params: {
       } else if (appState?.enableBankingApp?.active && appState.connections.length === 0) {
         switchStep("banks");
       }
-    })();
-
-    /* Interactive Magnetic Silver-Obsidian Dot Field */
-    (function initDotField() {
-      const canvas = $("dotField");
-      if (!canvas) return;
-      const ctx = canvas.getContext("2d", { alpha: true });
-      if (!ctx) return;
-
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const STEP = 20;
-      const BASE_R = 1.05;
-      const CURSOR_RADIUS = 152;
-      const CURSOR_RADIUS_SQ = CURSOR_RADIUS * CURSOR_RADIUS;
-
-      const TONE_RGB = {
-        ok: [24, 24, 27],
-        info: [24, 24, 27],
-        warn: [113, 113, 122],
-        err: [185, 28, 28],
-      };
-
-      let width = 0;
-      let height = 0;
-      let dpr = 1;
-      let cols = 0;
-      let rows = 0;
-      let heat = new Float32Array(0);
-      let rafId = null;
-      const FEATHER = 18;
-      const FEATHER_SQ = FEATHER * FEATHER;
-      const TEXT_SEL = "header, .page-head, .entity-bar, h1, h2";
-      const COMP_SEL = ".rail-card, .card, .card-flush, .obsidian-card, .entity-composer, .guide-card, .tx-summary-grid, .metric-tile, .prompt-grid, .prompt-card, .toast";
-      const ALL_EXCLUDE = TEXT_SEL + ", " + COMP_SEL;
-      let exclusions = [];
-      let exclusionsDirty = true;
-
-      const pointer = { x: -9999, y: -9999, sx: -9999, sy: -9999, active: false };
-      const ripples = [];
-
-      function refreshExclusions() {
-        const next = [];
-        const nodes = document.querySelectorAll(ALL_EXCLUDE);
-        for (let i = 0; i < nodes.length; i++) {
-          const el = nodes[i];
-          const rect = el.getBoundingClientRect();
-          if (rect.width <= 0 || rect.height <= 0) continue;
-          if (rect.bottom < -40 || rect.top > height + 40) continue;
-          const pad = el.matches(TEXT_SEL) ? 14 : 10;
-          next.push({
-            l: rect.left - pad,
-            t: rect.top - pad,
-            r: rect.right + pad,
-            b: rect.bottom + pad,
-          });
-        }
-        exclusions = next;
-        exclusionsDirty = false;
-      }
-
-      function openSpaceMask(x, y) {
-        let minD2 = Infinity;
-        for (let i = 0; i < exclusions.length; i++) {
-          const rc = exclusions[i];
-          const dx = x < rc.l ? rc.l - x : x > rc.r ? x - rc.r : 0;
-          const dy = y < rc.t ? rc.t - y : y > rc.b ? y - rc.b : 0;
-          if (dx === 0 && dy === 0) return 0;
-          const d2 = dx * dx + dy * dy;
-          if (d2 < minD2) minD2 = d2;
-        }
-        if (minD2 >= FEATHER_SQ) return 1;
-        const u = Math.sqrt(minD2) / FEATHER;
-        return u * u * (3 - 2 * u);
-      }
-
-      function resize() {
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
-        width = window.innerWidth;
-        height = window.innerHeight;
-        canvas.width = Math.floor(width * dpr);
-        canvas.height = Math.floor(height * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        cols = Math.ceil(width / STEP) + 1;
-        rows = Math.ceil(height / STEP) + 1;
-        heat = new Float32Array(cols * rows);
-        exclusionsDirty = true;
-        document.body.classList.add("dot-canvas-ready");
-        if (reducedMotion) drawStatic();
-      }
-
-      function ensureAnimating() {
-        if (!reducedMotion && !document.hidden && rafId === null) {
-          lastTs = performance.now();
-          rafId = requestAnimationFrame(frame);
-        }
-      }
-
-      function spawnRipple(x, y, tone = "info", maxRadius = 520) {
-        if (reducedMotion) return;
-        const rgb = TONE_RGB[tone] || TONE_RGB.info;
-        ripples.push({
-          x,
-          y,
-          start: performance.now(),
-          speed: 440,
-          maxRadius,
-          band: 62,
-          rgb,
-        });
-        if (ripples.length > 5) ripples.shift();
-        ensureAnimating();
-      }
-
-      window.__bilanPulse = (tone) => {
-        const originX = pointer.active ? pointer.x : width * 0.82;
-        const originY = pointer.active ? pointer.y : height * 0.85;
-        spawnRipple(originX, originY, tone || "info", 560);
-      };
-
-      function drawStatic() {
-        ctx.clearRect(0, 0, width, height);
-        ctx.fillStyle = "rgba(212, 212, 216, 0.9)";
-        for (let r = 0; r < rows; r++) {
-          const y = r * STEP + 10;
-          for (let c = 0; c < cols; c++) {
-            const x = c * STEP + 10;
-            ctx.beginPath();
-            ctx.arc(x, y, BASE_R, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-      }
-
-      let lastTs = performance.now();
-
-      function frame(now) {
-        if (document.hidden) {
-          rafId = null;
-          return;
-        }
-        if (exclusionsDirty) refreshExclusions();
-        const dt = Math.min(0.05, (now - lastTs) / 1000);
-        lastTs = now;
-        const t = now * 0.001;
-
-        // Smooth pointer tracking
-        if (pointer.active) {
-          if (pointer.sx < -5000) {
-            pointer.sx = pointer.x;
-            pointer.sy = pointer.y;
-          } else {
-            const ease = 1 - Math.exp(-dt * 18);
-            pointer.sx += (pointer.x - pointer.sx) * ease;
-            pointer.sy += (pointer.y - pointer.sy) * ease;
-          }
-        }
-
-        // Prune expired ripples
-        for (let i = ripples.length - 1; i >= 0; i--) {
-          const rad = ((now - ripples[i].start) / 1000) * ripples[i].speed;
-          if (rad > ripples[i].maxRadius + ripples[i].band) {
-            ripples.splice(i, 1);
-          }
-        }
-
-        ctx.clearRect(0, 0, width, height);
-
-        const decay = Math.exp(-dt * 3.4);
-        const hasRipples = ripples.length > 0;
-        let hasActiveHeat = false;
-
-        for (let r = 0; r < rows; r++) {
-          const by = r * STEP + 10;
-          const rowOff = r * cols;
-
-          for (let c = 0; c < cols; c++) {
-            const bx = c * STEP + 10;
-            const idx = rowOff + c;
-            const mask = openSpaceMask(bx, by);
-
-            // 1. Magnetic cursor proximity + decaying trail heat (strictly outside texts & components)
-            let dx = 0;
-            let dy = 0;
-            let prox = 0;
-
-            if (pointer.active && mask > 0) {
-              const vx = bx - pointer.sx;
-              const vy = by - pointer.sy;
-              const distSq = vx * vx + vy * vy;
-              if (distSq < CURSOR_RADIUS_SQ && distSq > 0.001) {
-                const dist = Math.sqrt(distSq);
-                const u = 1 - dist / CURSOR_RADIUS;
-                prox = u * u * (3 - 2 * u) * mask;
-                const push = prox * 6.2;
-                dx += (vx / dist) * push;
-                dy += (vy / dist) * push;
-                if (prox > heat[idx]) heat[idx] = prox;
-              }
-            }
-
-            const h = heat[idx];
-            if (h > 0.004) {
-              heat[idx] = h * decay;
-              hasActiveHeat = true;
-            } else if (h !== 0) {
-              heat[idx] = 0;
-            }
-
-            // 2. Expanding click / toast ripples (masked outside texts & components)
-            let ripBoost = 0;
-            let ripR = 24;
-            let ripG = 24;
-            let ripB = 27;
-            if (hasRipples && mask > 0) {
-              for (let k = 0; k < ripples.length; k++) {
-                const rp = ripples[k];
-                const curRad = ((now - rp.start) / 1000) * rp.speed;
-                const vx = bx - rp.x;
-                const vy = by - rp.y;
-                const dist = Math.sqrt(vx * vx + vy * vy);
-                const bandDist = Math.abs(dist - curRad);
-                if (bandDist < rp.band && dist > 0.001) {
-                  const life = Math.max(0, 1 - curRad / rp.maxRadius);
-                  const crest = Math.cos((bandDist / rp.band) * Math.PI * 0.5);
-                  const strength = crest * crest * life * mask;
-                  if (strength > ripBoost) {
-                    ripBoost = strength;
-                    ripR = rp.rgb[0];
-                    ripG = rp.rgb[1];
-                    ripB = rp.rgb[2];
-                  }
-                  dx += (vx / dist) * strength * 5.2;
-                  dy += (vy / dist) * strength * 5.2;
-                }
-              }
-            }
-
-            const energy = Math.min(1, Math.max(prox, h * 0.85 * mask));
-            const totalEnergy = Math.min(1, Math.max(energy, ripBoost));
-            const radius = BASE_R + energy * 1.3 + ripBoost * 1.45;
-
-            // Blend neutral brushed silver (#D4D4D8 = 212,212,216) -> Obsidian (#121214 = 18,18,20)
-            let cr = 212;
-            let cg = 212;
-            let cb = 216;
-            if (ripBoost > energy) {
-              cr = Math.round(212 + (ripR - 212) * ripBoost);
-              cg = Math.round(212 + (ripG - 212) * ripBoost);
-              cb = Math.round(216 + (ripB - 216) * ripBoost);
-            } else if (energy > 0.01) {
-              cr = Math.round(212 + (18 - 212) * energy);
-              cg = Math.round(212 + (18 - 212) * energy);
-              cb = Math.round(216 + (20 - 216) * energy);
-            }
-            const alpha = (0.82 + totalEnergy * 0.18).toFixed(2);
-
-            ctx.fillStyle = "rgba(" + cr + "," + cg + "," + cb + "," + alpha + ")";
-            ctx.beginPath();
-            ctx.arc(bx + dx, by + dy, radius, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-
-        // Pause RAF automatically when idle (saves battery/CPU on background tabs & still cursor)
-        if (pointer.active || hasRipples || hasActiveHeat) {
-          rafId = requestAnimationFrame(frame);
-        } else {
-          rafId = null;
-        }
-      }
-
-      window.addEventListener("pointermove", (e) => {
-        if (exclusionsDirty) refreshExclusions();
-        const target = e.target;
-        const hitContent =
-          Boolean(target && target.closest && target.closest(ALL_EXCLUDE)) ||
-          openSpaceMask(e.clientX, e.clientY) <= 0.05;
-        if (hitContent) {
-          pointer.active = false;
-          return;
-        }
-        pointer.x = e.clientX;
-        pointer.y = e.clientY;
-        pointer.active = true;
-        ensureAnimating();
-      }, { passive: true });
-
-      window.addEventListener("pointerleave", () => {
-        pointer.active = false;
-      });
-
-      window.addEventListener("pointerdown", (e) => {
-        if (exclusionsDirty) refreshExclusions();
-        const target = e.target;
-        const hitContent =
-          Boolean(target && target.closest && target.closest(ALL_EXCLUDE)) ||
-          openSpaceMask(e.clientX, e.clientY) <= 0.05;
-        if (hitContent) {
-          pointer.active = false;
-          return;
-        }
-        pointer.x = e.clientX;
-        pointer.y = e.clientY;
-        pointer.active = true;
-        spawnRipple(e.clientX, e.clientY, "info", 440);
-      }, { passive: true });
-
-      window.addEventListener("scroll", () => {
-        exclusionsDirty = true;
-        if (pointer.active) {
-          refreshExclusions();
-          if (openSpaceMask(pointer.x, pointer.y) <= 0.05) pointer.active = false;
-        }
-      }, { passive: true });
-
-      document.addEventListener("click", () => {
-        exclusionsDirty = true;
-      }, { passive: true });
-
-      let resizeTimer = null;
-      window.addEventListener("resize", () => {
-        if (resizeTimer) clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => {
-          resize();
-          drawStatic();
-        }, 120);
-      });
-
-      document.addEventListener("visibilitychange", () => {
-        if (!document.hidden && !reducedMotion && (pointer.active || ripples.length > 0)) {
-          ensureAnimating();
-        }
-      });
-
-      resize();
-      drawStatic();
     })();
   </script>
 </body>
