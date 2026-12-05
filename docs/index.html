@@ -1,415 +1,783 @@
 <!doctype html>
-<html lang="en">
+<html lang="ro">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0A0A0A" media="(prefers-color-scheme: dark)" />
   <meta name="referrer" content="no-referrer" />
-  <meta name="description" content="Stop explaining your finances to AI. Local SQLite Open Banking ledger, read-only EU banks, local stdio and HTTPS MCP for any agent." />
+  <meta name="description" content="Bilan connects your personal and business bank accounts to your AI agent. Open source, read-only at the bank, runs on your computer. npx bilan-mcp setup" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://razvangirgiz.github.io/bilan/" />
-  <meta property="og:title" content="bilan · Your banks, readable by any AI" />
-  <meta property="og:description" content="Run npx bilan-mcp setup. Connect EU/EEA banks read-only via Enable Banking into local SQLite, and query them from Claude, Cursor, Antigravity, Hark, Grokbot, or ChatGPT." />
-  <meta property="og:image" content="https://razvangirgiz.github.io/bilan/assets/scene-vault.jpg" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="bilan · Your banks, readable by any AI" />
-  <meta name="twitter:description" content="Run npx bilan-mcp setup. Local-first, read-only Open Banking ledger & universal MCP server for any AI agent." />
-  <meta name="twitter:image" content="https://razvangirgiz.github.io/bilan/assets/scene-vault.jpg" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; script-src 'unsafe-inline'; base-uri 'none';" />
-  <title>bilan · Your banks, readable by any AI</title>
+  <meta property="og:title" content="bilan · Sees your money. Can't touch it." />
+  <meta property="og:description" content="Bilan connects your personal and business accounts to your AI agent. Tell it once. It keeps up on its own." />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="bilan · Sees your money. Can't touch it." />
+  <meta name="twitter:description" content="Bilan connects your personal and business accounts to your AI agent. Tell it once. It keeps up on its own." />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; script-src 'unsafe-inline'; connect-src https://api.github.com; base-uri 'none';" />
+  <title>bilan · Îți vede banii. Nu-i atinge.</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%230A0A0A%22%2F%3E%3Cg%20transform%3D%22translate(6.4%206.4)%20scale(0.8)%22%3E%3Cpath%20d%3D%22M%2014%2010%20Q%2014%208%2016%208%20H%2022.5%20Q%2024.5%208%2024.5%2010%20V%2021.64%20A%2018%2018%200%200%201%2042.75%2023.57%20L%2035.13%2031.19%20A%207.5%207.5%200%200%200%2025.19%2041.13%20L%2017.57%2048.75%20A%2018%2018%200%200%201%2014%2038%20Z%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpath%20d%3D%22M%2046.43%2027.25%20A%2018%2018%200%200%201%2021.25%2052.43%20L%2028.87%2044.81%20A%207.5%207.5%200%200%200%2038.81%2034.87%20Z%22%20fill%3D%22%23FFFFFF%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-body{margin:0;background:#0A0A0A}
-a{color:#E4E4E7}a:hover{color:#FFFFFF}
-.bl,.bl *{box-sizing:border-box}
-.bl{font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
-.mono{font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,monospace}
-.disp{font-family:'Bricolage Grotesque','Plus Jakarta Sans',system-ui,sans-serif}
-.bl button{font:inherit;color:inherit;cursor:pointer;transition:background-color 160ms cubic-bezier(.2,0,0,1),color 160ms cubic-bezier(.2,0,0,1),border-color 160ms cubic-bezier(.2,0,0,1),opacity 200ms cubic-bezier(.2,0,0,1)}
-.bl button:focus-visible,.bl a:focus-visible{outline:2px solid #FAFAFA;outline-offset:2px}
-.ghost:hover{border-color:#52525B;background:#141416}
-.solid:hover{background:#E4E4E7}
-.one{white-space:nowrap}
-@media (max-width:560px){.one{white-space:normal}}
-.navl{text-decoration:none;color:#A1A1AA}.navl:hover{color:#FAFAFA}
-@keyframes wireA{0%{offset-distance:0%;opacity:0}10%{opacity:1}90%{opacity:1}100%{offset-distance:100%;opacity:0}}
-@keyframes caret{50%{opacity:0}}
-@media (max-width:760px){.wires{display:none!important}.hide-sm{display:none!important}}
-@media (prefers-reduced-motion:reduce){.bl *{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important}}
+:root{
+  color-scheme:light dark;
+  --bg:#FFFFFF; --bg2:#FAFAFA; --card:#FFFFFF; --ink:#0A0A0A; --soft:#3F3F46; --muted:#71717A;
+  --line:#E7E7EA; --line2:#D4D4D8; --wash:#F2F2F3; --bub:#EDEDEF; --me:#DDF3E5;
+  --green:#0F7F3F; --go:#15924A; --go-ink:#FFFFFF;
+  --inv:#0A0A0A; --inv-ink:#FAFAFA; --inv-hover:#27272A;
+  --eye:#FFFFFF; --eye-line:#0A0A0A; --pupil:#0A0A0A;
+  --term:#0A0A0A; --term-line:#1C1C1F; --term-ink:#D4D4D8; --term-dim:#6B6B74; --term-go:#4ADE80;
+  --shadow:0 1px 2px rgba(10,10,10,.04),0 14px 34px -12px rgba(10,10,10,.12),0 40px 80px -32px rgba(10,10,10,.16);
+  --logo-filter:grayscale(1) contrast(1.15);
+  --ease:cubic-bezier(.2,0,0,1);
+  --top:56px;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0A0A0A; --bg2:#0F0F11; --card:#131315; --ink:#F4F4F2; --soft:#C9C9CF; --muted:#8E8E98;
+    --line:#1F1F23; --line2:#2E2E33; --wash:#1A1A1D; --bub:#1F1F23; --me:#143A22;
+    --green:#4ADE80; --go:#22C55E; --go-ink:#052E13;
+    --inv:#F4F4F2; --inv-ink:#0A0A0A; --inv-hover:#DCDCDA;
+    --eye:#F4F4F2; --eye-line:transparent; --pupil:#0A0A0A;
+    --term:#050506; --term-line:#1F1F23;
+    --shadow:0 0 0 1px rgba(255,255,255,.02),0 30px 70px -28px rgba(0,0,0,.95);
+    --logo-filter:grayscale(1) invert(1) contrast(1.1);
+  }
+}
+@media (prefers-contrast:more){:root{--muted:var(--soft);--line:var(--line2)}}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth;scroll-padding-top:calc(var(--top) + 12px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+.mono{font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace}
+a{color:inherit}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:8px}
+h1,h2,h3,p,ul,pre{margin:0}
+ul{padding:0;list-style:none}
+.lg-bg{fill:var(--ink)}.lg-fg{fill:var(--bg)}
+.col{max-width:720px;margin:0 auto;padding:0 20px}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:30;background:var(--bg);background:color-mix(in srgb,var(--bg) 78%,transparent);-webkit-backdrop-filter:saturate(1.5) blur(16px);backdrop-filter:saturate(1.5) blur(16px);border-bottom:1px solid transparent;transition:border-color 240ms var(--ease);padding-top:env(safe-area-inset-top)}
+.top.scrolled{border-bottom-color:var(--line)}
+.top .in{height:var(--top);display:flex;align-items:center;gap:10px;max-width:1200px;margin:0 auto;padding:0 20px}
+.brand{display:flex;align-items:center;gap:9px;text-decoration:none;font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:19px;letter-spacing:-.03em}
+.brand svg{display:block}
+.mini{margin-left:auto;display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 6px 0 12px;border-radius:10px;border:1px solid var(--line);font-size:12px;white-space:nowrap;opacity:0;transform:translateY(4px);pointer-events:none;transition:opacity 240ms var(--ease),transform 240ms var(--ease),border-color 160ms var(--ease)}
+.top.past .mini{opacity:1;transform:none;pointer-events:auto}
+.mini:hover{border-color:var(--line2)}
+.mini .cmdtext,.mini .cp.short{display:none}
+.mini{padding-left:6px}
+.mini .cp{display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:6px;background:var(--wash);font-family:'Plus Jakarta Sans',sans-serif;font-weight:600;font-size:11.5px}
+.mini.ok .cp{background:var(--me);color:var(--green)}
+.nav{margin-left:auto;display:flex;align-items:center;gap:14px;font-size:13.5px;color:var(--muted)}
+.mini + .nav{margin-left:6px}
+.nav a{display:inline-flex;align-items:center;gap:7px;text-decoration:none;color:var(--muted);transition:color 160ms var(--ease)}
+.nav a:hover{color:var(--ink)}
+.nav a span{display:none}
+.lang{display:flex;align-items:center;gap:1px;font-size:12.5px;font-weight:600;letter-spacing:.04em}
+.lang button{padding:8px 5px;color:var(--muted);transition:color 160ms var(--ease)}
+.lang button[aria-pressed="true"]{color:var(--ink)}
+.lang button:hover{color:var(--ink)}
+.lang i{font-style:normal;opacity:.5}
+
+/* hero: the agent is a pair of eyes */
+.hero{box-sizing:border-box;display:flex;flex-direction:column;height:calc(100svh - var(--top) - env(safe-area-inset-top) - 1px);min-height:560px;max-width:480px;margin:0 auto;padding:4px 20px 8px;text-align:center}
+.pitch{flex:none}
+.eyes{--px:0;--py:.25;--lt:0;--lb:0;--lr:0deg;--ps:1;--es:1;--E:56px;display:inline-flex;gap:calc(var(--E) * .13);cursor:pointer}
+.eye{position:relative;width:var(--E);height:var(--E);border-radius:50%;background:var(--eye);overflow:hidden;transform:scale(var(--es));transition:transform 260ms var(--ease)}
+.eye::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 0 0 2px var(--eye-line);pointer-events:none}
+.eye:first-child{--side:1}.eye:last-child{--side:-1}
+.pupil{position:absolute;left:29%;top:29%;width:42%;height:42%;border-radius:50%;background:var(--pupil);transform:translate(calc(var(--px) * var(--E) * .23),calc(var(--py) * var(--E) * .23)) scale(var(--ps));transition:transform 200ms var(--ease)}
+.pupil::after{content:"";position:absolute;left:17%;top:15%;width:27%;height:27%;border-radius:50%;background:var(--eye)}
+.lid{position:absolute;left:-30%;right:-30%;height:100%;background:var(--bg);transition:transform 220ms var(--ease)}
+.lid.up{top:-100%;border-bottom:2px solid var(--eye-line);transform-origin:50% 100%;transform:translateY(calc(var(--lt) * 100%)) rotate(calc(var(--lr) * var(--side)))}
+.lid.dn{bottom:-100%;border-top:2px solid var(--eye-line);border-radius:50% 50% 0 0 / 40% 40% 0 0;transform:translateY(calc(var(--lb) * -100%))}
+.eyes[data-mood="read"]{--lt:.17}
+.eyes[data-mood="judge"]{--lt:.46;--ps:.92}
+.eyes[data-mood="wide"]{--es:1.08;--ps:.72}
+.eyes[data-mood="firm"]{--lt:.3;--lr:14deg}
+.eyes[data-mood="happy"]{--lb:.34;--ps:.95}
+.eyes[data-mood="angel"]{--ps:.84;--lb:.14}
+.eyes.blink{--lt:1}
+.eyes.blink .lid{transition-duration:90ms}
+h1{margin-top:10px;font-weight:600;font-size:clamp(32px,9.4vw,40px);line-height:1.03;letter-spacing:-.045em}
+h1 > span{display:block}
+h1 .w{display:inline-block;opacity:0;transform:translateY(.4em);animation:rise 620ms var(--ease) forwards;animation-delay:calc(var(--i) * 60ms + 260ms)}
+@keyframes rise{to{opacity:1;transform:none}}
+.sub{margin:8px auto 0;color:var(--muted);font-size:14.5px;line-height:1.4;max-width:26em}
+.cta{margin:14px auto 0;display:flex;gap:8px;max-width:440px}
+.cmd{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:50px;padding:0 6px 0 18px;border-radius:14px;background:var(--inv);color:var(--inv-ink);font-size:13.5px;white-space:nowrap;text-align:left;transition:background-color 160ms var(--ease),transform 160ms var(--ease)}
+.cmd:hover{background:var(--inv-hover)}
+.cmd:active{transform:scale(.985)}
+.cmd .dollar{display:none;opacity:.45;margin-right:-3px}
+.cmd .c{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cmd .cp{flex:none;display:inline-flex;align-items:center;justify-content:center;height:38px;min-width:82px;padding:0 14px;border-radius:10px;background:var(--inv-ink);color:var(--inv);font-family:'Plus Jakarta Sans',sans-serif;font-size:13.5px;font-weight:700;transition:background-color 160ms var(--ease),color 160ms var(--ease)}
+.cmd.ok .cp{background:var(--go);color:var(--go-ink)}
+.star{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;height:50px;min-width:50px;padding:0 16px;border-radius:14px;border:1px solid var(--line2);text-decoration:none;font-size:14px;font-weight:600;white-space:nowrap;transition:border-color 160ms var(--ease),background-color 160ms var(--ease)}
+.star:hover{background:var(--wash)}
+.star svg{transition:fill 160ms var(--ease)}
+.star:hover svg{fill:currentColor}
+.star .long{display:none}
+.star .n{color:var(--muted);font-weight:500}
+.star .n:empty{display:none}
+.trust{margin-top:10px;min-height:18px;display:flex;justify-content:center;flex-wrap:wrap;gap:4px 9px;margin-left:-10px;margin-right:-10px;font-size:12.5px;color:var(--muted)}
+.trust li{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.trust li svg{color:var(--green);flex:none;width:11px;height:11px}
+.trust .hint{white-space:normal}
+.trust.next li{display:none}
+.trust .hint{display:none;color:var(--soft)}
+.trust.next .hint{display:inline}
+.toy{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;width:100%;max-width:460px;margin:14px auto 0}
+.flipwrap{flex:1;min-height:0;width:100%;perspective:1800px}
+.flip{position:relative;height:100%;transform-style:preserve-3d;transition:transform 760ms var(--ease)}
+.flip.on{transform:rotateY(180deg)}
+.face{position:absolute;inset:0;display:flex;flex-direction:column;border-radius:22px;overflow:hidden;text-align:left;-webkit-backface-visibility:hidden;backface-visibility:hidden;box-shadow:var(--shadow)}
+.chat{background:var(--card);border:1px solid var(--line)}
+.term{background:var(--term);color:var(--term-ink);border:1px solid var(--term-line);transform:rotateY(180deg)}
+.av{flex:none;display:inline-flex;gap:2px}
+.av i{width:13px;height:13px;border-radius:50%;background:var(--eye);box-shadow:inset 0 0 0 1.5px var(--eye-line);display:grid;place-items:center}
+.av i::after{content:"";width:5px;height:5px;border-radius:50%;background:var(--pupil);transform:translateY(1px)}
+.chead{display:flex;align-items:center;gap:9px;height:42px;padding:0 9px 0 14px;border-bottom:1px solid var(--line);flex:none;font-size:13px}
+.chead b{font-weight:600}
+.chead small{font-size:12px;color:var(--muted);flex:1}
+.again{font-size:12px;font-weight:600;height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--line);opacity:0;pointer-events:none;transition:opacity 200ms var(--ease),background-color 160ms var(--ease)}
+.again.show{opacity:1;pointer-events:auto}
+.again:hover{background:var(--wash)}
+.msgs{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:12px 12px;display:flex;flex-direction:column;gap:6px;background:var(--bg2)}
+.msgs::-webkit-scrollbar{display:none}
+.msgs > *{flex:none}
+.chat.sc .msgs{-webkit-mask-image:linear-gradient(transparent,#000 30px);mask-image:linear-gradient(transparent,#000 30px)}
+.b{max-width:84%;padding:8px 12px 7px;border-radius:18px;font-size:15px;line-height:1.35;animation:pop 220ms var(--ease) both}
+.b time{float:right;display:inline-flex;align-items:center;gap:3px;margin:7px 0 0 10px;font-size:10.5px;color:var(--muted);line-height:1;white-space:nowrap}
+.b .tk{color:var(--muted);transition:color 240ms var(--ease)}
+.b.read .tk{color:var(--green)}
+.b.ag{align-self:flex-start;background:var(--bub);border-bottom-left-radius:5px;transform-origin:0 100%}
+.b.me{align-self:flex-end;background:var(--me);border-bottom-right-radius:5px;transform-origin:100% 100%}
+.b.me + .b.ag,.b.ag + .b.me{margin-top:5px}
+.b.typing{padding:11px 13px;display:flex;gap:4px}
+.b.typing i{width:6px;height:6px;border-radius:50%;background:var(--muted);animation:dot 1s infinite ease-in-out}
+.b.typing i:nth-child(2){animation-delay:.15s}
+.b.typing i:nth-child(3){animation-delay:.3s}
+@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes dot{0%,60%,100%{opacity:.35;transform:none}30%{opacity:1;transform:translateY(-2px)}}
+@keyframes blink{50%{opacity:0}}
+.comp{flex:none;display:flex;align-items:center;gap:8px;height:50px;padding:0 8px;border-top:1px solid var(--line);background:var(--card)}
+.chips{display:none;flex:1;min-width:0;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none;animation:pop 260ms var(--ease) both}
+.chips::-webkit-scrollbar{display:none}
+.chips small{flex:none;font-size:12.5px;color:var(--muted);padding:0 2px 0 6px}
+.chips button{flex:none;height:30px;padding:0 11px;border-radius:15px;border:1px solid var(--line2);font-size:12.5px;font-weight:600;white-space:nowrap;transition:background-color 160ms var(--ease),opacity 160ms var(--ease)}
+.chips button:hover{background:var(--wash)}
+.chips button[disabled]{opacity:.38;pointer-events:none}
+.comp.pick .field,.comp.pick .send{display:none}
+.comp.pick .chips{display:flex}
+.field{flex:1;min-width:0;height:36px;border-radius:18px;background:var(--wash);padding:0 13px;display:flex;align-items:center;font-size:14px;white-space:nowrap;overflow:hidden}
+.field .ph{color:var(--muted)}
+.field.has .ph{display:none}
+.field .caret{display:none;width:1.5px;height:16px;margin-left:1px;background:var(--ink);animation:blink 1s steps(1) infinite}
+.field.has .caret{display:block}
+.send{flex:none;width:36px;height:36px;border-radius:50%;background:var(--wash);color:var(--muted);display:grid;place-items:center;transition:background-color 180ms var(--ease),color 180ms var(--ease),transform 140ms var(--ease)}
+.field.has + .send{background:var(--go);color:var(--go-ink)}
+.send.hit{transform:scale(.86)}
+.thead{display:flex;align-items:center;justify-content:space-between;height:38px;padding:0 14px;border-bottom:1px solid var(--term-line);font-size:11.5px;color:var(--term-dim);flex:none}
+.tbody{flex:1;min-height:0;overflow-y:auto;padding:10px 14px 14px;font-size:12px;line-height:1.55;scrollbar-width:none}
+.tbody::-webkit-scrollbar{display:none}
+.tl{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 6px;animation:pop 200ms var(--ease) both}
+.tl + .tl.you{margin-top:10px}
+.tl .tg{color:var(--term-dim)}
+.tl.you{color:#FAFAFA}
+.tl.call{color:var(--term-go);overflow-wrap:anywhere}
+.tl.ag{color:#A1A1AA}
+.hood{flex:none;display:inline-flex;align-items:center;gap:7px;margin-top:8px;font-size:12.5px;color:var(--muted);padding:4px 6px;transition:color 160ms var(--ease)}
+.hood:hover{color:var(--ink)}
+.hood svg{transition:transform 600ms var(--ease)}
+.hood[aria-pressed="true"] svg{transform:rotateY(180deg)}
+
+/* sheets: tables with hairlines */
+.sheet{border:1px solid var(--line);border-radius:14px;background:var(--bg2);overflow:hidden;text-align:left}
+.inst{margin-top:16px}
+.row{display:flex;align-items:center;gap:12px;min-height:50px;padding:0 8px 0 16px;text-decoration:none}
+.row + .row{border-top:1px solid var(--line)}
+.row b{flex:none;width:84px;font-weight:600;font-size:14px;display:none}
+.cpz{flex:1;min-width:0;min-height:50px;display:flex;align-items:center;gap:12px;text-align:left}
+.gh{display:none!important}
+.star-m{text-decoration:none}
+.row .val{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.row .val.txt{color:var(--muted);font-size:14px}
+.row .n{color:var(--ink);font-weight:600}
+.row .n:empty{display:none}
+.act{flex:none;width:34px;height:34px;border-radius:9px;border:1px solid var(--line2);display:grid;place-items:center;color:var(--ink);transition:background-color 160ms var(--ease),border-color 160ms var(--ease),color 160ms var(--ease),transform 140ms var(--ease)}
+.act.pri{background:var(--inv);border-color:var(--inv);color:var(--inv-ink)}
+a.row:hover .act,a.act:hover{background:var(--wash)}
+.cpz:hover .act.pri{background:var(--inv-hover);border-color:var(--inv-hover)}
+.cpz:active .act,a.act:active{transform:scale(.92)}
+.act .i-ok{display:none}
+.cpz.ok .act{background:var(--go);border-color:var(--go);color:var(--go-ink)}
+.cpz.ok .i-ok{display:block}.cpz.ok .i-cp{display:none}
+a.row:hover .act svg,a.act:hover svg{fill:currentColor}
+
+.spec{margin-top:36px}
+.grid{display:grid;gap:1px;background:var(--line)}
+.grid > *{background:var(--bg2)}
+.g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+.g3{grid-template-columns:minmax(0,1fr)}
+.fact{padding:13px 16px}
+.fact b{display:block;font-weight:600;font-size:14px}
+.fact span{display:block;font-size:12.5px;color:var(--muted)}
+.sheet > .label:first-child{border-top:0}
+.label{padding:12px 16px;font-size:13.5px;color:var(--muted);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.step{padding:18px 16px 16px;display:flex;flex-direction:column}
+.step h3{font-size:16.5px;font-weight:600;letter-spacing:-.015em}
+.step h3 i{font-style:normal;color:var(--muted);margin-right:.45em;font-weight:500}
+.step p{margin-top:6px;color:var(--muted);font-size:14px;line-height:1.5;flex:1}
+.step code{display:block;margin-top:16px;font-size:11.5px;color:var(--muted);letter-spacing:.01em}
+.keep{display:grid;gap:2px 16px;padding:14px 16px}
+.keep + .keep{border-top:1px solid var(--line)}
+.keep h3{font-size:14.5px;font-weight:600}
+.keep p{color:var(--muted);font-size:14px}
+.keep q{quotes:none;font-size:14px;color:var(--soft)}
+.app{display:flex;align-items:center;gap:9px;height:48px;padding:0 16px;font-size:13.5px;font-weight:500;color:var(--soft)}
+.app svg{width:20px;height:20px;flex:none;filter:var(--logo-filter)}
+.g5{grid-template-columns:repeat(2,minmax(0,1fr))}
+.remote{padding:12px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:13.5px}
+.faq{margin-top:16px}
+.faq .label{border-top:0}
+details + details{border-top:1px solid var(--line)}
+summary{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:52px;padding:8px 16px;font-size:14.5px;font-weight:600;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";flex:none;width:11px;height:11px;background:linear-gradient(var(--muted),var(--muted)) center/100% 1.5px no-repeat,linear-gradient(var(--muted),var(--muted)) center/1.5px 100% no-repeat;transition:transform 240ms var(--ease)}
+details[open] summary::after{transform:rotate(45deg)}
+details p{padding:0 44px 16px 16px;color:var(--muted);font-size:14px;line-height:1.55}
+details p a{color:var(--soft);text-underline-offset:3px}
+.last{margin-top:16px}
+.rv{opacity:0;transform:translateY(12px);transition:opacity 700ms var(--ease),transform 700ms var(--ease)}
+.rv.in{opacity:1;transform:none}
+
+footer{margin:44px auto 0;padding:0 20px calc(40px + env(safe-area-inset-bottom));display:flex;justify-content:center;flex-wrap:wrap;gap:8px 24px;font-size:13.5px}
+footer a{text-decoration:none;color:var(--muted);transition:color 160ms var(--ease)}
+footer a:hover{color:var(--ink)}
+
+@media (pointer:coarse){
+  .lang button{padding:12px 7px}
+  .chips button{height:32px}
+}
+@media (min-width:560px){
+  .mini{padding-left:12px}
+  .mini .cmdtext{display:inline}.mini .cp.long{display:none}.mini .cp.short{display:inline-flex}
+  .nav a span{display:inline}
+  .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .g5{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .keep{grid-template-columns:150px minmax(0,1fr)}
+  .keep h3{grid-row:span 2}
+  .row b{width:104px;display:block}
+  .row{padding:0 9px 0 18px;min-height:52px}
+  .cpz{min-height:52px}
+  .gh{display:flex!important}
+  .star-m{display:none!important}
+  .fact,.label,.remote{padding-left:18px;padding-right:18px}
+  .step{padding:20px 18px 18px}
+  .keep{padding:14px 18px}
+  .app{padding:0 18px}
+  summary{padding:8px 18px}
+  details p{padding:0 56px 18px 18px}
+}
+@media (min-width:760px){
+  :root{--top:64px}
+  .top .in{padding:0 40px}
+  .hero{max-width:760px;min-height:660px;max-height:900px;padding:14px 40px 16px}
+  .eyes{--E:84px}
+  h1{margin-top:18px;font-size:50px;line-height:1.02}
+  h1 > span{display:inline}
+  .sub{margin-top:12px;font-size:17px;line-height:1.5;max-width:30em}
+  .cta{margin-top:22px;gap:10px;max-width:540px}
+  .cmd,.star{height:54px;border-radius:15px}
+  .cmd{font-size:15px;padding-right:8px}
+  .cmd .dollar{display:inline}
+  .star .long{display:inline}
+  .trust{margin:14px 0 0;font-size:13.5px;gap:4px 18px}
+  .trust li{gap:6px}
+  .trust li svg{width:13px;height:13px}
+  .toy{margin-top:26px}
+  .chead{height:44px}
+  .comp{height:52px}
+  .msgs{padding:16px 16px}
+  .spec{margin-top:56px}
+  footer{margin-top:56px}
+}
+@media (max-width:759px) and (max-height:720px){
+  .sub .more{display:none}
+}
+/* wide screens: the agent and the pitch on the left, the chat it reads on the right */
+@media (min-width:1080px){
+  .top .in{max-width:1120px}
+  .hero{display:grid;grid-template-columns:minmax(0,1fr) 430px;column-gap:64px;align-items:center;max-width:1120px;min-height:560px;max-height:840px;padding:16px 40px 32px;text-align:left}
+  .eyes{--E:112px}
+  h1{margin-top:30px;font-size:clamp(52px,4.5vw,62px);line-height:1}
+  h1 > span{display:block}
+  .sub{margin:20px 0 0;font-size:18px;max-width:29em;text-wrap:pretty}
+  .cta{margin:30px 0 0;max-width:500px}
+  .trust{justify-content:flex-start;margin-top:16px}
+  .toy{height:100%;max-height:720px;margin:0}
+}
+@media (prefers-reduced-transparency:reduce){
+  .top{background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  h1 .w,.rv{opacity:1;transform:none}
+  .hero{height:auto;max-height:none;align-items:start}
+  .toy{flex:none;height:auto;max-height:none}
+  .flipwrap,.flip{height:auto}
+  .face{position:relative;inset:auto}
+  .msgs,.tbody{overflow:visible}
+  .flip:not(.on) .term,.flip.on .chat{display:none}
+  .flip.on{transform:none}.term{transform:none}
+}
   </style>
 </head>
 <body>
-<div class="bl" style="background: #0A0A0A; color: #FAFAFA">
 
-<header style="border-bottom: 1px solid #1C1C1F">
-<div style="max-width: 1240px; margin: 0 auto; padding: 14px 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px">
-<div style="display: flex; align-items: center; gap: 10px">
-<svg width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#FAFAFA"></rect><g transform="translate(6.4 6.4) scale(0.8)"><path d="M 14 10 Q 14 8 16 8 H 22.5 Q 24.5 8 24.5 10 V 21.64 A 18 18 0 0 1 42.75 23.57 L 35.13 31.19 A 7.5 7.5 0 0 0 25.19 41.13 L 17.57 48.75 A 18 18 0 0 1 14 38 Z" fill="#0A0A0A"></path><path d="M 46.43 27.25 A 18 18 0 0 1 21.25 52.43 L 28.87 44.81 A 7.5 7.5 0 0 0 38.81 34.87 Z" fill="#0A0A0A"></path></g></svg>
-<span class="disp" style="font-size: 22px; font-weight: 700; letter-spacing: -0.03em">bilan</span>
-</div>
-<div style="flex: 1"></div>
-<nav aria-label="Page" class="hide-sm" style="display: flex; gap: 24px; font-size: 14px; font-weight: 500">
-<a class="navl" href="#banks">Banks</a>
-<a class="navl" href="#agents">Agents</a>
-<a class="navl" href="#start">Get started</a>
-</nav>
-<a class="solid" href="https://github.com/razvangirgiz/bilan" style="display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 999px; background: #FAFAFA; color: #0A0A0A; font-size: 14px; font-weight: 600; text-decoration: none">GitHub<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"></path></svg></a>
-</div>
+<header class="top" id="top">
+  <div class="in">
+    <a class="brand" href="./" aria-label="bilan">
+      <svg width="24" height="24" viewBox="0 0 64 64" aria-hidden="true"><rect class="lg-bg" width="64" height="64" rx="14"/><g transform="translate(6.4 6.4) scale(0.8)"><path class="lg-fg" d="M 14 10 Q 14 8 16 8 H 22.5 Q 24.5 8 24.5 10 V 21.64 A 18 18 0 0 1 42.75 23.57 L 35.13 31.19 A 7.5 7.5 0 0 0 25.19 41.13 L 17.57 48.75 A 18 18 0 0 1 14 38 Z"/><path class="lg-fg" d="M 46.43 27.25 A 18 18 0 0 1 21.25 52.43 L 28.87 44.81 A 7.5 7.5 0 0 0 38.81 34.87 Z"/></g></svg>
+      bilan
+    </a>
+    <button type="button" class="mini" data-copy="npx bilan-mcp setup" tabindex="-1"><span class="cmdtext mono">npx bilan-mcp setup</span><span class="cp long" data-t="copy.cmd">Copiază comanda</span><span class="cp short" data-t="copy">Copiază</span></button>
+    <div class="nav">
+      <div class="lang" role="group" aria-label="Limbă / Language">
+        <button type="button" data-lang="ro" aria-pressed="true">RO</button><i>/</i><button type="button" data-lang="en" aria-pressed="false">EN</button>
+      </div>
+      <a href="https://github.com/razvangirgiz/bilan" rel="noopener" aria-label="GitHub"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.8 1.19 1.83 1.19 3.09 0 4.42-2.7 5.4-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg><span>GitHub</span></a>
+    </div>
+  </div>
 </header>
 
 <main>
-<section style="max-width: 920px; margin: 0 auto; padding: 80px 32px 112px; display: flex; flex-direction: column; align-items: center; text-align: center">
-<h1 class="disp one" style="margin: 0; font-size: clamp(28px, 3.7vw, 52px); font-weight: 700; letter-spacing: -0.035em; line-height: 1.04">Stop explaining your finances to AI.</h1>
-<p style="margin: 18px 0 0; max-width: 560px; font-size: 17px; line-height: 1.55; color: #A1A1AA">bilan keeps all your banks in one ledger on your machine. Your AI just reads it.</p>
-<div style="width: 100%; min-height: 300px; margin-top: 56px; display: flex; flex-direction: column; align-items: center; gap: 12px">
-<div style="min-height: 32px; font-size: 22px; color: #D4D4D8"><span id="typedQ"></span><span id="caret" style="display: inline-block; width: 2px; height: 1em; margin-left: 3px; vertical-align: -0.12em; background: #A1A1AA; animation: caret 1s steps(1) infinite; opacity: 1"></span></div>
-<div style="position: relative; width: 100%">
-<canvas id="fig" role="img" aria-label="Answer on its way" style="display: block; width: 100%; height: 162px; touch-action: pan-y"></canvas>
-</div>
-<div style="max-width: 560px; font-size: 16px; line-height: 1.5; color: #A1A1AA; opacity: 0; transition: opacity 420ms cubic-bezier(.2,0,0,1)" id="detail"></div>
-<div class="mono" style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: #A1A1AA; opacity: 0; transition: opacity 420ms cubic-bezier(.2,0,0,1)" id="source"></div>
-</div>
-<div id="steps" role="group" aria-label="Questions" style="display: flex; gap: 4px; margin-top: 24px"></div>
-<div style="display: inline-flex; align-items: center; gap: 4px; margin-top: 48px; padding: 4px 4px 4px 18px; border: 1px solid #27272A; border-radius: 999px; background: #111113">
-<span class="mono" style="font-size: 14px; color: #FAFAFA"><span style="color: #71717A">$ </span>npx bilan-mcp setup</span>
-<button class="solid" data-copy="npx bilan-mcp setup" style="margin-left: 12px; min-height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: #FAFAFA; color: #0A0A0A; font-size: 13px; font-weight: 600">Copy</button>
-</div>
-<span class="mono" style="margin-top: 14px; font-size: 12px; color: #A1A1AA">MIT · read-only · runs on your Mac</span>
+<section class="hero">
+  <div class="pitch">
+  <div class="eyes blink" id="eyes" aria-hidden="true"><span class="eye"><i class="pupil"></i><i class="lid up"></i><i class="lid dn"></i></span><span class="eye"><i class="pupil"></i><i class="lid up"></i><i class="lid dn"></i></span></div>
+  <h1 id="h1" data-t="h1"><span>Îți vede banii.</span> <span>Nu-i atinge.</span></h1>
+  <p class="sub" data-t="sub">Bilan conectează conturile tale personale și de firmă la agentul tău AI.<span class="more"> Îi spui o dată cine ești. De acolo, știe singur.</span></p>
+  <div class="cta" id="cta">
+    <button type="button" class="cmd mono" data-copy="npx bilan-mcp setup"><span class="dollar" aria-hidden="true">$</span><span class="c">npx bilan-mcp setup</span><span class="cp" data-t="copy">Copiază</span></button>
+    <a class="star" href="https://github.com/razvangirgiz/bilan" rel="noopener" aria-label="Star on GitHub"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17.1 6.6 20l1.1-6.1L3.2 9.6l6.1-.8z"/></svg><span class="long">Star on GitHub</span><span class="n" id="stars"></span></a>
+  </div>
+  <ul class="trust" id="trust">
+    <li><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Open source</li>
+    <li><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span data-t="trust.2">Doar citește din bancă</span></li>
+    <li><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span data-t="trust.3">Rulează local</span></li>
+    <li class="hint" data-t="hint">Lipește comanda în terminal. Ai nevoie de Node.js 22.13 sau mai nou.</li>
+  </ul>
+  </div>
+  <div class="toy">
+    <div class="flipwrap" id="wrap">
+              <div class="flip" id="flip">
+          <div class="face chat" id="chatFace">
+            <div class="chead"><span class="av" aria-hidden="true"><i></i><i></i></span><b data-t="agent">Agentul meu</b><small id="status" aria-hidden="true">online</small><button type="button" class="again" id="again" data-t="again">Din nou</button></div>
+            <div class="msgs" id="msgs" role="log" aria-live="off"></div>
+            <div class="comp" id="comp">
+              <div class="chips" id="chips"></div>
+              <div class="field" id="field" aria-hidden="true"><span id="draft"></span><span class="ph" data-t="ph">Mesaj</span><i class="caret"></i></div>
+              <div class="send" id="send" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></div>
+            </div>
+          </div>
+          <div class="face term mono" id="termFace" aria-hidden="true">
+            <div class="thead"><span>bilan · mcp</span><span>stdio</span></div>
+            <div class="tbody" id="term" tabindex="-1"></div>
+          </div>
+        </div>
+      </div>
+    <button type="button" class="hood" id="hood" aria-pressed="false">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg>
+      <span id="hoodLabel">Vezi ce face agentul</span>
+    </button>
+  </div>
 </section>
 
-<section id="banks" style="border-top: 1px solid #1C1C1F">
-<div style="max-width: 1240px; margin: 0 auto; padding: 96px 32px; display: flex; flex-wrap: wrap; gap: 48px 64px">
-<div style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
-<span class="mono" style="font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #A1A1AA">Your banks</span>
-<h2 class="disp" style="margin: 0; font-size: clamp(40px, 5vw, 68px); font-weight: 700; letter-spacing: -0.04em; line-height: 0.95">Connect once. Stays local.</h2>
-<p style="margin: 0; font-size: 16px; line-height: 1.6; color: #A1A1AA">EU and EEA banks link through Enable Banking’s free PSD2 access. UK and US banks and brokers come in as CSV statements. Everything lands in one SQLite file on your Mac, in RON, EUR, GBP, USD and more, converted with BNR and ECB rates.</p>
-<p class="mono" style="margin: 0; font-size: 13px; line-height: 1.8; color: #D4D4D8">Revolut · Banca Transilvania · ING · BCR · BRD · Raiffeisen · Wise · Monzo · N26 · bunq <span style="color: #A1A1AA">and 2,500+ more</span></p>
-</div>
-<div style="flex: 1 1 480px; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: #1C1C1F; border: 1px solid #1C1C1F; border-radius: 20px; overflow: hidden">
-<div style="background: #0A0A0A; padding: 28px; display: flex; flex-direction: column; gap: 10px"><span class="disp" style="font-size: 32px; font-weight: 700; letter-spacing: -0.03em">127.0.0.1</span><span style="font-size: 14px; color: #A1A1AA">Setup and ledger bound to loopback. Nothing listens on your network.</span></div>
-<div style="background: #0A0A0A; padding: 28px; display: flex; flex-direction: column; gap: 10px"><span class="disp" style="font-size: 32px; font-weight: 700; letter-spacing: -0.03em">Read-only</span><span style="font-size: 14px; color: #A1A1AA">PSD2 account information only. Zero payment scopes, ever.</span></div>
-<div style="background: #0A0A0A; padding: 28px; display: flex; flex-direction: column; gap: 10px"><span class="disp" style="font-size: 32px; font-weight: 700; letter-spacing: -0.03em">0600</span><span style="font-size: 14px; color: #A1A1AA">Owner-only permissions on the database and the bank key.</span></div>
-<div style="background: #0A0A0A; padding: 28px; display: flex; flex-direction: column; gap: 10px"><span class="disp" style="font-size: 32px; font-weight: 700; letter-spacing: -0.03em">****1104</span><span style="font-size: 14px; color: #A1A1AA">IBANs masked before any agent sees a single row.</span></div>
-</div>
-</div>
-</section>
+<section class="col spec">
+  <div class="sheet rv">
+    <div class="label" data-t="how.h">Cum merge</div>
+    <div class="grid g3">
+      <div class="step"><h3><i>1</i><span data-t="how.1h">Conectezi băncile</span></h3><p data-t="how.1p">Rulezi comanda. Se deschide o pagină pe calculatorul tău. Alegi banca și confirmi accesul la ea.</p><code class="mono">Enable Banking · PSD2</code></div>
+      <div class="step"><h3><i>2</i><span data-t="how.2h">Îi spui o dată cine ești</span></h3><p data-t="how.2p">Personal, un SRL, un Ltd. Scrii câte o notă pentru fiecare. Agentul o are la fiecare întrebare.</p><code class="mono">bilan://context</code></div>
+      <div class="step"><h3><i>3</i><span data-t="how.3h">El verifică zilnic</span></h3><p data-t="how.3p">Bilan aduce tranzacțiile noi de până la 4 ori pe zi. Agentul vede singur ce s-a schimbat.</p><code class="mono">bilan schedule enable 4x</code></div>
+    </div>
+    <div class="label" data-t="keeps.h">Ce ține minte</div>
+    <div>
+      <div class="keep"><h3 data-t="k1.h">Datorii</h3><p data-t="k1.p">Cât mai ai de dat și până când.</p><q data-t="k1.q">„Credit auto: 31.400 lei rămași. Rata de 1.240 pleacă pe 15.”</q></div>
+      <div class="keep"><h3 data-t="k2.h">Abonamente</h3><p data-t="k2.p">Le găsește singur în tranzacții.</p><q data-t="k2.q">„Plătești 9 abonamente, 412 lei pe lună. Două fac același lucru.”</q></div>
+      <div class="keep"><h3 data-t="k3.h">Plăți recurente</h3><p data-t="k3.p">Știe ce pleacă înainte să plece.</p><q data-t="k3.q">„Chiria de 2.300 lei pleacă vineri. În cont ai 1.950.”</q></div>
+      <div class="keep"><h3 data-t="k4.h">Wishlist</h3><p data-t="k4.p">Ce vrei să cumperi și când îți permiți.</p><q data-t="k4.q">„Bicicleta de 4.200 lei iese în mai.”</q></div>
+      <div class="keep"><h3 data-t="k5.h">Personal și firmă</h3><p data-t="k5.p">Ține banii tăi separat de ai firmei.</p><q data-t="k5.q">„Cei 6.000 lei din SRL către tine sunt transfer, nu venit.”</q></div>
+    </div>
+    <div class="label" data-t="with.h">Merge cu</div>
+    <div class="grid g5">
+      <div class="app"><svg width="21" height="21" viewBox="0 0 24 24" fill="#D97757" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg>Claude</div>
+      <div class="app"><svg width="22" height="22" viewBox="28 28 124 124" fill="#0B1320" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M75.91 73.628V62.232c0-.96.36-1.68 1.199-2.16l22.912-13.194c3.119-1.8 6.838-2.639 10.676-2.639 14.394 0 23.511 11.157 23.511 23.032 0 .839 0 1.799-.12 2.758l-23.752-13.914c-1.439-.84-2.879-.84-4.318 0L75.91 73.627Zm53.499 44.383v-27.23c0-1.68-.72-2.88-2.159-3.719L97.142 69.55l9.836-5.638c.839-.48 1.559-.48 2.399 0l22.912 13.195c6.598 3.839 11.035 11.995 11.035 19.912 0 9.116-5.397 17.513-13.915 20.992v.001Zm-60.577-23.99-9.836-5.758c-.84-.48-1.2-1.2-1.2-2.16v-26.39c0-12.834 9.837-22.55 23.152-22.55 5.039 0 9.716 1.679 13.676 4.678L70.993 55.516c-1.44.84-2.16 2.039-2.16 3.719v34.787-.002Zm21.173 12.234L75.91 98.339V81.546l14.095-7.917 14.094 7.917v16.793l-14.094 7.916Zm9.056 36.467c-5.038 0-9.716-1.68-13.675-4.678l23.631-13.676c1.439-.839 2.159-2.038 2.159-3.718V85.863l9.956 5.757c.84.48 1.2 1.2 1.2 2.16v26.389c0 12.835-9.957 22.552-23.27 22.552v.001Zm-28.43-26.75L47.72 102.778c-6.599-3.84-11.036-11.996-11.036-19.913 0-9.236 5.518-17.513 14.034-20.992v27.35c0 1.68.72 2.879 2.16 3.718l29.989 17.393-9.837 5.638c-.84.48-1.56.48-2.399 0Zm-1.318 19.673c-13.555 0-23.512-10.196-23.512-22.792 0-.959.12-1.919.24-2.879l23.63 13.675c1.44.84 2.88.84 4.32 0l30.108-17.392v11.395c0 .96-.361 1.68-1.2 2.16l-22.912 13.194c-3.119 1.8-6.837 2.639-10.675 2.639Zm29.748 14.274c14.515 0 26.63-10.316 29.39-23.991 13.434-3.479 22.071-16.074 22.071-28.91 0-8.396-3.598-16.553-10.076-22.43.6-2.52.96-5.039.96-7.557 0-17.153-13.915-29.99-29.989-29.99-3.239 0-6.358.48-9.477 1.56-5.398-5.278-12.835-8.637-20.992-8.637-14.515 0-26.63 10.316-29.39 23.991-13.434 3.48-22.07 16.074-22.07 28.91 0 8.396 3.598 16.553 10.075 22.431-.6 2.519-.96 5.038-.96 7.556 0 17.154 13.915 29.989 29.99 29.989 3.238 0 6.357-.479 9.476-1.559 5.397 5.278 12.835 8.637 20.992 8.637Z"/></svg>Codex</div>
+      <div class="app"><svg width="21" height="21" viewBox="0 0 24 24" fill="#14120B" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23"/></svg>Cursor</div>
+      <div class="app"><svg width="22" height="22" viewBox="0 0 24 24" fill="#0B100F" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M23.55 5.067c-1.2038-.002-2.1806.973-2.1806 2.1765v4.8676c0 .972-.8035 1.7594-1.7597 1.7594-.568 0-1.1352-.286-1.4718-.7659l-4.9713-7.1003c-.4125-.5896-1.0837-.941-1.8103-.941-1.1334 0-2.1533.9635-2.1533 2.153v4.8957c0 .972-.7969 1.7594-1.7596 1.7594-.57 0-1.1363-.286-1.4728-.7658L.4076 5.1598C.2822 4.9798 0 5.0688 0 5.2882v4.2452c0 .2147.0656.4228.1884.599l5.4748 7.8183c.3234.462.8006.8052 1.3509.9298 1.3771.313 2.6446-.747 2.6446-2.0977v-4.893c0-.972.7875-1.7593 1.7596-1.7593h.003a1.798 1.798 0 0 1 1.4718.7658l4.9723 7.0994c.4135.5905 1.05.941 1.8093.941 1.1587 0 2.1515-.9645 2.1515-2.153v-4.8948c0-.972.7875-1.7594 1.7596-1.7594h.194a.22.22 0 0 0 .2204-.2202v-4.622a.22.22 0 0 0-.2203-.2203Z"/></svg>Windsurf</div>
+      <div class="app"><svg width="21" height="21" viewBox="0 0 128 128" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><mask id="vsc_m" width="128" height="128" x="0" y="0" maskUnits="userSpaceOnUse" style="mask-type:alpha"><path fill="#fff" fill-rule="evenodd" d="M90.767 127.126a7.968 7.968 0 0 0 6.35-.244l26.353-12.681a8 8 0 0 0 4.53-7.209V21.009a8 8 0 0 0-4.53-7.21L97.117 1.12a7.97 7.97 0 0 0-9.093 1.548l-50.45 46.026L15.6 32.013a5.328 5.328 0 0 0-6.807.302l-7.048 6.411a5.335 5.335 0 0 0-.006 7.888L20.796 64 1.74 81.387a5.336 5.336 0 0 0 .006 7.887l7.048 6.411a5.327 5.327 0 0 0 6.807.303l21.974-16.68 50.45 46.025a7.96 7.96 0 0 0 2.743 1.793Zm5.252-92.183L57.74 64l38.28 29.058V34.943Z" clip-rule="evenodd"/></mask><g mask="url(#vsc_m)"><path fill="#0065A9" d="M123.471 13.82 97.097 1.12A7.973 7.973 0 0 0 88 2.668L1.662 81.387a5.333 5.333 0 0 0 .006 7.887l7.052 6.411a5.333 5.333 0 0 0 6.811.303l103.971-78.875c3.488-2.646 8.498-.158 8.498 4.22v-.306a8.001 8.001 0 0 0-4.529-7.208Z"/><path fill="#007ACC" d="m123.471 114.181-26.374 12.698A7.973 7.973 0 0 1 88 125.333L1.662 46.613a5.333 5.333 0 0 1 .006-7.887l7.052-6.411a5.333 5.333 0 0 1 6.811-.303l103.971 78.874c3.488 2.647 8.498.159 8.498-4.219v.306a8.001 8.001 0 0 1-4.529 7.208Z"/><path fill="#1F9CF0" d="M97.098 126.882A7.977 7.977 0 0 1 88 125.333c2.952 2.952 8 .861 8-3.314V5.98c0-4.175-5.048-6.266-8-3.313a7.977 7.977 0 0 1 9.098-1.549L123.467 13.8A8 8 0 0 1 128 21.01v85.982a8 8 0 0 1-4.533 7.21l-26.369 12.681Z"/></g></svg>VS Code</div>
+      <div class="app"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="gem_grad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse"><stop stop-color="#1C7CF7"/><stop offset="0.55" stop-color="#8B6CE8"/><stop offset="1" stop-color="#D96570"/></linearGradient></defs><path fill="url(#gem_grad)" d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"/></svg>Gemini CLI</div>
+      <div class="app"><svg width="21" height="21" viewBox="0 0 24 24" fill="#084CCF" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M2.25 1.5a.75.75 0 0 0-.75.75v16.5H0V2.25A2.25 2.25 0 0 1 2.25 0h20.095c1.002 0 1.504 1.212.795 1.92L10.764 14.298h3.486V12.75h1.5v1.922a1.125 1.125 0 0 1-1.125 1.125H9.264l-2.578 2.578h11.689V9h1.5v9.375a1.5 1.5 0 0 1-1.5 1.5H5.185L2.562 22.5H21.75a.75.75 0 0 0 .75-.75V5.25H24v16.5A2.25 2.25 0 0 1 21.75 24H1.655C.653 24 .151 22.788.86 22.08L13.19 9.75H9.75v1.5h-1.5V9.375A1.125 1.125 0 0 1 9.375 8.25h5.314l2.625-2.625H5.625V15h-1.5V5.625a1.5 1.5 0 0 1 1.5-1.5h13.19L21.438 1.5z"/></svg>Zed</div>
+      <div class="app"><svg width="24" height="24" viewBox="8 10 96 96" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z" fill="#3186FF"/><mask id="ag_logo_m" style="mask-type:alpha" maskUnits="userSpaceOnUse" x="13" y="18" width="85" height="78"><path d="M89.6992 93.695C94.3659 97.195 101.366 94.8617 94.9492 88.445C75.6992 69.7783 79.7825 18.445 55.8659 18.445C31.9492 18.445 36.0325 69.7783 16.7825 88.445C9.78251 95.445 17.3658 97.195 22.0325 93.695C40.1159 81.445 38.9492 59.8617 55.8659 59.8617C72.7825 59.8617 71.6159 81.445 89.6992 93.695Z" fill="black"/></mask><g mask="url(#ag_logo_m)"><g filter="url(#ag_f0)"><ellipse cx="22.7873" cy="26.8098" rx="22.7873" ry="26.8098" transform="matrix(-0.112784 0.99362 -0.99362 -0.112781 66.2473 -15.5344)" fill="#FFE432"/></g><g filter="url(#ag_f1)"><ellipse cx="96.491" cy="35.1231" rx="29.5007" ry="30.1492" transform="rotate(76.9243 96.491 35.1231)" fill="#FC413D"/></g><g filter="url(#ag_f2)"><ellipse cx="9.02988" cy="41.6647" rx="30.832" ry="39.9417" transform="rotate(74.1257 9.02988 41.6647)" fill="#00B95C"/></g><g filter="url(#ag_f3)"><ellipse cx="11.2212" cy="42.8915" rx="30.22" ry="33.2695" transform="rotate(45.6065 11.2212 42.8915)" fill="#00B95C"/></g><g filter="url(#ag_f4)"><ellipse cx="75.7546" cy="104.822" rx="29.0177" ry="27.943" transform="rotate(76.9243 75.7546 104.822)" fill="#3186FF"/></g><g filter="url(#ag_f5)"><ellipse cx="33.5661" cy="35.4043" rx="33.5661" ry="35.4043" transform="matrix(-0.409539 0.912293 -0.912294 -0.409537 101.25 -15.1674)" fill="#FBBC04"/></g><g filter="url(#ag_f6)"><path d="M2.56802 149.695C-15.8116 142.48 15.5987 83.1163 23.4093 63.2203C31.22 43.3244 52.4514 33.0447 70.831 40.26C89.2107 47.4753 110.996 87.2162 103.185 107.112C95.3742 127.008 20.9477 156.91 2.56802 149.695Z" fill="#3186FF"/></g><g filter="url(#ag_f7)"><path d="M113.934 75.8079C109.013 81.5509 96.1724 78.6224 85.253 69.2667C74.3335 59.911 69.4704 47.6711 74.391 41.928C79.3116 36.185 92.1525 39.1136 103.072 48.4692C113.991 57.8249 118.855 70.0648 113.934 75.8079Z" fill="#749BFF"/></g><g filter="url(#ag_f8)"><ellipse cx="92.611" cy="23.7962" rx="44.2411" ry="27.5016" transform="rotate(34.0763 92.611 23.7962)" fill="#FC413D"/></g><g filter="url(#ag_f9)"><ellipse cx="23.4949" cy="29.5887" rx="23.7071" ry="13.7869" transform="rotate(112.516 23.4949 29.5887)" fill="#FFEE48"/></g></g><defs><filter id="ag_f0" x="2.49348" y="-26.5423" width="69.0899" height="61.2525" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="3.89034"/></filter><filter id="ag_f1" x="28.7524" y="-32.0333" width="135.477" height="134.313" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="18.8078"/></filter><filter id="ag_f2" x="-62.2884" y="-21.9253" width="142.637" height="127.18" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="15.9884"/></filter><filter id="ag_f3" x="-52.5697" y="-20.8346" width="127.582" height="127.452" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="15.9884"/></filter><filter id="ag_f4" x="17.3619" y="45.4646" width="116.786" height="118.715" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="15.1937"/></filter><filter id="ag_f5" x="-7.44765" y="-60.4737" width="125.303" height="122.858" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="13.7698"/></filter><filter id="ag_f6" x="-27.7086" y="13.3597" width="157.119" height="162.029" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="12.297"/></filter><filter id="ag_f7" x="50.4638" y="16.981" width="87.3973" height="83.7738" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="11.0036"/></filter><filter id="ag_f8" x="34.2604" y="-28.457" width="116.701" height="104.506" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="9.29385"/></filter><filter id="ag_f9" x="-15.1522" y="-15.9493" width="77.2941" height="91.076" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="11.5027"/></filter></defs></svg>Antigravity</div>
+      <div class="app"><svg width="22" height="22" viewBox="0 0 512 512" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><rect width="512" height="512" rx="96" fill="#131010"/><path d="M320 224V352H192V224H320Z" fill="#5A5858"/><path fill-rule="evenodd" clip-rule="evenodd" d="M384 416H128V96H384V416ZM320 160H192V352H320V160Z" fill="#FFFFFF"/></svg>OpenCode</div>
+      <div class="app"><svg width="21" height="21" viewBox="0 0 24 24" fill="#0B1320" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><path d="M14.025 0c3.492 0 5.237 0 6.571.68a6.24 6.24 0 0 1 2.725 2.724C24 4.738 24 6.484 24 9.975v4.05c0 3.492 0 5.237-.68 6.571a6.24 6.24 0 0 1-2.724 2.725c-1.334.679-3.08.679-6.571.679h-4.05c-3.492 0-5.237 0-6.571-.68A6.24 6.24 0 0 1 .68 20.597C0 19.262 0 17.516 0 14.025v-4.05c0-3.492 0-5.237.68-6.571A6.23 6.23 0 0 1 3.404.68C4.738 0 6.484 0 9.975 0zM7.688 16.313a1.313 1.313 0 0 0 0 2.625h11.625a1.313 1.313 0 0 0 0-2.625zm-3-3.75a1.313 1.313 0 0 0 0 2.624h11.625a1.313 1.313 0 0 0 0-2.624zm3-3.75a1.313 1.313 0 0 0 0 2.624h11.625a1.313 1.313 0 0 0 0-2.624zm-3-3.75a1.313 1.313 0 0 0 0 2.625h11.625a1.313 1.313 0 0 0 0-2.625z"/></svg>LM Studio</div>
+    </div>
+    <div class="remote" data-t="with.remote">Și cu agenți la distanță, printr-un gateway cu cheie: ChatGPT, Claude pe web, n8n.</div>
+  </div>
 
-<section id="agents" style="border-top: 1px solid #1C1C1F">
-<div style="max-width: 1240px; margin: 0 auto; padding: 96px 32px; display: flex; flex-direction: column; gap: 48px">
-<div style="display: flex; flex-direction: column; gap: 20px; max-width: 760px">
-<span class="mono" style="font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #A1A1AA">Every agent</span>
-<h2 class="disp" style="margin: 0; font-size: clamp(40px, 5vw, 68px); font-weight: 700; letter-spacing: -0.04em; line-height: 0.95">Ask once. It already knows.</h2>
-<p style="margin: 0; font-size: 16px; line-height: 1.6; color: #A1A1AA">Desktop apps talk to bilan over stdio, on your machine. Cloud agents get an HTTPS endpoint and their own Bearer key: read-only, and locked to one company if you want.</p>
-</div>
-<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px 40px">
-<div style="display: flex; align-items: stretch; flex: 0 1 auto; min-width: 0">
-<div id="clients" role="group" aria-label="Pick an agent" style="width: 220px; flex-shrink: 0"></div>
-<div class="wires" id="wires" aria-hidden="true" style="position: relative; width: 220px; height: 392px; flex-shrink: 0"></div>
-<div class="wires" style="width: 96px; flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px">
-<div style="width: 60px; height: 60px; border-radius: 16px; display: flex; align-items: center; justify-content: center; background: #FAFAFA">
-<svg width="36" height="36" viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M 14 10 Q 14 8 16 8 H 22.5 Q 24.5 8 24.5 10 V 21.64 A 18 18 0 0 1 42.75 23.57 L 35.13 31.19 A 7.5 7.5 0 0 0 25.19 41.13 L 17.57 48.75 A 18 18 0 0 1 14 38 Z" fill="#0A0A0A"></path><path d="M 46.43 27.25 A 18 18 0 0 1 21.25 52.43 L 28.87 44.81 A 7.5 7.5 0 0 0 38.81 34.87 Z" fill="#0A0A0A"></path></svg>
-</div>
-<span class="mono" style="font-size: 11px; color: #A1A1AA">your Mac</span>
-</div>
-</div>
-<div style="flex: 1 1 380px; min-width: 0; border: 1px solid #1C1C1F; border-radius: 20px; padding: 24px; display: flex; flex-direction: column; gap: 16px; background: #0C0C0E">
-<div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px">
-<h3 class="disp" style="margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.02em" id="clientName"></h3>
-<span class="mono" style="font-size: 11px; color: #A1A1AA" id="clientLane"></span>
-</div>
-<pre class="mono" style="margin: 0; padding: 18px; border-radius: 12px; background: #0A0A0A; border: 1px solid #1F1F23; font-size: 13px; line-height: 1.6; color: #E4E4E7; white-space: pre-wrap; overflow-wrap: anywhere" id="snippet"></pre>
-<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
-<span style="flex: 1 1 240px; font-size: 14px; line-height: 1.5; color: #A1A1AA" id="clientNote"></span>
-<button class="ghost" id="copySnippet" style="min-height: 40px; padding: 0 16px; border: 1px solid #27272A; border-radius: 999px; background: transparent; font-size: 13px; font-weight: 600">Copy</button>
-</div>
-</div>
-</div>
-</div>
-</section>
+  <div class="sheet faq rv">
+    <div class="label" data-t="faq.h">Întrebări</div>
+    <details><summary data-t="q1">Poate agentul să-mi mute banii?</summary><p data-t="a1">Nu. Bilan nu cere băncii drept de plată și nu are nicio unealtă de plată sau transfer. Poate doar să citească.</p></details>
+    <details><summary data-t="q2">Unde stau datele mele?</summary><p data-t="a2">Într-o bază SQLite pe calculatorul tău, în <span class="mono">~/.bilan</span>. Fără cloud, fără telemetrie.</p></details>
+    <details><summary data-t="q3">Cum se conectează băncile?</summary><p data-t="a3">Prin Enable Banking, pe standardul european PSD2, cu cheia ta. Alegi banca și confirmi accesul la ea.</p></details>
+    <details><summary data-t="q4">Merge cu banca mea?</summary><p data-t="a4">Băncile din UE și SEE se leagă direct: Revolut, ING, Banca Transilvania, Wise și altele. Pentru restul imporți extrasul.</p></details>
+    <details><summary data-t="q5">Ce vede și ce poate schimba agentul?</summary><p data-t="a5">Vede solduri și tranzacții. Din IBAN primește doar ultimele 4 caractere. Poate pune categorii, reguli și bugete în registrul de pe calculatorul tău, nu la bancă.</p></details>
+    <details><summary data-t="q6">Costă ceva?</summary><p data-t="a6">Nu. Bilan e open source, sub licență MIT. <a href="https://github.com/razvangirgiz/bilan/blob/main/SECURITY.md" rel="noopener">Modelul de securitate, pe larg.</a></p></details>
+  </div>
 
-<section id="start" style="border-top: 1px solid #1C1C1F">
-<div style="max-width: 1240px; margin: 0 auto; padding: 112px 32px; display: flex; flex-direction: column; align-items: center; gap: 24px; text-align: center">
-<h2 class="disp" style="margin: 0; font-size: clamp(44px, 6.4vw, 92px); font-weight: 700; letter-spacing: -0.045em; line-height: 0.95">Your banks, readable by any AI.</h2>
-<p style="margin: 0; font-size: 18px; color: #A1A1AA">Local SQLite ledger. Read-only EU banks. Local stdio and HTTPS MCP.</p>
-<div style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 18px; border: 1px solid #27272A; border-radius: 999px; background: #111113">
-<span class="mono" style="font-size: 14px"><span style="color: #71717A">$ </span>npx bilan-mcp setup</span>
-<button class="solid" data-copy="npx bilan-mcp setup" style="margin-left: 12px; min-height: 40px; padding: 0 16px; border: 0; border-radius: 999px; background: #FAFAFA; color: #0A0A0A; font-size: 13px; font-weight: 600">Copy</button>
-</div>
-<div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 12px">
-<a class="ghost" href="https://github.com/razvangirgiz/bilan#readme" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border: 1px solid #27272A; border-radius: 999px; color: #FAFAFA; font-size: 14px; font-weight: 600; text-decoration: none">Read the docs<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
-</div>
-<span class="mono" style="font-size: 12px; color: #A1A1AA">Node.js 22.13+ · free via Enable Banking · MIT · no cloud account</span>
-</div>
+  <div class="sheet last rv">
+    <div class="row"><button type="button" class="cpz" data-copy="npx bilan-mcp setup"><b data-t="inst.h">Instalare</b><span class="val mono">npx bilan-mcp setup</span><span class="act pri"><svg class="i-cp" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/></svg><svg class="i-ok" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></button></div>
+  </div>
 </section>
 </main>
 
-<footer style="border-top: 1px solid #1C1C1F">
-<div class="mono" style="max-width: 1240px; margin: 0 auto; padding: 20px 32px; display: flex; flex-wrap: wrap; gap: 8px 24px; font-size: 11px; color: #A1A1AA">
-<span>bilan · MIT License</span>
-<a href="https://www.npmjs.com/package/bilan-mcp">npm</a>
-<a href="https://github.com/razvangirgiz/bilan">GitHub</a>
-<a href="https://github.com/razvangirgiz/bilan/blob/main/SECURITY.md">Security</a>
-</div>
+<footer>
+  <a href="https://github.com/razvangirgiz/bilan" rel="noopener">GitHub</a>
+  <a href="https://github.com/razvangirgiz/bilan/blob/main/LICENSE" rel="noopener" data-t="foot.lic">Licență MIT</a>
+  <a href="https://github.com/razvangirgiz/bilan/issues" rel="noopener">Contact</a>
 </footer>
 
-</div>
-
 <script>
-(function () {
+(function(){
   "use strict";
-  var Q = [
-    { q: "Who paid Acme UK Ltd this week?", fig: "+3,500.00", unit: " GBP", detail: "Client retainer, into Wise GBP ****9032 on Tuesday.", source: "read from Wise · Acme UK Ltd · read-only" },
-    { q: "Did Firma RO SRL blow the cloud budget?", fig: "62%", unit: " used", detail: "1,420.00 RON left this month. Largest charge: AWS EMEA, −240.00 EUR.", source: "read from Banca Transilvania · Firma RO SRL · read-only" },
-    { q: "How much of this is mine, not the companies’?", fig: "114,320.16", unit: " RON", detail: "Revolut EUR and BRD RON together. 42.1% of everything you hold.", source: "read from Revolut, BRD · Personal · read-only" },
-    { q: "What do I pay every month?", fig: "7,799.06", unit: " RON", detail: "16 recurring bills. Rent is the largest, at 3,200.00 RON.", source: "read from 5 accounts · recurring · read-only" }
-  ];
-  var CLIENTS = [
-    { id: "claude-desktop", name: "Claude Desktop", lane: "stdio" },
-    { id: "claude-code", name: "Claude Code", lane: "stdio" },
-    { id: "codex", name: "Codex", lane: "stdio" },
-    { id: "cursor", name: "Cursor", lane: "stdio" },
-    { id: "antigravity", name: "Antigravity", lane: "stdio" },
-    { id: "chatgpt", name: "ChatGPT", lane: "https", remote: true },
-    { id: "n8n", name: "n8n", lane: "https", remote: true }
-  ];
-  var TYPE = 30, GAP = 380, ROLL = 900, HOLD = 5200;
-  var reduced = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  var S = { qi: 0, t: 0, client: "claude-desktop" };
-  var $ = function (id) { return document.getElementById(id); };
-  var esc = function (v) { return String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"); };
-  var qDone = function (i) { return Q[i].q.length * TYPE; };
+  var EN = {
+    "title": "bilan · Sees your money. Can't touch it.",
+    "h1": "<span>Sees your money.</span> <span>Can't touch it.</span>",
+    "sub": "Bilan connects your personal and business accounts to your AI agent.<span class=\"more\"> Tell it once who you are. It keeps up on its own.</span>",
+    "copy": "Copy", "copy.cmd": "Copy command", "copied": "Copied",
+    "inst.h": "Install", "inst.star": "Star on GitHub",
+    "trust.2": "Read-only at the bank", "trust.3": "Runs locally", "hint": "Paste it in your terminal. You need Node.js 22.13 or newer.",
+    "agent": "My agent", "again": "Again", "typing": "typing...", "online": "online", "ph": "Message",
+    "hood.off": "Under the hood", "hood.on": "Back to the chat",
+    "how.h": "How it works",
+    "how.1h": "Connect your banks", "how.1p": "Run the command. A page opens on your own computer. Pick your bank and approve access there.",
+    "how.2h": "Tell it once who you are", "how.2p": "Personal, a Ltd, a second company. Write one note for each. The agent has it on every question.",
+    "how.3h": "It checks daily", "how.3p": "Bilan pulls new transactions up to 4 times a day. The agent sees what changed on its own.",
+    "keeps.h": "What it remembers",
+    "k1.h": "Debts", "k1.p": "What you still owe and until when.", "k1.q": "“Car loan: £6,300 left. The £248 payment goes out on the 15th.”",
+    "k2.h": "Subscriptions", "k2.p": "It finds them in your transactions.", "k2.q": "“You pay for 9 subscriptions, £86 a month. Two do the same thing.”",
+    "k3.h": "Recurring payments", "k3.p": "It knows what leaves before it leaves.", "k3.q": "“Rent, £950, goes out Friday. You have £810 in the account.”",
+    "k4.h": "Wishlist", "k4.p": "What you want to buy and when you can.", "k4.q": "“The £900 bike happens in May.”",
+    "k5.h": "Personal and business", "k5.p": "Keeps your money apart from the company's.", "k5.q": "“The £1,500 from your Ltd to you is a transfer, not income.”",
+    "with.h": "Works with", "with.remote": "And with remote agents, through a keyed gateway: ChatGPT, Claude on the web, n8n.",
+    "faq.h": "Questions",
+    "q1": "Can the agent move my money?", "a1": "No. Bilan never asks your bank for payment rights and has no payment or transfer tool. It can only read.",
+    "q2": "Where does my data live?", "a2": "In a SQLite database on your computer, in <span class=\"mono\">~/.bilan</span>. No cloud, no telemetry.",
+    "q3": "How do banks connect?", "a3": "Through Enable Banking, on the European PSD2 standard, with your own key. You pick your bank and approve access there.",
+    "q4": "Does it work with my bank?", "a4": "EU and EEA banks link directly: Revolut, Wise, N26, bunq and others. For the rest you import the statement.",
+    "q5": "What can the agent see and change?", "a5": "It sees balances and transactions. From your IBAN it gets the last 4 characters. It can set categories, rules and budgets in the ledger on your computer, not at the bank.",
+    "q6": "Does it cost anything?", "a6": "No. Bilan is open source, MIT licensed. <a href=\"https://github.com/razvangirgiz/bilan/blob/main/SECURITY.md\" rel=\"noopener\">The full security model.</a>",
+    "foot.lic": "MIT License"
+  };
+  var RO_EXTRA = { "title": document.title, "copied": "Copiat", "typing": "scrie...", "online": "online", "hood.off": "Vezi ce face agentul", "hood.on": "Înapoi la chat" };
 
-  /* ---------- hero: the question types, the answer forms out of dots ---------- */
-  $("steps").innerHTML = Q.map(function (x, i) {
-    return '<button type="button" data-step="' + i + '" aria-label="' + esc("Question " + (i + 1) + ": " + x.q) + '" aria-pressed="false" style="width: 52px; height: 44px; display: flex; align-items: center; justify-content: center; border: 0; background: transparent; padding: 0"><span style="display: block; width: 40px; height: 3px; border-radius: 3px; background: #27272A; overflow: hidden"><span data-bar style="display: block; height: 3px; width: 0%; background: #FAFAFA"></span></span></button>';
-  }).join("");
-  var stepBtns = Array.prototype.slice.call($("steps").querySelectorAll("[data-step]"));
-  stepBtns.forEach(function (b) {
-    b.addEventListener("click", function () { S.qi = Number(b.dataset.step); S.t = 0; paint(); });
+  var CHAT = {
+    ro: [
+      ["me", "Am bani de un weekend la Sibiu?"],
+      ["ag", "Ai avut. I-ai mâncat pe Glovo."],
+      ["ag", "1.870 lei luna asta. 23 de comenzi, 9 după miezul nopții."],
+      ["me", "...și acum?"],
+      ["ag", "Acum tăiem HBO. Ultima dată ai intrat în martie, la un episod."],
+      ["ag", "Cu ce rămâne, Sibiul iese pe 20 martie. L-am pus deja în wishlist."],
+      ["me", "De unde știi tu toate astea?"],
+      ["ag", "Mi-ai spus o dată. Restul l-am văzut singur. 😇"]
+    ],
+    en: [
+      ["me", "Can I afford a weekend in Brighton?"],
+      ["ag", "You could. You ate it on Deliveroo."],
+      ["ag", "£412 this month. 23 orders, 9 after midnight."],
+      ["me", "...so now what?"],
+      ["ag", "Now we cancel HBO Max. You last opened it in March. One episode."],
+      ["ag", "With what's left, Brighton happens on March 20. Already on your wishlist."],
+      ["me", "How do you even know all this?"],
+      ["ag", "You told me once. I figured out the rest. 😇"]
+    ]
+  };
+  /* tool calls, shown before the chat line with the same index */
+  var CALLS = {
+    ro: { 1: ['bilan.can_afford({ amount: 1400, currency: "RON" })', 'bilan.transactions({ search: "Glovo", dateFrom: "2026-12-01" })'], 4: ['bilan.list_subscriptions({ status: "active" })'], 5: ['bilan.add_wish({ name: "Weekend la Sibiu", price: 1400, targetDate: "2027-03-20" })'], 7: ['read bilan://context'] },
+    en: { 1: ['bilan.can_afford({ amount: 320, currency: "GBP" })', 'bilan.transactions({ search: "Deliveroo", dateFrom: "2026-12-01" })'], 4: ['bilan.list_subscriptions({ status: "active" })'], 5: ['bilan.add_wish({ name: "Weekend in Brighton", price: 320, targetDate: "2027-03-20" })'], 7: ['read bilan://context'] }
+  };
+  var TAGS = { ro: { me: "tu", ag: "agent", call: "tool" }, en: { me: "you", ag: "agent", call: "tool" } };
+  /* questions the visitor can ask once the scripted chat is over */
+  var ASK = {
+    ro: [
+      ["Datorii", "Cât mai am la credit?", "Credit auto: 31.400 lei rămași. Rata de 1.240 pleacă pe 15.", "bilan.debts({})"],
+      ["Abonamente", "Ce abonamente plătesc?", "Plătești 9 abonamente, 412 lei pe lună. Două fac același lucru.", 'bilan.list_subscriptions({ status: "active" })'],
+      ["Plăți", "Ce pleacă săptămâna asta?", "Chiria de 2.300 lei pleacă vineri. În cont ai 1.950.", "bilan.upcoming_charges({ days: 7 })"],
+      ["Wishlist", "Când îmi iau bicicleta?", "Bicicleta de 4.200 lei iese în mai.", "bilan.wishlist({})"],
+      ["Firmă", "Cât mi-am scos din firmă?", "Cei 6.000 lei din SRL către tine sunt transfer, nu venit.", 'bilan.transactions({ entity: "business", direction: "debit" })']
+    ],
+    en: [
+      ["Debts", "How much is left on my loan?", "Car loan: £6,300 left. The £248 payment goes out on the 15th.", "bilan.debts({})"],
+      ["Subscriptions", "What am I subscribed to?", "You pay for 9 subscriptions, £86 a month. Two do the same thing.", 'bilan.list_subscriptions({ status: "active" })'],
+      ["Payments", "What goes out this week?", "Rent, £950, goes out Friday. You have £810 in the account.", "bilan.upcoming_charges({ days: 7 })"],
+      ["Wishlist", "When do I get the bike?", "The £900 bike happens in May.", "bilan.wishlist({})"],
+      ["Business", "How much did I take out of the company?", "The £1,500 from your Ltd to you is a transfer, not income.", 'bilan.transactions({ entity: "business", direction: "debit" })']
+    ]
+  };
+
+  var $ = function(id){ return document.getElementById(id); };
+  var all = function(sel, root){ return [].slice.call((root || document).querySelectorAll(sel)); };
+  var nodes = all("[data-t]");
+  var RO = {};
+  nodes.forEach(function(n){ var k = n.getAttribute("data-t"); if (!(k in RO)) RO[k] = n.innerHTML; });
+  Object.keys(RO_EXTRA).forEach(function(k){ RO[k] = RO_EXTRA[k]; });
+  var DICT = { ro: RO, en: EN };
+
+  var mq = function(q){ return !!(window.matchMedia && window.matchMedia(q).matches); };
+  var reduce = mq("(prefers-reduced-motion: reduce)");
+  var fine = mq("(hover: hover) and (pointer: fine)");
+
+  var lang = "ro", run = 0, flipped = false, busy = false, extra = [];
+  var msgs = $("msgs"), status = $("status"), again = $("again"), flip = $("flip"), hood = $("hood"), field = $("field"), draft = $("draft"), send = $("send"), chips = $("chips"), comp = $("comp"), eyes = $("eyes");
+
+  function t(k){ return DICT[lang][k]; }
+  function esc(s){ return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+  function glue(s){ return s.replace(/([A-Za-zÀ-ž])-([A-Za-zÀ-ž])/g, "$1⁠-⁠$2").replace(" 😇", " 😇"); }
+  function wait(ms, id){ return new Promise(function(res){ setTimeout(function(){ if (id === run) res(); }, ms); }); }
+
+  function pickLang(){
+    try { var s = localStorage.getItem("bilan-lang"); if (s === "ro" || s === "en") return s; } catch (e) {}
+    var l = (navigator.languages && navigator.languages[0]) || navigator.language || "en";
+    return /^ro\b/i.test(l) ? "ro" : "en";
+  }
+  function splitWords(){
+    var i = 0;
+    all("#h1 > span").forEach(function(line, n){
+      var words = line.textContent.split(" ");
+      line.textContent = "";
+      if (n) i += 7; /* a beat before the punchline */
+      words.forEach(function(w, j){
+        var s = document.createElement("span"); s.className = "w"; s.style.setProperty("--i", i++); s.textContent = w;
+        line.appendChild(s); if (j < words.length - 1) line.appendChild(document.createTextNode(" "));
+      });
+    });
+  }
+  function setLang(l, save){
+    lang = l;
+    if (save) { try { localStorage.setItem("bilan-lang", l); } catch (e) {} }
+    document.documentElement.lang = l;
+    document.title = t("title");
+    nodes.forEach(function(n){ n.innerHTML = t(n.getAttribute("data-t")); });
+    splitWords();
+    all("[data-lang]").forEach(function(b){ b.setAttribute("aria-pressed", String(b.getAttribute("data-lang") === l)); });
+    all("button[data-copy].cpz").forEach(function(b){ b.setAttribute("aria-label", t("copy") + ": npx bilan-mcp setup"); });
+    $("hoodLabel").textContent = t(flipped ? "hood.on" : "hood.off");
+    chips.innerHTML = "<small>" + (l === "ro" ? "Întreabă:" : "Ask:") + "</small>" + ASK[l].map(function(a, i){ return '<button type="button" data-a="' + i + '">' + esc(a[0]) + '</button>'; }).join("");
+    all("button", chips).forEach(function(b){ b.addEventListener("click", function(){ askHero(+b.getAttribute("data-a"), b); }); });
+    play();
+  }
+
+  /* ---------- the agent: a pair of eyes. They look, they react, they touch nothing ---------- */
+  var lastPointer = 0, holdUntil = 0, moodTimer;
+  function look(x, y){ eyes.style.setProperty("--px", x); eyes.style.setProperty("--py", y); }
+  function glance(x, y){ var now = Date.now(); if (now < holdUntil) return; if (!fine || now - lastPointer > 1600) look(x, y); }
+  function hold(x, y, ms){ holdUntil = Date.now() + ms; look(x, y); }
+  /* where an element is, seen from the eyes: beside them on wide screens, below them on a phone */
+  function toward(el){
+    var e = eyes.getBoundingClientRect(), r = el.getBoundingClientRect();
+    var dx = r.left + r.width / 2 - (e.left + e.width / 2), dy = r.top + r.height / 2 - (e.top + e.height / 2), d = Math.sqrt(dx * dx + dy * dy) || 1;
+    return [+(dx / d).toFixed(2), +(dy / d).toFixed(2)];
+  }
+  function glanceAt(el){ var v = toward(el); glance(v[0], v[1]); }
+  /* the chat keeps its last line in view, like a real one */
+  function toBottom(){ msgs.scrollTo({ top: msgs.scrollHeight, behavior: reduce ? "auto" : "smooth" }); }
+  function mood(m, ms){
+    clearTimeout(moodTimer);
+    if (m) eyes.setAttribute("data-mood", m); else eyes.removeAttribute("data-mood");
+    if (ms) moodTimer = setTimeout(function(){ eyes.removeAttribute("data-mood"); }, ms);
+  }
+  if (fine && !reduce) {
+    window.addEventListener("pointermove", function(e){
+      lastPointer = Date.now(); if (lastPointer < holdUntil) return;
+      var r = eyes.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      var d = Math.sqrt(dx * dx + dy * dy) || 1, k = Math.min(1, d / 240);
+      look((dx / d * k).toFixed(2), (dy / d * k).toFixed(2));
+    }, { passive: true });
+  }
+  function blink(){ eyes.classList.add("blink"); setTimeout(function(){ eyes.classList.remove("blink"); }, 140); }
+  if (!reduce) (function loop(){ setTimeout(function(){ blink(); loop(); }, 2600 + Math.random() * 3600); })();
+  eyes.addEventListener("click", function(){ blink(); mood("wide", 900); });
+  setTimeout(function(){ eyes.classList.remove("blink"); }, reduce ? 0 : 420);
+
+  /* ---------- chat ---------- */
+  function clock(){ try { return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); } catch (e) { var d = new Date(); return d.getHours() + ":" + ("0" + d.getMinutes()).slice(-2); } }
+  var TICK = '<svg class="tk" width="15" height="10" viewBox="0 0 18 11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 6l3.5 3.5L12 1.5M7.5 9.5L15.5 1.5"/></svg>';
+  function bubble(who, text){
+    var b = document.createElement("div"); b.className = "b " + who;
+    b.appendChild(document.createTextNode(glue(text)));
+    var tm = document.createElement("time"); tm.innerHTML = esc(clock()) + (who === "me" ? TICK : ""); b.appendChild(tm);
+    return b;
+  }
+  function typingMs(s){ return Math.max(600, Math.min(1200, 300 + s.length * 22)); }
+  function readMs(s){ return Math.max(700, Math.min(1500, 500 + s.length * 18)); }
+  /* how the eyes take each scripted answer: mood, then where they look */
+  var MOODS = { 1: ["judge", .9, .2], 2: ["wide"], 4: ["firm"], 5: ["happy", 0, -.45], 7: ["angel", -.35, -1] };
+  /* the chat grows one message at a time and never plays below the fold: it waits to be scrolled to */
+  async function onScreen(id){ while (comp.getBoundingClientRect().top > window.innerHeight - 12) await wait(200, id); }
+
+  async function sayMe(text, id){
+    field.classList.add("has"); mood("read"); glanceAt(field);
+    var step = Math.max(16, Math.min(42, 900 / text.length));
+    for (var c = 1; c <= text.length; c++) { draft.textContent = text.slice(0, c); await wait(step, id); }
+    await wait(260, id);
+    send.classList.add("hit"); await wait(120, id); send.classList.remove("hit");
+    draft.textContent = ""; field.classList.remove("has");
+    var b = bubble("me", text); msgs.appendChild(b); toBottom(); mood(""); glanceAt(b);
+    return b;
+  }
+  async function sayAgent(text, id, m){
+    var dots = document.createElement("div"); dots.className = "b ag typing"; dots.innerHTML = "<i></i><i></i><i></i>";
+    msgs.appendChild(dots); toBottom(); status.textContent = t("typing"); glanceAt(dots);
+    await wait(typingMs(text), id);
+    dots.remove(); status.textContent = t("online");
+    var b = bubble("ag", text); msgs.appendChild(b); toBottom();
+    if (m) { var v = m.length > 1 ? [m[1], m[2]] : toward(b); mood(m[0]); hold(v[0], v[1], 1500); } else { mood(""); glanceAt(b); }
+  }
+  function finish(){ busy = false; again.classList.add("show"); comp.classList.add("pick"); clearTimeout(moodTimer); moodTimer = setTimeout(function(){ mood(""); glance(0, .25); }, 2400); }
+
+  async function play(){
+    var id = ++run, script = CHAT[lang], lastMe = null;
+    busy = true; extra = [];
+    msgs.textContent = ""; $("chatFace").classList.remove("sc"); draft.textContent = ""; field.classList.remove("has"); again.classList.remove("show"); comp.classList.remove("pick");
+    all("button", chips).forEach(function(b){ b.disabled = false; });
+    status.textContent = t("online"); renderTerm(false); mood("");
+    if (reduce) {
+      script.forEach(function(m){ var b = bubble(m[0], m[1]); if (m[0] === "me") b.classList.add("read"); msgs.appendChild(b); });
+      busy = false; comp.classList.add("pick");
+      return;
+    }
+    await wait(1300, id);
+    for (var i = 0; i < script.length; i++) {
+      var who = script[i][0], text = script[i][1];
+      await onScreen(id);
+      if (who === "me") { lastMe = await sayMe(text, id); await wait(480, id); }
+      else {
+        if (lastMe) { lastMe.classList.add("read"); lastMe = null; }
+        await sayAgent(text, id, MOODS[i]);
+        if (i < script.length - 1) await wait(readMs(text), id);
+      }
+    }
+    finish();
+  }
+  async function askHero(i, btn){
+    if (busy) return;
+    var id = run, a = ASK[lang][i];
+    busy = true; btn.disabled = true;
+    extra.push(a); if (flipped) renderTerm(false);
+    comp.classList.remove("pick");
+    if (reduce) { var m = bubble("me", a[1]); m.classList.add("read"); msgs.appendChild(m); msgs.appendChild(bubble("ag", a[2])); busy = false; comp.classList.add("pick"); return; }
+    var me = await sayMe(a[1], id); await wait(420, id);
+    me.classList.add("read");
+    await sayAgent(a[2], id);
+    busy = false; glance(0, .25);
+    if (all("button:not([disabled])", chips).length) comp.classList.add("pick");
+  }
+
+  /* ---------- terminal face ---------- */
+  function renderTerm(animate){
+    var box = $("term"), calls = CALLS[lang], tags = TAGS[lang], n = 0;
+    box.textContent = "";
+    function line(kind, tag, text){
+      var r = document.createElement("div"); r.className = "tl " + kind;
+      if (animate && !reduce) r.style.animationDelay = (n++ * 130) + "ms";
+      var a = document.createElement("span"); a.className = "tg"; a.textContent = tag;
+      var b = document.createElement("span"); b.textContent = text;
+      r.appendChild(a); r.appendChild(b); box.appendChild(r);
+    }
+    CHAT[lang].forEach(function(m, i){
+      (calls[i] || []).forEach(function(c){ line("call", tags.call, c); });
+      line(m[0] === "me" ? "you" : "ag", tags[m[0]], m[1].replace(" 😇", ""));
+    });
+    extra.forEach(function(a){ line("you", tags.me, a[1]); line("call", tags.call, a[3]); line("ag", tags.ag, a[2]); });
+    box.scrollTop = animate ? 0 : box.scrollHeight;
+  }
+  msgs.addEventListener("scroll", function(){ $("chatFace").classList.toggle("sc", msgs.scrollTop > 4); }, { passive: true });
+  hood.addEventListener("click", function(){
+    flipped = !flipped;
+    if (flipped) renderTerm(true);
+    flip.classList.toggle("on", flipped);
+    hood.setAttribute("aria-pressed", String(flipped));
+    $("hoodLabel").textContent = t(flipped ? "hood.on" : "hood.off");
+    $("termFace").setAttribute("aria-hidden", String(!flipped));
+    $("chatFace").setAttribute("aria-hidden", String(flipped));
+  });
+  again.addEventListener("click", play);
+  all("[data-lang]").forEach(function(b){
+    b.addEventListener("click", function(){ if (b.getAttribute("data-lang") !== lang) setLang(b.getAttribute("data-lang"), true); });
   });
 
-  var shown = { typed: null, qi: -1, det: null, label: null };
-  function paint() {
-    var q = Q[S.qi];
-    var typedN = Math.min(q.q.length, Math.floor(S.t / TYPE));
-    var a0 = qDone(S.qi) + GAP;
-    var hold = Math.max(0, Math.min(1, (S.t - a0) / (ROLL + HOLD)));
-    var typed = S.qi + ":" + typedN;
-    if (typed !== shown.typed) {
-      shown.typed = typed;
-      $("typedQ").textContent = q.q.slice(0, typedN);
-      $("caret").style.visibility = typedN < q.q.length ? "visible" : "hidden";
-    }
-    if (S.qi !== shown.qi) {
-      shown.qi = S.qi;
-      $("detail").textContent = q.detail;
-      $("source").textContent = q.source;
-      stepBtns.forEach(function (b, i) { b.setAttribute("aria-pressed", i === S.qi ? "true" : "false"); });
-    }
-    var det = S.t > a0 + 950 ? "1" : "0";
-    if (det !== shown.det) { shown.det = det; $("detail").style.opacity = det; $("source").style.opacity = det; }
-    var label = S.t >= a0 ? q.q + " " + q.fig + q.unit : "Answer on its way";
-    if (label !== shown.label) { shown.label = label; $("fig").setAttribute("aria-label", label); }
-    stepBtns.forEach(function (b, i) {
-      b.querySelector("[data-bar]").style.width = (i < S.qi ? 100 : i === S.qi ? hold * 100 : 0).toFixed(1) + "%";
-    });
-    syncPhase();
+  /* ---------- copy ---------- */
+  function copyText(s){
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(s).catch(function(){ return legacyCopy(s); });
+    return legacyCopy(s);
   }
-
-  var last = Date.now();
-  function tick() {
-    var now = Date.now(); var dt = Math.min(200, now - last); last = now;
-    var end = qDone(S.qi) + GAP + HOLD;
-    if (reduced && S.t < end - HOLD) S.t = end - HOLD + 1;
-    if (S.t >= end) { S.qi = (S.qi + 1) % Q.length; S.t = 0; }
-    else S.t += dt;
-    paint();
-  }
-
-  var F = null, raf = null;
-  function initFigure(el) {
-    F = { el: el, ctx: el.getContext("2d"), w: Math.max(240, el.parentElement.clientWidth || 856), H: 0, dpr: Math.min(2, window.devicePixelRatio || 1), parts: [], sets: [], ptr: null, key: "", vis: 0, visible: true, formed: false, font: '"Bricolage Grotesque", "Plus Jakarta Sans", system-ui, sans-serif' };
-    if (window.ResizeObserver) {
-      new ResizeObserver(function () {
-        var w = Math.max(240, el.parentElement.clientWidth);
-        if (Math.abs(w - F.w) >= 1) { F.w = w; build(); }
-      }).observe(el.parentElement);
-    }
-    if (window.IntersectionObserver) {
-      new IntersectionObserver(function (es) { F.visible = es[0].isIntersecting; if (F.visible) kick(); }).observe(el);
-    }
-    el.addEventListener("pointermove", function (e) { var b = el.getBoundingClientRect(); F.ptr = { x: e.clientX - b.left, y: e.clientY - b.top }; kick(); });
-    el.addEventListener("pointerleave", function () { F.ptr = null; kick(); });
-    el.addEventListener("click", function (e) {
-      if (reduced) return;
-      var b = el.getBoundingClientRect(); var cx = e.clientX - b.left, cy = e.clientY - b.top; var RR = F.fs * 1.6;
-      F.parts.forEach(function (d) {
-        var dx = d.x - cx, dy = d.y - cy; var dist = Math.sqrt(dx * dx + dy * dy) || 1;
-        if (dist < RR) { var f = 1 - dist / RR; d.vx += dx / dist * f * 16; d.vy += dy / dist * f * 16; }
-      });
-      kick();
-    });
-    build();
-    try { document.fonts.load('700 100px "Bricolage Grotesque"').then(build).catch(function () {}); } catch (e) {}
-  }
-
-  function build() {
-    var off = F.off || (F.off = document.createElement("canvas"));
-    var o = off.getContext("2d", { willReadFrequently: true });
-    var setFont = function (px) {
-      o.font = "700 " + px + "px " + F.font;
-      if ("letterSpacing" in o) o.letterSpacing = (px * 0.025).toFixed(2) + "px";
-      o.textBaseline = "middle"; o.fillStyle = "#fff";
-    };
-    setFont(100);
-    var widest = Math.max.apply(null, Q.map(function (q) { return o.measureText(q.fig + q.unit).width; }));
-    var fs = Math.max(28, Math.min(120, Math.floor(100 * F.w * 0.94 / Math.max(1, widest))));
-    var step = Math.max(3, Math.round(fs / 25));
-    var H = Math.round(fs * 1.5);
-    F.fs = fs; F.step = step; F.r = step * 0.36;
-    if (H !== F.H || F.el.width !== Math.round(F.w * F.dpr)) {
-      F.H = H; F.el.width = Math.round(F.w * F.dpr); F.el.height = Math.round(H * F.dpr); F.el.style.height = H + "px";
-    }
-    var W = Math.ceil(F.w);
-    off.width = W; off.height = H; o = off.getContext("2d", { willReadFrequently: true });
-    F.sets = Q.map(function (q) {
-      o.clearRect(0, 0, W, H); setFont(fs);
-      var wa = o.measureText(q.fig).width; var wb = o.measureText(q.unit).width;
-      var x0 = (F.w - wa - wb) / 2;
-      o.fillText(q.fig, x0, H / 2); o.fillText(q.unit, x0 + wa, H / 2);
-      var data = o.getImageData(0, 0, W, H).data; var pts = [];
-      for (var x = step / 2; x < W; x += step) for (var y = step / 2; y < H; y += step) {
-        if (data[((y | 0) * W + (x | 0)) * 4 + 3] > 110) pts.push({ x: x, y: y, g: x > x0 + wa });
-      }
-      return pts;
-    });
-    var N = Math.max.apply(null, F.sets.map(function (t) { return t.length; }));
-    while (F.parts.length < N) F.parts.push({ x: Math.random() * F.w, y: F.r + Math.random() * (H - 2 * F.r), vx: 0, vy: 0, a: 0, fa: 0, la: 0, tx: 0, ty: 0, ox: 0, oy: 0, ph: Math.random() * 6.28, delay: 0, color: "#FAFAFA", fresh: true });
-    if (!F.vis) F.vis = (F.sets[S.qi] || []).length;
-    F.key = ""; syncPhase();
-  }
-
-  function syncPhase() {
-    if (!F || !F.sets.length) return;
-    var set = F.sets[S.qi]; var n = set.length; if (!n) return;
-    var formed = reduced || S.t >= qDone(S.qi) + GAP;
-    var key = S.qi + (formed ? "f" : "l");
-    if (key === F.key) return;
-    F.key = key; F.formed = formed;
-    F.parts.forEach(function (d, i) {
-      if (formed) {
-        var t = set[i % n];
-        d.tx = t.x; d.ty = t.y; d.fa = i < n ? 1 : 0; d.color = t.g ? "#8A8A93" : "#FAFAFA";
-        d.delay = reduced ? 0 : (t.x / F.w) * 30 + Math.random() * 8;
-      } else {
-        if (d.fresh) { d.ox = d.x; d.oy = d.y; }
-        else { d.ox = d.x + (Math.random() - 0.5) * F.fs * 1.3; d.oy = Math.max(F.r, Math.min(F.H - F.r, d.y + (Math.random() - 0.5) * F.fs * 0.9)); }
-        d.la = i < F.vis ? 0.34 : 0;
-      }
-      d.fresh = false;
-    });
-    if (formed) F.vis = n;
-    kick();
-  }
-
-  function kick() { if (!raf && F) raf = requestAnimationFrame(frame); }
-
-  function frame(ts) {
-    if (!F || !F.visible) { raf = null; return; }
-    var ctx = F.ctx;
-    ctx.setTransform(F.dpr, 0, 0, F.dpr, 0, 0); ctx.clearRect(0, 0, F.w, F.H);
-    var t = (ts || 0) * 0.001; var p = reduced ? null : F.ptr; var RR = Math.max(44, F.fs * 0.62);
-    var busy = 0;
-    for (var i = 0; i < F.parts.length; i++) {
-      var d = F.parts[i];
-      if (F.formed && d.delay > 0) { d.delay -= 1; busy++; }
-      var formed = F.formed && d.delay <= 0;
-      var gx, gy, k, damp;
-      if (formed) { gx = d.tx; gy = d.ty; k = 0.1; damp = 0.76; }
-      else { gx = d.ox + Math.sin(t * 0.7 + d.ph) * 9; gy = d.oy + Math.cos(t * 0.9 + d.ph * 1.3) * 7; k = 0.03; damp = 0.86; busy++; }
-      if (reduced) { d.x = gx; d.y = gy; }
-      else {
-        d.vx = (d.vx + (gx - d.x) * k) * damp; d.vy = (d.vy + (gy - d.y) * k) * damp;
-        d.x += d.vx; d.y += d.vy;
-        if (formed) {
-          if (Math.abs(gx - d.x) + Math.abs(gy - d.y) > 0.2 || Math.abs(d.vx) + Math.abs(d.vy) > 0.05) busy++;
-          else { d.x = gx; d.y = gy; d.vx = 0; d.vy = 0; }
-        }
-      }
-      var ta = formed ? d.fa : d.la;
-      if (Math.abs(ta - d.a) > 0.01) { d.a += (ta - d.a) * (reduced ? 1 : 0.14); busy++; } else d.a = ta;
-      if (d.a < 0.01) continue;
-      var x = d.x, y = d.y;
-      if (p) {
-        var dx = x - p.x, dy = y - p.y; var dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < RR && dist > 0.01) { var f = 1 - dist / RR; var push = f * f * F.step * 2.4; x += dx / dist * push; y += dy / dist * push; }
-      }
-      ctx.globalAlpha = d.a; ctx.fillStyle = d.color; ctx.beginPath(); ctx.arc(x, y, F.r, 0, 6.2832); ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-    raf = (busy || p) ? requestAnimationFrame(frame) : null;
-  }
-
-  /* ---------- agents: pick one, see how it connects ---------- */
-  var ROW = 56, wireH = CLIENTS.length * ROW, mid = wireH / 2;
-  var pathFor = function (i) { var y = i * ROW + ROW / 2; return "M 0 " + y + " C 110 " + y + " 110 " + mid + " 220 " + mid; };
-  function snippetFor(c) {
-    if (!c.remote) return "npx bilan-mcp install " + c.id;
-    return '{\n  "mcpServers": {\n    "bilan": {\n      "url": "https://<your-tunnel>.trycloudflare.com/mcp",\n      "headers": { "Authorization": "Bearer bilan_sk_…" }\n    }\n  }\n}';
-  }
-  $("wires").style.height = wireH + "px";
-  $("wires").innerHTML = CLIENTS.map(function (c, i) {
-    var path = pathFor(i);
-    return '<svg width="220" height="' + wireH + '" style="position: absolute; left: 0; top: 0; overflow: visible"><path data-wire="' + c.id + '" d="' + path + '" fill="none" stroke="#2E2E33" stroke-width="1"></path></svg>' +
-      '<div data-pulse="' + c.id + '" style="position: absolute; left: 0; top: 0; width: 7px; height: 7px; border-radius: 50%; background: #FAFAFA; offset-path: path(\'' + path + '\'); offset-rotate: 0deg; offset-anchor: 50% 50%; offset-distance: 0%; opacity: 0"></div>';
-  }).join("");
-  function renderClients() {
-    $("clients").innerHTML = CLIENTS.map(function (c) {
-      var on = S.client === c.id;
-      return '<button type="button" class="ghost" data-client="' + c.id + '" aria-pressed="' + on + '" style="width: 100%; height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 14px; margin-bottom: 0; border: 1px solid ' + (on ? "#FAFAFA" : "transparent") + '; border-radius: 12px; background: ' + (on ? "#FAFAFA" : "transparent") + '; text-align: left">' +
-        '<span style="font-size: 14px; font-weight: 600; color: ' + (on ? "#0A0A0A" : "#FAFAFA") + '">' + esc(c.name) + '</span>' +
-        '<span class="mono" style="font-size: 10px; color: ' + (on ? "#52525B" : "#A1A1AA") + '">' + c.lane + '</span></button>';
-    }).join("");
-    $("clients").querySelectorAll("[data-client]").forEach(function (b) {
-      b.addEventListener("click", function () { S.client = b.dataset.client; renderClients(); });
-    });
-    $("wires").querySelectorAll("[data-wire]").forEach(function (w) { w.setAttribute("stroke", w.dataset.wire === S.client ? "#71717A" : "#2E2E33"); });
-    var cl = CLIENTS.filter(function (c) { return c.id === S.client; })[0] || CLIENTS[0];
-    $("clientName").textContent = cl.name;
-    $("clientLane").textContent = cl.remote ? "HTTPS · /mcp · scoped key" : "local stdio · no network";
-    $("snippet").textContent = snippetFor(cl);
-    $("clientNote").textContent = cl.remote
-      ? "Mint a read-only key in bilan, optionally locked to one entity such as Acme UK Ltd, and start the HTTPS tunnel. Revoke the key any time."
-      : "Writes the MCP entry into " + cl.name + ". It runs bilan on your machine; nothing is exposed.";
-  }
-  function wireTick() {
-    if (reduced || document.hidden) return;
-    var c = CLIENTS[Math.floor(Math.random() * CLIENTS.length)];
-    var dot = $("wires").querySelector('[data-pulse="' + c.id + '"]');
-    if (!dot) return;
-    dot.style.animation = "none";
-    void dot.offsetWidth;
-    dot.style.animation = "wireA 1000ms cubic-bezier(.45,0,.2,1) both";
-  }
-
-  /* ---------- copy buttons ---------- */
-  function bindCopy(btn, getText) {
-    btn.addEventListener("click", function () {
-      try { if (navigator.clipboard) navigator.clipboard.writeText(getText()).catch(function () {}); } catch (e) {}
-      btn.textContent = "Copied";
-      setTimeout(function () { btn.textContent = "Copy"; }, 1600);
+  function legacyCopy(s){
+    return new Promise(function(res, rej){
+      var a = document.createElement("textarea"); a.value = s; a.setAttribute("readonly", ""); a.style.position = "fixed"; a.style.opacity = "0";
+      document.body.appendChild(a); a.select();
+      try { document.execCommand("copy") ? res() : rej(); } catch (e) { rej(e); }
+      a.remove();
     });
   }
-  document.querySelectorAll("[data-copy]").forEach(function (b) { bindCopy(b, function () { return b.dataset.copy; }); });
-  bindCopy($("copySnippet"), function () { return $("snippet").textContent; });
+  var hintTimer;
+  all("[data-copy]").forEach(function(btn){
+    var timer;
+    btn.addEventListener("click", function(){
+      copyText(btn.getAttribute("data-copy")).then(function(){
+        var cps = all(".cp", btn);
+        btn.classList.add("ok"); cps.forEach(function(c){ c.textContent = t("copied"); });
+        mood("happy", 1600); hold(0, -.45, 1600); $("trust").classList.add("next");
+        clearTimeout(hintTimer); hintTimer = setTimeout(function(){ $("trust").classList.remove("next"); }, 9000);
+        clearTimeout(timer);
+        timer = setTimeout(function(){ btn.classList.remove("ok"); cps.forEach(function(c){ c.textContent = t(c.getAttribute("data-t")); }); }, 1600);
+      }, function(){});
+    });
+  });
 
-  renderClients();
-  initFigure($("fig"));
-  paint();
-  setInterval(tick, 33);
-  setInterval(wireTick, 1300);
+  /* ---------- live star count ---------- */
+  function showStars(n){ if (n > 0) $("stars").textContent = "· " + (n >= 1000 ? (n / 1000).toFixed(1).replace(".0", "") + "k" : String(n)); }
+  (function(){
+    try { var c = sessionStorage.getItem("bilan-stars"); if (c !== null) { showStars(+c); return; } } catch (e) {}
+    if (!window.fetch) return;
+    fetch("https://api.github.com/repos/razvangirgiz/bilan", { headers: { Accept: "application/vnd.github+json" } })
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(d){
+        if (!d || typeof d.stargazers_count !== "number") return;
+        showStars(d.stargazers_count);
+        try { sessionStorage.setItem("bilan-stars", String(d.stargazers_count)); } catch (e) {}
+      }).catch(function(){});
+  })();
+
+  /* ---------- scroll: sticky bar and reveals ---------- */
+  var top = $("top"), mini = top.querySelector(".mini");
+  function onScroll(){ top.classList.toggle("scrolled", window.scrollY > 4); }
+  window.addEventListener("scroll", onScroll, { passive: true }); onScroll();
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(function(es){ var past = !es[0].isIntersecting && es[0].boundingClientRect.top < 80; top.classList.toggle("past", past); mini.tabIndex = past ? 0 : -1; }, { rootMargin: "-64px 0px 0px 0px" }).observe($("cta"));
+    var rv = new IntersectionObserver(function(es){ es.forEach(function(e){ if (e.isIntersecting) { e.target.classList.add("in"); rv.unobserve(e.target); } }); }, { rootMargin: "0px 0px -6% 0px" });
+    all(".rv").forEach(function(n){ rv.observe(n); });
+  } else all(".rv").forEach(function(n){ n.classList.add("in"); });
+
+  setLang(pickLang(), false);
 })();
 </script>
 </body>
