@@ -28,20 +28,24 @@ A geometric **ledger fold** monogram forming an abstract lowercase `b`: precisio
 
 ## 3. Color System (Monochrome Obsidian & Silver)
 
+The setup and ledger UI is dark: obsidian surfaces, silver text, white primary actions.
+
 | Token | Hex | Role |
 |---|---|---|
-| `--canvas` | `#FAFAFA` | Subtle dot-matrix studio canvas |
-| `--surface` | `#FFFFFF` | Primary cards and tables |
-| `--surface-subtle` | `#F4F4F5` | Recessed inputs, pills, dropzones |
-| `--obsidian` | `#0A0A0A` | Primary ink, primary CTAs, executive KPI bands |
-| `--obsidian-surface` | `#18181B` | Elevated dark card surfaces |
-| `--muted-ink` | `#71717A` | Secondary labels and metadata |
-| `--obsidian-muted` | `#A1A1AA` | Silver accent and secondary copy on dark cards |
-| `--hairline` | `#E4E4E7` | 1px structural borders |
-| `--hairline-strong` | `#D4D4D8` | Hover borders and outflow chart bars |
-| `--live-dot` | `#16A34A` | Live active dot indicator only |
-| `--warning` | `#A16207` | Expiring consent / uncategorized warning |
-| `--error` | `#DC2626` | Sync failure / exceeded budget alert |
+| `--canvas` | `#0A0A0A` | Page background |
+| `--surface` | `#0D0D0F` | Cards, tables and panels |
+| `--surface-subtle` | `#151517` | Hover rows, raised tiles |
+| `--surface-inset` | `#111113` | Inputs, code blocks, dropzones |
+| `--primary` | `#FAFAFA` | Primary CTAs and selected segments (text `#0A0A0A`) |
+| `--ink` | `#FAFAFA` | Primary text and figures |
+| `--ink-soft` | `#D4D4D8` | Outflow amounts, bar fills, secondary values |
+| `--muted-ink` | `#A1A1AA` | Secondary labels and metadata |
+| `--hairline` | `#1C1C1F` | 1px structural borders |
+| `--hairline-strong` | `#2E2E33` | Control borders and hover borders |
+| `--warning` | `#E3A008` | Expiring consent / uncategorized warning |
+| `--error` | `#EF4444` | Sync failure / exceeded budget alert |
+
+No green "live" dots: live state is said in text (for example the sidebar sub-lines).
 
 ## 4. Typography
 
@@ -54,6 +58,6 @@ A geometric **ledger fold** monogram forming an abstract lowercase `b`: precisio
 ## 5. Motion & Feedback
 
 - **Curve:** `cubic-bezier(0.2, 0, 0, 1)` (`140ms-240ms`), honoring `prefers-reduced-motion: reduce`.
-- **Dot Field:** Subtle magnetic silver-obsidian dot matrix that pauses its animation loop automatically when idle.
+- **Landing hero:** the answer to a typed question forms out of dots on a canvas; the loop stops when settled or off-screen. The admin UI has no decorative motion.
 - **Notifications:** Dark Obsidian Sonner-style stacked toasts bottom-right (top on mobile), auto-dismissing with hover pause and `aria-live="polite"`.
-- **Focus:** High-contrast `:focus-visible` Obsidian outline (`2px solid #0A0A0A`, `offset: 2px`).
+- **Focus:** High-contrast `:focus-visible` outline (`2px solid #FAFAFA`, `offset: 2px`).
