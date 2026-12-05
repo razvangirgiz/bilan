@@ -873,6 +873,12 @@
       .hairline-row { flex-direction: column; align-items: flex-start; gap: 6px; }
       .row-meta { text-align: left; }
     }
+    @media (max-width: 520px) {
+      .cmd-bar { gap: 6px; padding: 7px 8px 7px 12px; }
+      .cmd-code { font-size: 0.78rem; }
+      .icon-btn { padding: 0 7px; font-size: 0.78rem; }
+      .icon-btn[data-share-cmd] span { display: none; }
+    }
 
     @media (prefers-reduced-motion: reduce) {
       .cinema-runway { height: auto; }
