@@ -29,7 +29,6 @@
       --muted: #63636c;
       --silver: #a1a1aa;
       --live: #16a34a;
-      --warn: #d97706;
       --err: #dc2626;
       --font-display: "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, sans-serif;
       --font-body: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -42,7 +41,7 @@
     }
 
     * { box-sizing: border-box; }
-    html { scroll-behavior: smooth; overflow-x: clip; }
+    html { overflow-x: clip; }
     ::selection { background: var(--obsidian); color: #ffffff; }
     *:focus-visible { outline: 2px solid var(--obsidian); outline-offset: 2px; }
 
@@ -74,7 +73,7 @@
     .tabular { font-variant-numeric: tabular-nums; }
     .mono { font-family: var(--font-mono); }
 
-    /* Adaptive Top Navigation: dark over Obsidian Cinema Hero, crisp frosted light below */
+    /* Adaptive Top Navigation: dark over Obsidian Cinema Runway, crisp frosted light below */
     header.nav {
       position: fixed;
       top: 0;
@@ -82,10 +81,10 @@
       right: 0;
       z-index: 50;
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(7, 7, 9, 0.56);
+      background: rgba(7, 7, 9, 0.58);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
-      transition: background-color 220ms var(--ease), border-color 220ms var(--ease), color 220ms var(--ease);
+      transition: background-color 220ms var(--ease), border-color 220ms var(--ease);
     }
     header.nav.light {
       background: rgba(250, 250, 250, 0.96);
@@ -118,16 +117,8 @@
       letter-spacing: -0.035em;
       line-height: 1;
     }
-    .nav-right {
-      display: flex;
-      align-items: center;
-      gap: 24px;
-    }
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 22px;
-    }
+    .nav-right { display: flex; align-items: center; gap: 24px; }
+    .nav-links { display: flex; align-items: center; gap: 22px; }
     .nav-links a {
       text-decoration: none;
       font-size: var(--text-sm);
@@ -163,14 +154,22 @@
     main, footer { position: relative; z-index: 1; }
 
     /* =====================================================================
-       FULL-BLEED 3D CINEMA HERO MINI-FILM (replaces static hero)
+       SCROLL-DRIVEN PINNED 3D STORY RUNWAY (460vh scroll -> sticky 100dvh)
        ===================================================================== */
-    .cinema-hero {
+    .cinema-runway {
       position: relative;
       z-index: 2;
       width: 100%;
-      min-height: 100dvh;
-      padding: 76px 24px 28px;
+      height: 460vh;
+      background: var(--obsidian-void);
+    }
+
+    .cinema-sticky {
+      position: sticky;
+      top: 0;
+      width: 100%;
+      height: 100dvh;
+      padding: 74px 24px 24px;
       background: var(--obsidian-void);
       color: #ffffff;
       display: flex;
@@ -181,7 +180,7 @@
       border-bottom: 1px solid #1e1e22;
     }
 
-    /* 3D Studio Backdrop Plates with smooth Ken Burns + perspective parallax */
+    /* 3D Blender Studio Plates continuously driven by scroll progress */
     .cinema-plates {
       position: absolute;
       inset: 0;
@@ -190,23 +189,14 @@
     }
     .plate {
       position: absolute;
-      inset: -4%;
-      width: 108%;
-      height: 108%;
+      inset: -5%;
+      width: 110%;
+      height: 110%;
       object-fit: cover;
       object-position: center 56%;
       opacity: 0;
       transform: scale(1.08) translate3d(0, 0, 0);
-      transition: opacity 720ms var(--ease), transform 5200ms cubic-bezier(0.16, 1, 0.3, 1);
       will-change: opacity, transform;
-    }
-    .plate.active {
-      opacity: 0.92;
-      transform: scale(1.01) translate3d(var(--px, 0px), var(--py, 0px), 0);
-    }
-    .plate.finale-dim.active {
-      opacity: 0.52;
-      transform: scale(1.04) translate3d(var(--px, 0px), var(--py, 0px), 0);
     }
 
     .cinema-vignette {
@@ -214,17 +204,18 @@
       inset: 0;
       pointer-events: none;
       background:
-        radial-gradient(ellipse 85% 58% at 50% 24%, rgba(7, 7, 9, 0.72) 0%, rgba(7, 7, 9, 0.25) 62%, rgba(7, 7, 9, 0.78) 100%),
-        linear-gradient(180deg, rgba(7, 7, 9, 0.78) 0%, rgba(7, 7, 9, 0.14) 38%, rgba(7, 7, 9, 0.2) 72%, rgba(7, 7, 9, 0.94) 100%);
+        radial-gradient(ellipse 85% 58% at 50% 24%, rgba(7, 7, 9, 0.72) 0%, rgba(7, 7, 9, 0.22) 60%, rgba(7, 7, 9, 0.78) 100%),
+        linear-gradient(180deg, rgba(7, 7, 9, 0.82) 0%, rgba(7, 7, 9, 0.14) 36%, rgba(7, 7, 9, 0.2) 72%, rgba(7, 7, 9, 0.94) 100%);
     }
 
+    /* 60fps Canvas: draws optical links & pulses LIVE as you scroll */
     #filmFxCanvas {
       position: absolute;
       inset: 0;
       width: 100%;
       height: 100%;
       pointer-events: none;
-      z-index: 2;
+      z-index: 3;
     }
 
     /* Act Stage Area */
@@ -237,7 +228,7 @@
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       place-items: center;
-      padding: 18px 0 24px;
+      padding: 12px 0 18px;
     }
 
     .act {
@@ -251,44 +242,40 @@
       text-align: center;
       opacity: 0;
       pointer-events: none;
-      transform: translateY(16px);
-      transition: opacity 420ms var(--ease), transform 520ms var(--ease);
+      will-change: opacity, transform;
     }
-    .act.active {
-      opacity: 1;
-      pointer-events: auto;
-      transform: translateY(0);
-    }
+    .act.interactive { pointer-events: auto; }
 
     .film-h1, .film-title {
       margin: 0;
       font-family: var(--font-display);
-      font-size: clamp(2.5rem, 6vw, 4.65rem);
+      font-size: clamp(2.4rem, 5.8vw, 4.5rem);
       font-weight: 700;
       letter-spacing: -0.045em;
       line-height: 0.98;
       color: #ffffff;
       text-wrap: balance;
       max-width: 18ch;
-      text-shadow: 0 12px 40px rgba(0, 0, 0, 0.65);
+      text-shadow: 0 14px 44px rgba(0, 0, 0, 0.7);
     }
     .film-sub {
-      margin: 16px auto 0;
+      margin: 14px auto 0;
       max-width: 52ch;
       font-size: var(--text-body);
       color: #d4d4d8;
       font-weight: 400;
     }
 
-    /* ACT 1: Spicy Frantic Chat Bubbles that Shatter */
+    /* ACT 1: Scroll-shattered frantic chat bubbles */
+    .chaos-head {
+      margin-bottom: 24px;
+    }
     .chaos-stack {
       width: 100%;
-      max-width: 680px;
+      max-width: 660px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      margin-bottom: 28px;
-      perspective: 900px;
+      gap: 11px;
     }
     .chaos-msg {
       display: flex;
@@ -297,86 +284,49 @@
       gap: 14px;
       padding: 13px 18px;
       border-radius: 12px;
-      background: rgba(20, 20, 23, 0.84);
+      background: rgba(18, 18, 22, 0.86);
       border: 1px solid rgba(255, 255, 255, 0.14);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       text-align: left;
-      opacity: 0;
-      transform: translateY(20px) scale(0.96);
-      transition: opacity 360ms var(--ease), transform 460ms var(--ease), border-color 300ms var(--ease);
+      will-change: opacity, transform;
     }
-    .chaos-msg.in {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-    .chaos-msg.in:nth-child(1) { transform: translateX(-18px) rotate(-0.8deg); }
-    .chaos-msg.in:nth-child(2) { transform: translateX(18px) rotate(0.7deg); }
-    .chaos-msg.in:nth-child(3) { transform: translateX(-8px) rotate(-0.5deg); }
-
-    .chaos-msg.shatter {
-      opacity: 0.14;
-      border-color: rgba(220, 38, 38, 0.45);
+    .chaos-msg.cut {
+      border-color: rgba(220, 38, 38, 0.5);
       text-decoration: line-through;
       text-decoration-color: rgba(248, 113, 113, 0.85);
     }
-    .chaos-msg.shatter:nth-child(1) { transform: translate3d(-90px, -24px, 0) rotate(-6deg) scale(0.9); }
-    .chaos-msg.shatter:nth-child(2) { transform: translate3d(96px, -8px, 0) rotate(5deg) scale(0.9); }
-    .chaos-msg.shatter:nth-child(3) { transform: translate3d(-55px, 28px, 0) rotate(-4deg) scale(0.9); }
+    .chaos-q { font-size: var(--text-body); color: #f4f4f5; font-weight: 500; }
+    .chaos-tag { font-family: var(--font-mono); font-size: var(--text-sm); color: #a1a1aa; white-space: nowrap; flex-shrink: 0; }
 
-    .chaos-q {
-      font-size: var(--text-body);
-      color: #f4f4f5;
-      font-weight: 500;
-    }
-    .chaos-tag {
+    .scroll-hint {
+      margin-top: 22px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
       font-family: var(--font-mono);
       font-size: var(--text-sm);
       color: #a1a1aa;
-      white-space: nowrap;
-      flex-shrink: 0;
+      will-change: opacity;
     }
-    .chaos-punch {
-      opacity: 0;
-      transform: translateY(16px) scale(0.97);
-      transition: opacity 420ms var(--ease), transform 480ms var(--ease);
+    .scroll-chev {
+      display: inline-flex;
+      animation: nudgeDown 1.8s var(--ease) infinite;
     }
-    .chaos-punch.in {
-      opacity: 1;
-      transform: translateY(0) scale(1);
+    @keyframes nudgeDown {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(4px); }
     }
 
-    /* ACT 2: Local Vault HUD */
+    /* ACT 2: Local Vault + Scroll-Drawn Bank Links */
     .act-vault-wrap {
       width: 100%;
-      min-height: 430px;
+      min-height: min(56vh, 460px);
       display: flex;
       flex-direction: column;
       justify-content: space-between;
       align-items: center;
-      padding: 6px 0;
     }
-    .vault-banks-strip {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 20px;
-      padding: 12px 20px;
-      border-radius: 12px;
-      background: rgba(14, 14, 17, 0.78);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-    }
-    .vault-bank-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-size: var(--text-sm);
-      font-weight: 500;
-      color: #e4e4e7;
-    }
-    .vault-bank-item svg { width: 18px; height: 18px; display: block; }
     .vault-mono-bar {
       margin-top: 14px;
       font-family: var(--font-mono);
@@ -388,14 +338,53 @@
       gap: 18px;
     }
     .vault-mono-bar strong { color: #ffffff; font-weight: 500; }
+    .vault-banks-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 18px;
+      padding: 12px 20px;
+      border-radius: 12px;
+      background: rgba(14, 14, 17, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+    .vault-bank-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: #71717a;
+      transition: color 240ms var(--ease);
+    }
+    .vault-bank-item.linked { color: #ffffff; }
+    .vault-bank-item svg { width: 18px; height: 18px; display: block; }
+    .bank-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #3f3f46;
+      transition: background-color 240ms var(--ease);
+    }
+    .vault-bank-item.linked .bank-dot { background: var(--live); }
 
-    /* ACT 3: Instant Agent Answers */
+    /* ACT 3: Scroll-Drawn Optical Beams -> Agents + Live Answers */
     .act-agents-wrap {
       width: 100%;
+      min-height: min(64vh, 520px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      gap: 20px;
+    }
+    .agents-head {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 24px;
+      gap: 12px;
     }
     .qa-grid {
       width: 100%;
@@ -408,34 +397,15 @@
     .qa-card {
       padding: 18px 20px;
       border-radius: 12px;
-      background: rgba(16, 16, 20, 0.86);
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(16, 16, 20, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
-      opacity: 0;
-      transform: translateY(18px);
-      transition: opacity 420ms var(--ease), transform 480ms var(--ease);
+      will-change: opacity, transform;
     }
-    .qa-card.in {
-      opacity: 1;
-      transform: translateY(0);
-    }
-    .qa-ask {
-      font-size: var(--text-body);
-      font-weight: 600;
-      color: #ffffff;
-    }
-    .qa-divider {
-      margin: 12px 0;
-      height: 1px;
-      background: rgba(255, 255, 255, 0.1);
-    }
-    .qa-ans {
-      font-family: var(--font-mono);
-      font-size: var(--text-sm);
-      color: #e4e4e7;
-      line-height: 1.55;
-    }
+    .qa-ask { font-size: var(--text-body); font-weight: 600; color: #ffffff; }
+    .qa-divider { margin: 12px 0; height: 1px; background: rgba(255, 255, 255, 0.1); }
+    .qa-ans { font-family: var(--font-mono); font-size: var(--text-sm); color: #e4e4e7; line-height: 1.55; }
     .qa-meta {
       margin-top: 8px;
       display: flex;
@@ -446,15 +416,20 @@
       color: #a1a1aa;
     }
     .agents-rail {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
       font-family: var(--font-mono);
       font-size: var(--text-sm);
-      color: #d4d4d8;
-      letter-spacing: 0.01em;
+      color: #71717a;
     }
+    .agent-node-lbl { transition: color 240ms var(--ease); }
+    .agent-node-lbl.lit { color: #ffffff; }
 
     /* ACT 4: Finale Hero Hold */
     .finale-actions {
-      margin-top: 28px;
+      margin-top: 26px;
       width: 100%;
       display: flex;
       flex-direction: column;
@@ -472,18 +447,12 @@
       padding: 9px 10px 9px 16px;
       border-radius: 10px;
       background: rgba(18, 18, 22, 0.92);
-      border: 1px solid rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.2);
       box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.08);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
     }
-    .cmd-prompt {
-      color: #a1a1aa;
-      font-family: var(--font-mono);
-      font-size: var(--text-sm);
-      user-select: none;
-      flex-shrink: 0;
-    }
+    .cmd-prompt { color: #a1a1aa; font-family: var(--font-mono); font-size: var(--text-sm); user-select: none; flex-shrink: 0; }
     .cmd-code {
       min-width: 0;
       flex: 1 1 auto;
@@ -515,7 +484,7 @@
     }
     .icon-btn:hover, .icon-btn.copied { background: rgba(255, 255, 255, 0.14); color: #ffffff; }
 
-    /* Cinema Chapter Scrubber Bar */
+    /* Bottom Scroll-Synced Chapter Scrubber */
     .cinema-controls {
       position: relative;
       z-index: 5;
@@ -568,11 +537,7 @@
       font-weight: 500;
     }
 
-    .film-btns {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-    }
+    .film-btns { display: inline-flex; align-items: center; gap: 8px; }
     .film-ctrl {
       display: inline-flex;
       align-items: center;
@@ -581,7 +546,7 @@
       padding: 0 11px;
       border-radius: 7px;
       border: 1px solid rgba(255, 255, 255, 0.16);
-      background: rgba(20, 20, 23, 0.72);
+      background: rgba(20, 20, 23, 0.74);
       color: #e4e4e7;
       font-family: var(--font-body);
       font-size: var(--text-sm);
@@ -592,23 +557,14 @@
       transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
     }
     .film-ctrl:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.34); color: #ffffff; }
+    .film-ctrl.active-tour { background: #ffffff; color: #0a0a0a; border-color: #ffffff; }
 
     /* =====================================================================
-       LIGHT MONOCHROME STUDIO CONTINUATION SECTIONS (scroll-revealed)
+       LIGHT MONOCHROME STUDIO SECTIONS (Scroll Continuation)
        ===================================================================== */
-    .wrap {
-      max-width: var(--container);
-      margin: 0 auto;
-      padding: 0 24px;
-    }
-
-    section.band {
-      padding: 84px 0;
-      border-top: 1px solid var(--hairline);
-    }
-    section.band.first-light {
-      border-top: 0;
-    }
+    .wrap { max-width: var(--container); margin: 0 auto; padding: 0 24px; }
+    section.band { padding: 84px 0; border-top: 1px solid var(--hairline); }
+    section.band.first-light { border-top: 0; }
 
     h2 {
       margin: 0;
@@ -629,21 +585,16 @@
       color: var(--muted);
     }
 
-    /* Scroll reveal choreography (visible by default if JS disabled or reduced-motion) */
     [data-reveal] {
       opacity: 0;
       transform: translateY(22px);
       transition: opacity 560ms var(--ease), transform 620ms var(--ease);
     }
-    [data-reveal].revealed {
-      opacity: 1;
-      transform: translateY(0);
-    }
+    [data-reveal].revealed { opacity: 1; transform: translateY(0); }
     [data-delay="1"] { transition-delay: 80ms; }
     [data-delay="2"] { transition-delay: 160ms; }
-    [data-delay="3"] { transition-delay: 240ms; }
 
-    /* Architecture Pipeline with animated optical pulses */
+    /* Architecture Pipeline with scroll-drawn progress connectors */
     .pipeline {
       margin-top: 38px;
       display: grid;
@@ -668,41 +619,13 @@
       font-weight: 600;
       color: var(--ink);
     }
-    .pipe-meta {
-      font-family: var(--font-mono);
-      font-weight: 400;
-      color: var(--muted);
-    }
-    .logo-grid {
-      margin-top: 14px;
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px 14px;
-    }
-    .logo-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-size: var(--text-sm);
-      font-weight: 500;
-      color: var(--ink);
-      min-width: 0;
-    }
+    .pipe-meta { font-family: var(--font-mono); font-weight: 400; color: var(--muted); }
+    .logo-grid { margin-top: 14px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+    .logo-item { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-sm); font-weight: 500; color: var(--ink); min-width: 0; }
     .logo-item svg { width: 18px; height: 18px; flex-shrink: 0; display: block; }
-    .pipe-note {
-      margin-top: 14px;
-      padding-top: 11px;
-      border-top: 1px solid var(--subtle);
-      font-size: var(--text-sm);
-      color: var(--muted);
-    }
+    .pipe-note { margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--subtle); font-size: var(--text-sm); color: var(--muted); }
 
-    .connector {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0 4px;
-    }
+    .connector { display: flex; align-items: center; justify-content: center; padding: 0 4px; }
     .connector-line {
       width: 100%;
       height: 2px;
@@ -719,13 +642,8 @@
       background: linear-gradient(90deg, transparent 0%, #0a0a0a 70%, transparent 100%);
       animation: pulseSlide 2.1s var(--ease) infinite;
     }
-    .connector.second .connector-line::before {
-      animation-delay: 0.55s;
-    }
-    @keyframes pulseSlide {
-      0% { transform: translateX(0); }
-      100% { transform: translateX(340%); }
-    }
+    .connector.second .connector-line::before { animation-delay: 0.55s; }
+    @keyframes pulseSlide { 0% { transform: translateX(0); } 100% { transform: translateX(340%); } }
 
     .obsidian {
       background: linear-gradient(180deg, #141417 0%, #09090b 100%);
@@ -739,57 +657,17 @@
       text-align: center;
       box-shadow: 0 20px 44px -20px rgba(10, 10, 10, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     }
-    .core-host {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      font-family: var(--font-mono);
-      font-size: var(--text-sm);
-      color: var(--silver);
-    }
-    .dot-live {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--live);
-      flex-shrink: 0;
-    }
-    .core-title {
-      margin-top: 10px;
-      font-family: var(--font-display);
-      font-size: 1.25rem;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      color: #ffffff;
-    }
-    .core-path {
-      margin-top: 4px;
-      font-family: var(--font-mono);
-      font-size: var(--text-sm);
-      color: var(--silver);
-    }
+    .core-host { display: inline-flex; align-items: center; gap: 7px; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--silver); }
+    .dot-live { width: 7px; height: 7px; border-radius: 50%; background: var(--live); flex-shrink: 0; }
+    .core-title { margin-top: 10px; font-family: var(--font-display); font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; color: #ffffff; }
+    .core-path { margin-top: 4px; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--silver); }
 
-    .pipe-stack {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .agent-names {
-      margin: 10px 0 0;
-      font-size: var(--text-sm);
-      color: var(--muted);
-      line-height: 1.6;
-    }
-    .agent-icons {
-      margin-top: 10px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-    }
+    .pipe-stack { display: flex; flex-direction: column; gap: 12px; }
+    .agent-names { margin: 10px 0 0; font-size: var(--text-sm); color: var(--muted); line-height: 1.6; }
+    .agent-icons { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
     .agent-icons svg { width: 17px; height: 17px; display: block; opacity: 0.92; }
 
-    /* Interactive Ledger Stage (Section 2 below hero) */
+    /* Interactive Ledger Stage */
     .stage {
       margin-top: 34px;
       border-radius: 14px;
@@ -808,23 +686,9 @@
       justify-content: space-between;
       gap: 12px;
     }
-    .win-dots {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-    }
-    .win-dot {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: var(--hairline-strong);
-    }
-    .win-host {
-      margin-left: 8px;
-      font-family: var(--font-mono);
-      font-size: var(--text-sm);
-      color: var(--muted);
-    }
+    .win-dots { display: inline-flex; align-items: center; gap: 7px; }
+    .win-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--hairline-strong); }
+    .win-host { margin-left: 8px; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--muted); }
 
     .seg {
       display: inline-flex;
@@ -852,219 +716,54 @@
       transition: background-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
     }
     .seg button:hover { color: var(--ink); }
-    .seg button[aria-selected="true"] {
-      background: var(--surface);
-      color: var(--ink);
-      font-weight: 600;
-      box-shadow: 0 1px 2px rgba(10, 10, 10, 0.08);
-    }
+    .seg button[aria-selected="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(10, 10, 10, 0.08); }
 
-    .live-meta {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      font-family: var(--font-mono);
-      font-size: var(--text-sm);
-      color: var(--muted);
-    }
-
-    .stage-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 7.6fr) minmax(0, 4.4fr);
-    }
-    .stage-main {
-      padding: 22px;
-      border-right: 1px solid var(--hairline);
-    }
+    .live-meta { display: inline-flex; align-items: center; gap: 7px; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--muted); }
+    .stage-grid { display: grid; grid-template-columns: minmax(0, 7.6fr) minmax(0, 4.4fr); }
+    .stage-main { padding: 22px; border-right: 1px solid var(--hairline); }
     .balance-band { padding: 20px 22px; }
-    .balance-top {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: 16px;
-    }
-    .band-lbl {
-      font-size: var(--text-sm);
-      color: var(--silver);
-      font-weight: 500;
-    }
-    .hero-num {
-      margin-top: 4px;
-      font-family: var(--font-display);
-      font-size: clamp(1.75rem, 3vw, 2.35rem);
-      font-weight: 700;
-      letter-spacing: -0.03em;
-      line-height: 1.05;
-      color: #ffffff;
-    }
-    .band-flows {
-      display: flex;
-      gap: 22px;
-      text-align: right;
-    }
-    .flow-val {
-      margin-top: 2px;
-      font-size: var(--text-body);
-      font-weight: 600;
-      color: #ffffff;
-    }
+    .balance-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+    .band-lbl { font-size: var(--text-sm); color: var(--silver); font-weight: 500; }
+    .hero-num { margin-top: 4px; font-family: var(--font-display); font-size: clamp(1.75rem, 3vw, 2.35rem); font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; color: #ffffff; }
+    .band-flows { display: flex; gap: 22px; text-align: right; }
+    .flow-val { margin-top: 2px; font-size: var(--text-body); font-weight: 600; color: #ffffff; }
     .flow-val.out { color: var(--silver); }
 
-    .ccy-track {
-      margin-top: 18px;
-      height: 7px;
-      border-radius: 9999px;
-      background: #27272a;
-      overflow: hidden;
-      display: flex;
-      gap: 2px;
-    }
-    .ccy-seg {
-      height: 100%;
-      transition: width 260ms var(--ease);
-    }
-    .ccy-legend {
-      margin-top: 10px;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 18px;
-      font-family: var(--font-mono);
-      font-size: var(--text-sm);
-      color: var(--silver);
-    }
+    .ccy-track { margin-top: 18px; height: 7px; border-radius: 9999px; background: #27272a; overflow: hidden; display: flex; gap: 2px; }
+    .ccy-seg { height: 100%; transition: width 260ms var(--ease); }
+    .ccy-legend { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 18px; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--silver); }
     .ccy-key { display: inline-flex; align-items: center; gap: 6px; }
     .ccy-dot { width: 7px; height: 7px; border-radius: 50%; }
 
-    .acct-head {
-      margin-top: 18px;
-      padding-bottom: 9px;
-      border-bottom: 1px solid var(--hairline);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: var(--text-sm);
-      color: var(--muted);
-      font-weight: 500;
-    }
+    .acct-head { margin-top: 18px; padding-bottom: 9px; border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; font-size: var(--text-sm); color: var(--muted); font-weight: 500; }
     .acct-list { display: flex; flex-direction: column; }
-    .acct-row {
-      padding: 12px 0;
-      border-bottom: 1px solid var(--subtle);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
+    .acct-row { padding: 12px 0; border-bottom: 1px solid var(--subtle); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .acct-row:last-child { border-bottom: 0; padding-bottom: 2px; }
     .acct-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
-    .bank-mark {
-      width: 32px;
-      height: 32px;
-      border-radius: 7px;
-      background: var(--surface);
-      border: 1px solid var(--hairline);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 4px;
-      flex-shrink: 0;
-    }
+    .bank-mark { width: 32px; height: 32px; border-radius: 7px; background: var(--surface); border: 1px solid var(--hairline); display: inline-flex; align-items: center; justify-content: center; padding: 4px; flex-shrink: 0; }
     .bank-mark svg { width: 100%; height: 100%; display: block; }
-    .acct-name {
-      font-size: var(--text-body);
-      font-weight: 600;
-      color: var(--ink);
-      line-height: 1.25;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
+    .acct-name { font-size: var(--text-body); font-weight: 600; color: var(--ink); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .acct-sub { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--muted); }
     .acct-right { text-align: right; flex-shrink: 0; }
     .acct-bal { font-size: var(--text-body); font-weight: 600; color: var(--ink); line-height: 1.25; }
     .acct-tx { font-size: var(--text-sm); color: var(--muted); }
 
-    .stage-side {
-      padding: 22px;
-      background: var(--canvas);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 14px;
-    }
+    .stage-side { padding: 22px; background: var(--canvas); display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
     .side-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .side-title { font-size: var(--text-sm); font-weight: 600; color: var(--ink); }
     .seg-sm button { padding: 3px 9px; font-family: var(--font-mono); }
-    .mcp-invoke {
-      margin-top: 12px;
-      padding: 13px 14px;
-      border-radius: 10px;
-      background: var(--obsidian);
-      border: 1px solid var(--obsidian-border);
-      font-family: var(--font-mono);
-      font-size: var(--text-sm);
-      color: #ffffff;
-      line-height: 1.5;
-      overflow-x: auto;
-    }
+    .mcp-invoke { margin-top: 12px; padding: 13px 14px; border-radius: 10px; background: var(--obsidian); border: 1px solid var(--obsidian-border); font-family: var(--font-mono); font-size: var(--text-sm); color: #ffffff; line-height: 1.5; overflow-x: auto; }
     .mcp-comment { color: #71717a; }
     .mcp-arg { color: #d4d4d8; }
-    .mcp-json {
-      margin: 12px 0 0;
-      padding: 14px;
-      border-radius: 10px;
-      background: var(--surface);
-      border: 1px solid var(--hairline);
-      font-family: var(--font-mono);
-      font-size: var(--text-sm);
-      line-height: 1.55;
-      color: #27272a;
-      overflow-x: auto;
-    }
-    .side-foot {
-      padding-top: 12px;
-      border-top: 1px solid var(--hairline);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-family: var(--font-mono);
-      font-size: var(--text-sm);
-      color: var(--muted);
-    }
+    .mcp-json { margin: 12px 0 0; padding: 14px; border-radius: 10px; background: var(--surface); border: 1px solid var(--hairline); font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.55; color: #27272a; overflow-x: auto; }
+    .side-foot { padding-top: 12px; border-top: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--muted); }
 
     /* Asymmetric 2-Column Sections */
-    .split-12 {
-      margin-top: 36px;
-      display: grid;
-      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-      gap: 44px;
-      align-items: start;
-    }
-    .hairline-list {
-      border-top: 1px solid var(--hairline);
-      border-bottom: 1px solid var(--hairline);
-    }
-    .hairline-row {
-      padding: 16px 10px;
-      border-bottom: 1px solid var(--hairline);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      transition: background-color 140ms var(--ease);
-    }
+    .split-12 { margin-top: 36px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 44px; align-items: start; }
+    .hairline-list { border-top: 1px solid var(--hairline); border-bottom: 1px solid var(--hairline); }
+    .hairline-row { padding: 16px 10px; border-bottom: 1px solid var(--hairline); display: flex; align-items: center; justify-content: space-between; gap: 16px; transition: background-color 140ms var(--ease); }
     .hairline-row:last-child { border-bottom: 0; }
-    .hairline-row.selectable {
-      width: 100%;
-      border-left: 0;
-      border-right: 0;
-      border-top: 0;
-      background: transparent;
-      text-align: left;
-      font-family: inherit;
-      cursor: pointer;
-    }
+    .hairline-row.selectable { width: 100%; border-left: 0; border-right: 0; border-top: 0; background: transparent; text-align: left; font-family: inherit; cursor: pointer; }
     .hairline-row.selectable:hover { background: var(--subtle); }
     .hairline-row.selectable[aria-pressed="true"] { background: var(--surface); }
     .row-title { font-size: var(--text-body); font-weight: 600; color: var(--ink); }
@@ -1072,129 +771,31 @@
     .row-meta { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--muted); text-align: right; flex-shrink: 0; }
 
     .gw-card { padding: 22px 24px; }
-    .gw-top {
-      padding-bottom: 14px;
-      border-bottom: 1px solid var(--obsidian-border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
+    .gw-top { padding-bottom: 14px; border-bottom: 1px solid var(--obsidian-border); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .gw-title { display: inline-flex; align-items: center; gap: 8px; font-size: var(--text-body); font-weight: 600; color: #ffffff; }
     .gw-field { margin-top: 16px; }
     .gw-lbl { font-size: var(--text-sm); color: var(--silver); }
-    .gw-box {
-      margin-top: 6px;
-      padding: 10px 12px;
-      border-radius: 8px;
-      background: #141417;
-      border: 1px solid var(--obsidian-border);
-      font-family: var(--font-mono);
-      font-size: var(--text-sm);
-      color: #f4f4f5;
-      overflow-x: auto;
-      white-space: nowrap;
-    }
-    .gw-bottom {
-      margin-top: 18px;
-      padding-top: 16px;
-      border-top: 1px solid var(--obsidian-border);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-    }
-    .gw-key-line {
-      margin-top: 4px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-      font-family: var(--font-mono);
-      font-size: var(--text-sm);
-      color: #e4e4e7;
-    }
+    .gw-box { margin-top: 6px; padding: 10px 12px; border-radius: 8px; background: #141417; border: 1px solid var(--obsidian-border); font-family: var(--font-mono); font-size: var(--text-sm); color: #f4f4f5; overflow-x: auto; white-space: nowrap; }
+    .gw-bottom { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--obsidian-border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+    .gw-key-line { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: var(--text-sm); color: #e4e4e7; }
     .gw-scope { color: var(--silver); font-family: var(--font-body); }
-    .btn-dark {
-      height: 34px;
-      padding: 0 14px;
-      border-radius: 8px;
-      border: 1px solid #3f3f46;
-      background: transparent;
-      color: #f4f4f5;
-      font-family: var(--font-body);
-      font-size: var(--text-sm);
-      font-weight: 500;
-      cursor: pointer;
-      transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
-    }
+    .btn-dark { height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid #3f3f46; background: transparent; color: #f4f4f5; font-family: var(--font-body); font-size: var(--text-sm); font-weight: 500; cursor: pointer; transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease); }
     .btn-dark:hover { background: #27272a; border-color: #71717a; }
     .btn-dark.revoked { border-color: #7f1d1d; color: #fca5a5; }
 
     .term-stack { display: flex; flex-direction: column; gap: 14px; }
-    .term-card {
-      padding: 20px 22px;
-      font-family: var(--font-mono);
-      font-size: var(--text-sm);
-      line-height: 1.7;
-      overflow-x: auto;
-    }
+    .term-card { padding: 20px 22px; font-family: var(--font-mono); font-size: var(--text-sm); line-height: 1.7; overflow-x: auto; }
     .term-dim { color: #71717a; }
     .term-cmd { color: #f4f4f5; }
     .term-gap { margin-top: 10px; }
 
-    .cb-box {
-      border-radius: 12px;
-      border: 1px solid var(--hairline);
-      background: var(--surface);
-      padding: 14px 18px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    .cb-url {
-      display: block;
-      margin-top: 2px;
-      font-family: var(--font-mono);
-      font-size: var(--text-sm);
-      color: var(--muted);
-      word-break: break-all;
-    }
-    .btn-light {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      height: 34px;
-      padding: 0 13px;
-      border-radius: 8px;
-      border: 1px solid var(--hairline);
-      background: var(--surface);
-      color: var(--ink);
-      font-family: var(--font-body);
-      font-size: var(--text-sm);
-      font-weight: 600;
-      cursor: pointer;
-      flex-shrink: 0;
-      transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
-    }
+    .cb-box { border-radius: 12px; border: 1px solid var(--hairline); background: var(--surface); padding: 14px 18px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .cb-url { display: block; margin-top: 2px; font-family: var(--font-mono); font-size: var(--text-sm); color: var(--muted); word-break: break-all; }
+    .btn-light { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px; border-radius: 8px; border: 1px solid var(--hairline); background: var(--surface); color: var(--ink); font-family: var(--font-body); font-size: var(--text-sm); font-weight: 600; cursor: pointer; flex-shrink: 0; transition: background-color 140ms var(--ease), border-color 140ms var(--ease); }
     .btn-light:hover { background: var(--subtle); border-color: var(--hairline-strong); }
 
-    footer.foot {
-      border-top: 1px solid var(--hairline);
-      padding: 28px 0 40px;
-    }
-    .foot-inner {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      font-size: var(--text-sm);
-      color: var(--muted);
-    }
+    footer.foot { border-top: 1px solid var(--hairline); padding: 28px 0 40px; }
+    .foot-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; font-size: var(--text-sm); color: var(--muted); }
     .foot-links { display: flex; align-items: center; gap: 20px; }
     .foot-links a { color: var(--muted); text-decoration: none; transition: color 140ms var(--ease); }
     .foot-links a:hover { color: var(--ink); }
@@ -1213,23 +814,21 @@
         background: linear-gradient(180deg, transparent 0%, #0a0a0a 70%, transparent 100%);
         animation: pulseSlideV 2.1s var(--ease) infinite;
       }
-      @keyframes pulseSlideV {
-        0% { transform: translateY(0); }
-        100% { transform: translateY(340%); }
-      }
+      @keyframes pulseSlideV { 0% { transform: translateY(0); } 100% { transform: translateY(340%); } }
       .split-12 { grid-template-columns: 1fr; gap: 28px; }
       .qa-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 680px) {
       .nav-links { display: none; }
-      .cinema-hero { padding: 72px 16px 20px; min-height: 92dvh; }
-      .cinema-controls { grid-template-columns: 1fr; gap: 12px; }
+      .cinema-runway { height: 340vh; }
+      .cinema-sticky { padding: 70px 16px 18px; }
+      .cinema-controls { grid-template-columns: 1fr; gap: 10px; }
       .chapters { gap: 8px; }
       .chap-lbl { font-size: 0.72rem; }
       .film-btns { justify-content: space-between; }
-      .chaos-msg { flex-direction: column; align-items: flex-start; gap: 4px; padding: 11px 14px; }
-      .chaos-msg.in:nth-child(n) { transform: translateX(0) rotate(0); }
-      .act-vault-wrap { min-height: 320px; }
+      .chaos-msg { flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 14px; }
+      .act-vault-wrap, .act-agents-wrap { min-height: 300px; }
+      .vault-banks-strip { gap: 10px 14px; padding: 10px 14px; }
       section.band { padding: 56px 0; }
       .stage-bar { padding: 10px 12px; gap: 8px; }
       .seg button { padding: 5px 8px; font-size: 0.78rem; }
@@ -1240,7 +839,8 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-      html { scroll-behavior: auto; }
+      .cinema-runway { height: auto; }
+      .cinema-sticky { position: relative; min-height: 88dvh; height: auto; }
       *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
       [data-reveal] { opacity: 1; transform: none; }
     }
@@ -1280,150 +880,166 @@
 
   <main>
     <!-- =================================================================
-         HERO: 4-ACT 3D MINI-FILM (replaces static hero)
+         SCROLL-SCRUBBED 4-ACT 3D CINEMA STORY
          ================================================================= -->
-    <section class="cinema-hero" id="cinemaHero" aria-label="bilan 3D interactive intro film">
-      <div class="cinema-plates" aria-hidden="true">
-        <img class="plate" id="plateChaos" src="./assets/scene-chaos.jpg" alt="" />
-        <img class="plate" id="plateVault" src="./assets/scene-vault.jpg" alt="" />
-        <img class="plate" id="plateAgents" src="./assets/scene-agents.jpg" alt="" />
-      </div>
-      <div class="cinema-vignette" aria-hidden="true"></div>
-      <canvas id="filmFxCanvas" aria-hidden="true"></canvas>
-
-      <div class="cinema-stage">
-        <!-- ACT 1: THE CHAOS -->
-        <div class="act" id="act0">
-          <div class="chaos-stack" id="chaosStack">
-            <div class="chaos-msg" data-cmsg="0">
-              <span class="chaos-q">"Wait, let me export my BT CSV again..."</span>
-              <span class="chaos-tag">14 min wasted</span>
-            </div>
-            <div class="chaos-msg" data-cmsg="1">
-              <span class="chaos-q">"Hold on, Acme UK Ltd is in GBP, not RON..."</span>
-              <span class="chaos-tag">wrong FX</span>
-            </div>
-            <div class="chaos-msg" data-cmsg="2">
-              <span class="chaos-q">"Let me check who actually paid invoice #42..."</span>
-              <span class="chaos-tag">manual lookup</span>
-            </div>
-          </div>
-          <div class="chaos-punch" id="chaosPunch">
-            <div class="film-title">Stop explaining your finances to AI.</div>
-          </div>
+    <div class="cinema-runway" id="cinemaRunway">
+      <section class="cinema-sticky" id="cinemaHero" aria-label="Interactive scroll-driven 3D story">
+        <div class="cinema-plates" aria-hidden="true">
+          <img class="plate" id="plateChaos" src="./assets/scene-chaos.jpg" alt="" />
+          <img class="plate" id="plateVault" src="./assets/scene-vault.jpg" alt="" />
+          <img class="plate" id="plateAgents" src="./assets/scene-agents.jpg" alt="" />
         </div>
+        <div class="cinema-vignette" aria-hidden="true"></div>
+        <canvas id="filmFxCanvas" aria-hidden="true"></canvas>
 
-        <!-- ACT 2: THE OBSIDIAN VAULT -->
-        <div class="act" id="act1">
-          <div class="act-vault-wrap">
-            <div>
-              <div class="film-title">Connect once. Stays local.</div>
-              <div class="vault-mono-bar tabular">
-                <span><strong>127.0.0.1</strong> loopback</span>
-                <span><strong>PSD2</strong> read-only</span>
-                <span><strong>SQLite</strong> 0600</span>
-                <span><strong>0</strong> cloud sync</span>
+        <div class="cinema-stage">
+          <!-- SCENE 1: CHAOS (0% -> 26% scroll) -->
+          <div class="act interactive" id="act0">
+            <div class="chaos-head">
+              <div class="film-title">Stop explaining your finances to AI.</div>
+            </div>
+            <div class="chaos-stack">
+              <div class="chaos-msg" id="cmsg0">
+                <span class="chaos-q">"Wait, let me export my BT CSV again..."</span>
+                <span class="chaos-tag">manual export</span>
+              </div>
+              <div class="chaos-msg" id="cmsg1">
+                <span class="chaos-q">"Hold on, Acme UK Ltd is in GBP, not RON..."</span>
+                <span class="chaos-tag">wrong FX</span>
+              </div>
+              <div class="chaos-msg" id="cmsg2">
+                <span class="chaos-q">"Let me check who actually paid invoice #42..."</span>
+                <span class="chaos-tag">stale numbers</span>
               </div>
             </div>
-            <div class="vault-banks-strip">
-              <span class="vault-bank-item">
-                <svg viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true"><path d="M20.9133 6.9566C20.9133 3.1208 17.7898 0 13.9503 0H2.424v3.8605h10.9782c1.7376 0 3.177 1.3651 3.2087 3.043.016.84-.2994 1.633-.8878 2.2324-.5886.5998-1.375.9303-2.2144.9303H9.2322a.2756.2756 0 0 0-.2755.2752v3.431c0 .0585.018.1142.052.1612L16.2646 24h5.3114l-7.2727-10.094c3.6625-.1838 6.61-3.2612 6.61-6.9494zM6.8943 5.9229H2.424V24h4.4704z"/></svg>
-                <span>Revolut</span>
-              </span>
-              <span class="vault-bank-item">
-                <svg viewBox="0 0 36 36" aria-hidden="true"><path fill="#FFF0BD" d="M18,34.9c-1.6-0.7-3.1-1.5-4.6-2.5c-1.5-1.1-2.9-2.3-4.2-3.7c-2.6-2.8-4.6-6-6-9.6C4.9,13.5,5,9,3.5,4.1C5.7,3.2,8,2.5,10.3,2c5.1-1,10.3-1,15.4,0c2.3,0.5,4.6,1.2,6.8,2.1C31,9,31.1,13.5,32.7,19.1c-1.4,3.6-3.4,6.8-6,9.6c-1.3,1.4-2.7,2.6-4.2,3.7C21.1,33.4,19.6,34.3,18,34.9z"/><path fill="#ED1C24" d="M22.6,32.7c4.7-3.4,8.4-8.1,10.4-13.6c-1.4-4.6-1.6-8.5-0.8-12.5L32,6.1L28.9,5l-0.3,0.3c-0.7,4.2-0.5,8.5,0.7,12.5c-3,6.9-8.1,11.1-11.8,12.7V31l4.3,1.9L22.6,32.7z"/><path fill="#0090EF" d="M18,1C13.4,1,8.8,1.8,4.5,3.4L4.3,3.6c0.8,2.2,1.3,4.5,1.5,6.8c0.1,2.7-0.1,5.3-0.8,7.9v0.1v0.1c0.4,0.8,0.8,1.6,1.3,2.4c0.5,0.8,1,1.5,1.6,2.2c0.6,0.7,1.2,1.4,1.8,2.1c0.7,0.7,1.3,1.3,2.1,1.9c0.7,0.6,1.5,1.2,2.3,1.7c0.8,0.5,1.7,1.1,2.6,1.6l0.5,0.2h0.3v-0.1c0.2-0.1,0.4-0.2,0.6-0.3c-3.6-1.8-8.3-5.9-11.2-12.4C8,13.7,8.2,9.5,7.5,5.3c3.4-1,7-1.6,10.5-1.6c4.9,0,9.7,0.9,14.2,2.8c0.2-0.9,0.4-1.8,0.7-2.7C28.1,1.9,23.1,1,18,1z"/><path fill="#FFC20E" d="M22.6,32.7C14.3,29.7,8.3,25,5.2,18.4c1.5-6.2,0.9-10.1-0.7-15C4,3.5,3.6,3.7,3.1,3.9c1.6,5,1.5,9.6-0.1,15.2c2.7,7.3,8.5,13.5,15,16.1C19.6,34.6,21.2,33.8,22.6,32.7"/></svg>
-                <span>Banca Transilvania</span>
-              </span>
-              <span class="vault-bank-item">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#9FE870"/><path fill="#163300" transform="translate(3.6 3.6) scale(0.7)" d="M6.488 7.469 0 15.05h11.585l1.301-3.576H7.922l3.033-3.507.01-.092L8.993 4.48h8.873l-6.878 18.925h4.706L24 .595H2.543l3.945 6.874Z"/></svg>
-                <span>Wise</span>
-              </span>
-              <span class="vault-bank-item">
-                <svg viewBox="0 0 1024 926" aria-hidden="true"><path fill="#00819f" d="M0 675c0 12.6 5.1 24.6 13.9 33.4l212.8 212c2.6 2.6 6 4.4 9.8 5.2 3.8.8 7.5.3 10.9-1.1 3.4-1.5 6.5-3.9 8.5-7a18 18 0 0 0 3.1-10.6V432L2.9 178.1 0 176.3V675z"/><path fill="#e33739" d="m1023.6 176.3-2.9 1.8L764.6 432v474.9a18 18 0 0 0 3.1 10.6c2 3.1 5.1 5.5 8.5 7a17 17 0 0 0 10.9 1.1c3.8-.8 7.2-2.6 9.8-5.2l212.8-212a47.5 47.5 0 0 0 13.9-33.4V176.3z"/><path fill="#bbf42e" d="M1020.3 169.3 857.3 5.6a19.7 19.7 0 0 0-6.2-4.1 20.2 20.2 0 0 0-14.6 0c-2.3 1-4.4 2.4-6.2 4.1l-315.2 316c-1.2 1.2-2.2 1.7-3.3 1.7v362.3c4 0 8-1.6 11.3-4.8l244.4-244.1 252.8-251.6a11.2 11.2 0 0 0 0-15.8z"/><path fill="#48d3b2" d="M508.4 321.6 193.2 5.6a19.7 19.7 0 0 0-6.2-4.1 20.2 20.2 0 0 0-14.6 0c-2.3 1-4.4 2.4-6.2 4.1L3.3 169.3a11.3 11.3 0 0 0 0 15.9l252.8 251.6 244.4 244.1c3.2 3.2 7.2 4.8 11.3 4.8V323.4c-1.1 0-2.2-.6-3.4-1.8z"/></svg>
-                <span>Monzo</span>
-              </span>
-              <span class="vault-bank-item">
-                <span class="mono" style="color:#a1a1aa">+2,500 EU banks &amp; CSV</span>
+            <div class="scroll-hint" id="scrollHint">
+              <span>Scroll to wire your banks</span>
+              <span class="scroll-chev" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
               </span>
             </div>
           </div>
-        </div>
 
-        <!-- ACT 3: INSTANT AGENT ANSWERS -->
-        <div class="act" id="act2">
-          <div class="act-agents-wrap">
-            <div class="film-title">Ask once. It already knows.</div>
-            <div class="qa-grid">
-              <div class="qa-card" id="qa0">
-                <div class="qa-ask">"Who paid Acme UK Ltd this week?"</div>
-                <div class="qa-divider"></div>
-                <div class="qa-ans tabular">Wise GBP (****9032) · +3,500.00 GBP Client Retainer · Net +2,940.00 GBP</div>
-                <div class="qa-meta">
-                  <span>overview(entity: "uk-ltd")</span>
-                  <span style="color:#ffffff">0.4ms</span>
+          <!-- SCENE 2: VAULT LINKS DRAW LIVE ON SCROLL (26% -> 56% scroll) -->
+          <div class="act" id="act1">
+            <div class="act-vault-wrap">
+              <div>
+                <div class="film-title">Connect once. Stays local.</div>
+                <div class="vault-mono-bar tabular">
+                  <span><strong id="vaultCount">0 / 4</strong> linked</span>
+                  <span><strong>127.0.0.1</strong> loopback</span>
+                  <span><strong>PSD2</strong> read-only</span>
+                  <span><strong>SQLite</strong> 0600</span>
                 </div>
               </div>
-              <div class="qa-card" id="qa1">
-                <div class="qa-ask">"Did Firma RO SRL blow the cloud budget?"</div>
-                <div class="qa-divider"></div>
-                <div class="qa-ans tabular">Cloud Infra 62% · 1,420.00 RON remaining · AWS EMEA -240.00 EUR</div>
-                <div class="qa-meta">
-                  <span>budget_status(entity: "ro-srl")</span>
-                  <span style="color:#ffffff">0.4ms</span>
+              <div class="vault-banks-strip">
+                <span class="vault-bank-item" id="vb0">
+                  <span class="bank-dot" aria-hidden="true"></span>
+                  <svg viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true"><path d="M20.9133 6.9566C20.9133 3.1208 17.7898 0 13.9503 0H2.424v3.8605h10.9782c1.7376 0 3.177 1.3651 3.2087 3.043.016.84-.2994 1.633-.8878 2.2324-.5886.5998-1.375.9303-2.2144.9303H9.2322a.2756.2756 0 0 0-.2755.2752v3.431c0 .0585.018.1142.052.1612L16.2646 24h5.3114l-7.2727-10.094c3.6625-.1838 6.61-3.2612 6.61-6.9494zM6.8943 5.9229H2.424V24h4.4704z"/></svg>
+                  <span>Revolut</span>
+                </span>
+                <span class="vault-bank-item" id="vb1">
+                  <span class="bank-dot" aria-hidden="true"></span>
+                  <svg viewBox="0 0 36 36" aria-hidden="true"><path fill="#FFF0BD" d="M18,34.9c-1.6-0.7-3.1-1.5-4.6-2.5c-1.5-1.1-2.9-2.3-4.2-3.7c-2.6-2.8-4.6-6-6-9.6C4.9,13.5,5,9,3.5,4.1C5.7,3.2,8,2.5,10.3,2c5.1-1,10.3-1,15.4,0c2.3,0.5,4.6,1.2,6.8,2.1C31,9,31.1,13.5,32.7,19.1c-1.4,3.6-3.4,6.8-6,9.6c-1.3,1.4-2.7,2.6-4.2,3.7C21.1,33.4,19.6,34.3,18,34.9z"/><path fill="#ED1C24" d="M22.6,32.7c4.7-3.4,8.4-8.1,10.4-13.6c-1.4-4.6-1.6-8.5-0.8-12.5L32,6.1L28.9,5l-0.3,0.3c-0.7,4.2-0.5,8.5,0.7,12.5c-3,6.9-8.1,11.1-11.8,12.7V31l4.3,1.9L22.6,32.7z"/><path fill="#0090EF" d="M18,1C13.4,1,8.8,1.8,4.5,3.4L4.3,3.6c0.8,2.2,1.3,4.5,1.5,6.8c0.1,2.7-0.1,5.3-0.8,7.9v0.1v0.1c0.4,0.8,0.8,1.6,1.3,2.4c0.5,0.8,1,1.5,1.6,2.2c0.6,0.7,1.2,1.4,1.8,2.1c0.7,0.7,1.3,1.3,2.1,1.9c0.7,0.6,1.5,1.2,2.3,1.7c0.8,0.5,1.7,1.1,2.6,1.6l0.5,0.2h0.3v-0.1c0.2-0.1,0.4-0.2,0.6-0.3c-3.6-1.8-8.3-5.9-11.2-12.4C8,13.7,8.2,9.5,7.5,5.3c3.4-1,7-1.6,10.5-1.6c4.9,0,9.7,0.9,14.2,2.8c0.2-0.9,0.4-1.8,0.7-2.7C28.1,1.9,23.1,1,18,1z"/><path fill="#FFC20E" d="M22.6,32.7C14.3,29.7,8.3,25,5.2,18.4c1.5-6.2,0.9-10.1-0.7-15C4,3.5,3.6,3.7,3.1,3.9c1.6,5,1.5,9.6-0.1,15.2c2.7,7.3,8.5,13.5,15,16.1C19.6,34.6,21.2,33.8,22.6,32.7"/></svg>
+                  <span>Banca Transilvania</span>
+                </span>
+                <span class="vault-bank-item" id="vb2">
+                  <span class="bank-dot" aria-hidden="true"></span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#9FE870"/><path fill="#163300" transform="translate(3.6 3.6) scale(0.7)" d="M6.488 7.469 0 15.05h11.585l1.301-3.576H7.922l3.033-3.507.01-.092L8.993 4.48h8.873l-6.878 18.925h4.706L24 .595H2.543l3.945 6.874Z"/></svg>
+                  <span>Wise</span>
+                </span>
+                <span class="vault-bank-item" id="vb3">
+                  <span class="bank-dot" aria-hidden="true"></span>
+                  <svg viewBox="0 0 1024 926" aria-hidden="true"><path fill="#00819f" d="M0 675c0 12.6 5.1 24.6 13.9 33.4l212.8 212c2.6 2.6 6 4.4 9.8 5.2 3.8.8 7.5.3 10.9-1.1 3.4-1.5 6.5-3.9 8.5-7a18 18 0 0 0 3.1-10.6V432L2.9 178.1 0 176.3V675z"/><path fill="#e33739" d="m1023.6 176.3-2.9 1.8L764.6 432v474.9a18 18 0 0 0 3.1 10.6c2 3.1 5.1 5.5 8.5 7a17 17 0 0 0 10.9 1.1c3.8-.8 7.2-2.6 9.8-5.2l212.8-212a47.5 47.5 0 0 0 13.9-33.4V176.3z"/><path fill="#bbf42e" d="M1020.3 169.3 857.3 5.6a19.7 19.7 0 0 0-6.2-4.1 20.2 20.2 0 0 0-14.6 0c-2.3 1-4.4 2.4-6.2 4.1l-315.2 316c-1.2 1.2-2.2 1.7-3.3 1.7v362.3c4 0 8-1.6 11.3-4.8l244.4-244.1 252.8-251.6a11.2 11.2 0 0 0 0-15.8z"/><path fill="#48d3b2" d="M508.4 321.6 193.2 5.6a19.7 19.7 0 0 0-6.2-4.1 20.2 20.2 0 0 0-14.6 0c-2.3 1-4.4 2.4-6.2 4.1L3.3 169.3a11.3 11.3 0 0 0 0 15.9l252.8 251.6 244.4 244.1c3.2 3.2 7.2 4.8 11.3 4.8V323.4c-1.1 0-2.2-.6-3.4-1.8z"/></svg>
+                  <span>Monzo</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- SCENE 3: OPTICAL BEAMS DRAW TO AGENTS ON SCROLL (56% -> 84% scroll) -->
+          <div class="act" id="act2">
+            <div class="act-agents-wrap">
+              <div class="agents-head">
+                <div class="film-title">Ask once. It already knows.</div>
+                <div class="agents-rail">
+                  <span class="agent-node-lbl" id="ag0">Antigravity</span>
+                  <span class="agent-node-lbl" id="ag1">Claude</span>
+                  <span class="agent-node-lbl" id="ag2">Cursor</span>
+                  <span class="agent-node-lbl" id="ag3">Hark · Grokbot</span>
+                  <span class="agent-node-lbl" id="ag4">ChatGPT · n8n</span>
+                </div>
+              </div>
+              <div class="qa-grid">
+                <div class="qa-card" id="qa0">
+                  <div class="qa-ask">"Who paid Acme UK Ltd this week?"</div>
+                  <div class="qa-divider"></div>
+                  <div class="qa-ans tabular">Wise GBP (****9032) · +3,500.00 GBP Client Retainer · Net +2,940.00 GBP</div>
+                  <div class="qa-meta">
+                    <span>overview(entity: "uk-ltd")</span>
+                    <span style="color:#ffffff">0.4ms</span>
+                  </div>
+                </div>
+                <div class="qa-card" id="qa1">
+                  <div class="qa-ask">"Did Firma RO SRL blow the cloud budget?"</div>
+                  <div class="qa-divider"></div>
+                  <div class="qa-ans tabular">Cloud Infra 62% · 1,420.00 RON remaining · AWS EMEA -240.00 EUR</div>
+                  <div class="qa-meta">
+                    <span>budget_status(entity: "ro-srl")</span>
+                    <span style="color:#ffffff">0.4ms</span>
+                  </div>
                 </div>
               </div>
             </div>
-            <div class="agents-rail">Antigravity · Claude · Cursor · Codex · Hark · Grokbot · ChatGPT · n8n</div>
           </div>
-        </div>
 
-        <!-- ACT 4: FINALE DROP (HERO HOLD) -->
-        <div class="act" id="act3">
-          <h1 class="film-h1">Your banks, readable by any AI.</h1>
-          <p class="film-sub">Local SQLite ledger. Read-only EU banks. Local stdio and HTTPS MCP.</p>
-          <div class="finale-actions">
-            <div class="cmd-bar" id="heroCmdBar">
-              <span class="cmd-prompt" aria-hidden="true">$</span>
-              <code class="cmd-code" id="heroCmd">git clone https://github.com/razvangirgiz/bilan.git &amp;&amp; cd bilan &amp;&amp; npm i &amp;&amp; npm run setup</code>
-              <button type="button" class="icon-btn" data-copy-target="heroCmd" aria-label="Copy install command">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                <span>Copy</span>
-              </button>
+          <!-- SCENE 4: FINALE DROP (84% -> 100% scroll) -->
+          <div class="act" id="act3">
+            <h1 class="film-h1">Your banks, readable by any AI.</h1>
+            <p class="film-sub">Local SQLite ledger. Read-only EU banks. Local stdio and HTTPS MCP.</p>
+            <div class="finale-actions">
+              <div class="cmd-bar">
+                <span class="cmd-prompt" aria-hidden="true">$</span>
+                <code class="cmd-code" id="heroCmd">git clone https://github.com/razvangirgiz/bilan.git &amp;&amp; cd bilan &amp;&amp; npm i &amp;&amp; npm run setup</code>
+                <button type="button" class="icon-btn" data-copy-target="heroCmd" aria-label="Copy install command">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <span>Copy</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- Cinema Chapter Scrubber & Playback Bar -->
-      <div class="cinema-controls">
-        <div class="chapters" role="tablist" aria-label="Film chapters">
-          <button type="button" class="chap-btn" data-chapter="0" aria-current="step">
-            <span class="chap-track"><span class="chap-fill" id="fill0"></span></span>
-            <span class="chap-lbl">Chaos</span>
-          </button>
-          <button type="button" class="chap-btn" data-chapter="1">
-            <span class="chap-track"><span class="chap-fill" id="fill1"></span></span>
-            <span class="chap-lbl">Vault</span>
-          </button>
-          <button type="button" class="chap-btn" data-chapter="2">
-            <span class="chap-track"><span class="chap-fill" id="fill2"></span></span>
-            <span class="chap-lbl">Answers</span>
-          </button>
-          <button type="button" class="chap-btn" data-chapter="3">
-            <span class="chap-track"><span class="chap-fill" id="fill3"></span></span>
-            <span class="chap-lbl">Get bilan</span>
-          </button>
+        <!-- Bottom Scroll-Synced Chapter Scrubber -->
+        <div class="cinema-controls">
+          <div class="chapters" role="tablist" aria-label="Story chapters">
+            <button type="button" class="chap-btn" data-chapter="0" aria-current="step">
+              <span class="chap-track"><span class="chap-fill" id="fill0"></span></span>
+              <span class="chap-lbl">Chaos</span>
+            </button>
+            <button type="button" class="chap-btn" data-chapter="1">
+              <span class="chap-track"><span class="chap-fill" id="fill1"></span></span>
+              <span class="chap-lbl">Vault</span>
+            </button>
+            <button type="button" class="chap-btn" data-chapter="2">
+              <span class="chap-track"><span class="chap-fill" id="fill2"></span></span>
+              <span class="chap-lbl">Answers</span>
+            </button>
+            <button type="button" class="chap-btn" data-chapter="3">
+              <span class="chap-track"><span class="chap-fill" id="fill3"></span></span>
+              <span class="chap-lbl">Get bilan</span>
+            </button>
+          </div>
+          <div class="film-btns">
+            <button type="button" class="film-ctrl" id="autoTourBtn" aria-pressed="false">Auto-tour</button>
+            <a class="film-ctrl" href="#architecture">Skip</a>
+          </div>
         </div>
-        <div class="film-btns">
-          <button type="button" class="film-ctrl" id="playToggleBtn" aria-label="Pause film">Pause</button>
-          <button type="button" class="film-ctrl" id="replayBtn" aria-label="Replay film">Replay</button>
-          <a class="film-ctrl" href="#architecture">How it works</a>
-        </div>
-      </div>
-    </section>
+      </section>
+    </div>
 
     <!-- =================================================================
-         SECTION 1: ARCHITECTURE PIPELINE (Scroll-Revealed Optical Flow)
+         SECTION 1: ARCHITECTURE PIPELINE (Scroll Continuation)
          ================================================================= -->
     <section class="band first-light" id="architecture">
       <div class="wrap">
@@ -1735,104 +1351,58 @@
   <script>
     (function () {
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+      const remap = (v, a, b) => clamp01((v - a) / (b - a));
+      const smooth = (t) => t * t * (3 - 2 * t);
 
       /* =================================================================
-         1. 4-ACT 3D CINEMA MINI-FILM DIRECTOR + 60FPS OPTICAL BEAM FX
+         1. SCROLL-SCRUBBED 4-SCENE 3D ENGINE + LIVE SCROLL-DRAWN CONNECTIONS
          ================================================================= */
-      const ACTS = [
-        { id: "act0", duration: 3700, plate: "plateChaos", dim: false },
-        { id: "act1", duration: 3600, plate: "plateVault", dim: false },
-        { id: "act2", duration: 4200, plate: "plateAgents", dim: false },
-        { id: "act3", duration: 5400, plate: "plateVault", dim: true },
-      ];
-      const TOTAL_MS = ACTS.reduce((s, a) => s + a.duration, 0);
-
-      let filmTime = reducedMotion ? TOTAL_MS - 1200 : 0;
-      let filmPaused = reducedMotion;
-      let hoverPauseCmd = false;
-      let lastActIdx = -1;
-      let filmInView = true;
-
+      const runway = document.getElementById("cinemaRunway");
       const heroEl = document.getElementById("cinemaHero");
-      const plateEls = {
-        plateChaos: document.getElementById("plateChaos"),
-        plateVault: document.getElementById("plateVault"),
-        plateAgents: document.getElementById("plateAgents"),
-      };
-      const actEls = ACTS.map((a) => document.getElementById(a.id));
-      const fillEls = ACTS.map((_, i) => document.getElementById("fill" + i));
+      const topNav = document.getElementById("topNav");
+      const plateChaos = document.getElementById("plateChaos");
+      const plateVault = document.getElementById("plateVault");
+      const plateAgents = document.getElementById("plateAgents");
+      const actEls = [0, 1, 2, 3].map((i) => document.getElementById("act" + i));
+      const fillEls = [0, 1, 2, 3].map((i) => document.getElementById("fill" + i));
       const chapBtns = Array.from(document.querySelectorAll(".chap-btn"));
-      const chaosMsgs = Array.from(document.querySelectorAll("[data-cmsg]"));
-      const chaosPunch = document.getElementById("chaosPunch");
+      const cmsgs = [0, 1, 2].map((i) => document.getElementById("cmsg" + i));
+      const scrollHint = document.getElementById("scrollHint");
+      const vaultCount = document.getElementById("vaultCount");
+      const vbEls = [0, 1, 2, 3].map((i) => document.getElementById("vb" + i));
       const qa0 = document.getElementById("qa0");
       const qa1 = document.getElementById("qa1");
-      const playToggleBtn = document.getElementById("playToggleBtn");
+      const agEls = [0, 1, 2, 3, 4].map((i) => document.getElementById("ag" + i));
+      const autoTourBtn = document.getElementById("autoTourBtn");
 
-      function getActAt(ms) {
-        let acc = 0;
-        for (let i = 0; i < ACTS.length; i++) {
-          if (ms < acc + ACTS[i].duration || i === ACTS.length - 1) {
-            return { idx: i, localMs: Math.max(0, ms - acc), pct: Math.min(1, Math.max(0, (ms - acc) / ACTS[i].duration)) };
-          }
-          acc += ACTS[i].duration;
-        }
-        return { idx: 0, localMs: 0, pct: 0 };
-      }
+      // Chapter scroll ranges [start, end] across normalized runway progress 0..1
+      const RANGES = [
+        [0.00, 0.26],
+        [0.26, 0.56],
+        [0.56, 0.84],
+        [0.84, 1.00],
+      ];
+      // Canonical landing offsets when clicking a chapter tab
+      const CHAPTER_TARGETS = [0.00, 0.48, 0.74, 0.96];
 
-      function applyFilmState(ms) {
-        const { idx, localMs, pct } = getActAt(ms);
+      let targetP = reducedMotion ? 0.96 : 0;
+      let smoothP = targetP;
+      let manualReducedChapter = 3;
+      let autoTouring = false;
+      let parallaxX = 0, parallaxY = 0;
+      let smoothPx = 0, smoothPy = 0;
 
-        if (idx !== lastActIdx) {
-          lastActIdx = idx;
-          actEls.forEach((el, i) => el.classList.toggle("active", i === idx));
-          chapBtns.forEach((b, i) => b.setAttribute("aria-current", i === idx ? "step" : "false"));
-          Object.entries(plateEls).forEach(([key, img]) => {
-            const on = key === ACTS[idx].plate;
-            img.classList.toggle("active", on);
-            img.classList.toggle("finale-dim", on && ACTS[idx].dim);
-          });
-        }
-
-        // Chapter progress fills
-        for (let i = 0; i < ACTS.length; i++) {
-          const w = i < idx ? 100 : i > idx ? 0 : pct * 100;
-          fillEls[i].style.width = w.toFixed(2) + "%";
-        }
-
-        // Act 1 spicy staggered chaos -> shatter -> punchline
-        if (idx === 0) {
-          const shatterAt = 2150;
-          const isShattered = localMs >= shatterAt;
-          chaosMsgs.forEach((m, i) => {
-            m.classList.toggle("in", localMs >= 160 + i * 520);
-            m.classList.toggle("shatter", isShattered);
-          });
-          chaosPunch.classList.toggle("in", localMs >= shatterAt + 140);
-        } else {
-          chaosMsgs.forEach((m) => m.classList.remove("in", "shatter"));
-          chaosPunch.classList.remove("in");
-        }
-
-        // Act 3 staggered instant Q&A cards
-        if (idx === 2) {
-          qa0.classList.toggle("in", localMs >= 320);
-          qa1.classList.toggle("in", localMs >= 1500);
-        } else {
-          qa0.classList.remove("in");
-          qa1.classList.remove("in");
-        }
-      }
-
-      // 60fps Optical Beam & Particle Overlay Canvas inside Cinema Hero
+      // 60fps Optical Connection & Particle Canvas
       const fxCanvas = document.getElementById("filmFxCanvas");
       const fxCtx = fxCanvas ? fxCanvas.getContext("2d", { alpha: true }) : null;
       let fxW = 0, fxH = 0;
-      const sparks = Array.from({ length: 28 }, (_, i) => ({
-        x: ((i * 73) % 100) / 100,
-        y: ((i * 41) % 100) / 100,
-        vx: (((i % 5) - 2) * 0.008),
-        vy: -0.004 - (i % 4) * 0.003,
-        r: 0.9 + (i % 3) * 0.55,
+      const dust = Array.from({ length: 24 }, (_, i) => ({
+        x: ((i * 73 + 11) % 100) / 100,
+        y: ((i * 41 + 7) % 100) / 100,
+        vx: ((i % 5) - 2) * 0.006,
+        vy: -0.003 - (i % 4) * 0.0025,
+        r: 0.8 + (i % 3) * 0.5,
       }));
 
       function resizeFx() {
@@ -1845,167 +1415,398 @@
         fxCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
 
-      function bezierPt(p0, p1, p2, t) {
+      function computeRunwayProgress() {
+        if (reducedMotion || !runway) return CHAPTER_TARGETS[manualReducedChapter];
+        const rect = runway.getBoundingClientRect();
+        const scrollable = Math.max(1, runway.offsetHeight - window.innerHeight);
+        return clamp01(-rect.top / scrollable);
+      }
+
+      function syncNavTheme() {
+        if (!runway || !topNav) return;
+        const bottom = runway.getBoundingClientRect().bottom;
+        topNav.classList.toggle("light", bottom <= 64);
+      }
+
+      function quadPt(p0, c, p1, t) {
         const u = 1 - t;
         return {
-          x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x,
-          y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y,
+          x: u * u * p0.x + 2 * u * t * c.x + t * t * p1.x,
+          y: u * u * p0.y + 2 * u * t * c.y + t * t * p1.y,
         };
       }
 
-      function drawFilmFx(ms) {
+      // Draw a partial quadratic Bezier curve from t=0..progress with glowing silver tip
+      function drawScrollBeam(ctx, p0, c, p1, progress, alpha, pulsePhase, showNode) {
+        if (progress <= 0.005 || alpha <= 0.01) return;
+        const steps = 28;
+        const maxStep = Math.max(1, Math.floor(steps * progress));
+
+        // Base subtle guide cable
+        ctx.save();
+        ctx.strokeStyle = "rgba(255,255,255," + (0.09 * alpha).toFixed(3) + ")";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.quadraticCurveTo(c.x, c.y, p1.x, p1.y);
+        ctx.stroke();
+
+        // Drawn luminous optical strand up to `progress`
+        const grad = ctx.createLinearGradient(p0.x, p0.y, p1.x, p1.y);
+        grad.addColorStop(0, "rgba(161,161,170," + (0.35 * alpha).toFixed(3) + ")");
+        grad.addColorStop(0.65, "rgba(244,244,245," + (0.85 * alpha).toFixed(3) + ")");
+        grad.addColorStop(1, "rgba(255,255,255," + (0.98 * alpha).toFixed(3) + ")");
+
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 2;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        for (let s = 1; s <= maxStep; s++) {
+          const t = (s / steps);
+          const pt = quadPt(p0, c, p1, Math.min(progress, t));
+          ctx.lineTo(pt.x, pt.y);
+        }
+        const tip = quadPt(p0, c, p1, progress);
+        ctx.lineTo(tip.x, tip.y);
+        ctx.stroke();
+
+        // Glowing leading spark tip while drawing, or flowing data pulse once connected
+        const sparkPos = progress < 0.99 ? tip : quadPt(p0, c, p1, pulsePhase);
+        const rad = progress < 0.99 ? 11 : 13;
+        const glow = ctx.createRadialGradient(sparkPos.x, sparkPos.y, 0, sparkPos.x, sparkPos.y, rad);
+        glow.addColorStop(0, "rgba(255,255,255," + (0.98 * alpha).toFixed(3) + ")");
+        glow.addColorStop(0.38, "rgba(212,212,216," + (0.38 * alpha).toFixed(3) + ")");
+        glow.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(sparkPos.x, sparkPos.y, rad, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Anchor origin & locked target flare
+        if (showNode) {
+          ctx.fillStyle = "rgba(255,255,255," + (0.85 * alpha).toFixed(3) + ")";
+          ctx.beginPath();
+          ctx.arc(p0.x, p0.y, 3, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (progress >= 0.95) {
+            const lockGlow = ctx.createRadialGradient(p1.x, p1.y, 0, p1.x, p1.y, 18);
+            lockGlow.addColorStop(0, "rgba(255,255,255," + (0.75 * alpha).toFixed(3) + ")");
+            lockGlow.addColorStop(0.5, "rgba(228,228,231," + (0.2 * alpha).toFixed(3) + ")");
+            lockGlow.addColorStop(1, "rgba(255,255,255,0)");
+            ctx.fillStyle = lockGlow;
+            ctx.beginPath();
+            ctx.arc(p1.x, p1.y, 18, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      function renderScene(p, nowMs) {
+        // Determine active chapter index
+        let activeIdx = 3;
+        for (let i = 0; i < RANGES.length; i++) {
+          if (p < RANGES[i][1] || i === 3) { activeIdx = i; break; }
+        }
+
+        // Update chapter progress fills synced to scroll
+        for (let i = 0; i < 4; i++) {
+          const [a, b] = RANGES[i];
+          const fill = remap(p, a, b) * 100;
+          fillEls[i].style.width = fill.toFixed(2) + "%";
+          chapBtns[i].setAttribute("aria-current", i === activeIdx ? "step" : "false");
+        }
+
+        // 3D Backdrop Plate continuous crossfades & camera dolly
+        const chaosOp = 1 - smooth(remap(p, 0.20, 0.29));
+        const vaultMidOp = smooth(remap(p, 0.21, 0.30)) * (1 - smooth(remap(p, 0.51, 0.60)));
+        const agentsOp = smooth(remap(p, 0.52, 0.61)) * (1 - smooth(remap(p, 0.79, 0.87)));
+        const vaultEndOp = smooth(remap(p, 0.80, 0.89)) * 0.52;
+        const totalVaultOp = Math.min(0.92, vaultMidOp * 0.92 + vaultEndOp);
+
+        const chaosScale = 1.09 - remap(p, 0, 0.28) * 0.08;
+        plateChaos.style.opacity = (chaosOp * 0.9).toFixed(3);
+        plateChaos.style.transform = "scale(" + chaosScale.toFixed(4) + ") translate3d(" + smoothPx.toFixed(1) + "px," + smoothPy.toFixed(1) + "px,0)";
+
+        const vaultScale = p < 0.6
+          ? 1.10 - remap(p, 0.22, 0.56) * 0.09
+          : 1.01 + remap(p, 0.80, 1.0) * 0.04;
+        plateVault.style.opacity = totalVaultOp.toFixed(3);
+        plateVault.style.transform = "scale(" + vaultScale.toFixed(4) + ") translate3d(" + smoothPx.toFixed(1) + "px," + smoothPy.toFixed(1) + "px,0)";
+
+        const agentsScale = 1.08 - remap(p, 0.52, 0.86) * 0.07;
+        const agentsPanX = (0.5 - remap(p, 0.54, 0.84)) * 22 + smoothPx;
+        plateAgents.style.opacity = (agentsOp * 0.92).toFixed(3);
+        plateAgents.style.transform = "scale(" + agentsScale.toFixed(4) + ") translate3d(" + agentsPanX.toFixed(1) + "px," + smoothPy.toFixed(1) + "px,0)";
+
+        // Act visibility curves (smooth overlap-free handoffs)
+        const a0Op = 1 - smooth(remap(p, 0.19, 0.26));
+        const a1Op = smooth(remap(p, 0.25, 0.32)) * (1 - smooth(remap(p, 0.50, 0.56)));
+        const a2Op = smooth(remap(p, 0.55, 0.62)) * (1 - smooth(remap(p, 0.79, 0.85)));
+        const a3Op = smooth(remap(p, 0.83, 0.90));
+        const ops = [a0Op, a1Op, a2Op, a3Op];
+
+        ops.forEach((op, i) => {
+          const el = actEls[i];
+          el.style.opacity = op.toFixed(3);
+          const yOff = i === 0
+            ? -remap(p, 0.18, 0.26) * 26
+            : (1 - op) * 18;
+          el.style.transform = "translate3d(0," + yOff.toFixed(1) + "px,0)";
+          el.classList.toggle("interactive", op > 0.35);
+        });
+
+        // SCENE 1: Scroll-shattered chaotic chat cards
+        const shatter = smooth(remap(p, 0.07, 0.22));
+        const dirs = [
+          { x: -115, y: -22, rot: -5.5 },
+          { x: 120, y: -6, rot: 4.8 },
+          { x: -80, y: 26, rot: -3.8 },
+        ];
+        cmsgs.forEach((m, i) => {
+          const d = dirs[i];
+          const tx = d.x * shatter;
+          const ty = d.y * shatter;
+          const rot = d.rot * shatter;
+          const sc = 1 - shatter * 0.08;
+          m.style.transform = "translate3d(" + tx.toFixed(1) + "px," + ty.toFixed(1) + "px,0) rotate(" + rot.toFixed(2) + "deg) scale(" + sc.toFixed(3) + ")";
+          m.style.opacity = (1 - shatter * 0.72).toFixed(3);
+          m.classList.toggle("cut", shatter > 0.22);
+        });
+        if (scrollHint) {
+          scrollHint.style.opacity = (1 - smooth(remap(p, 0.01, 0.08))).toFixed(3);
+        }
+
+        // SCENE 2: Bank cables progressively lock in as you scroll 0.27 -> 0.48
+        let linkedBanks = 0;
+        const bankThresholds = [0.33, 0.37, 0.41, 0.45];
+        vbEls.forEach((el, i) => {
+          const isLinked = p >= bankThresholds[i];
+          if (isLinked) linkedBanks++;
+          el.classList.toggle("linked", isLinked);
+        });
+        if (vaultCount) vaultCount.textContent = linkedBanks + " / 4";
+
+        // SCENE 3: Q&A cards + Agent labels ignite as the 5 optical beams reach their prisms
+        const qa0In = smooth(remap(p, 0.61, 0.68));
+        const qa1In = smooth(remap(p, 0.67, 0.74));
+        qa0.style.opacity = qa0In.toFixed(3);
+        qa0.style.transform = "translate3d(0," + ((1 - qa0In) * 20).toFixed(1) + "px,0)";
+        qa1.style.opacity = qa1In.toFixed(3);
+        qa1.style.transform = "translate3d(0," + ((1 - qa1In) * 20).toFixed(1) + "px,0)";
+
+        const agThresholds = [0.60, 0.63, 0.66, 0.69, 0.72];
+        agEls.forEach((el, i) => el.classList.toggle("lit", p >= agThresholds[i]));
+
+        // =============================================================
+        // LIVE 60FPS CANVAS: SCROLL-DRAWN CONNECTIONS & OPTICAL PULSES
+        // =============================================================
         if (!fxCtx || !fxW || !fxH) return;
-        const { idx, localMs } = getActAt(ms);
         fxCtx.clearRect(0, 0, fxW, fxH);
+        const tSec = nowMs * 0.001;
 
         // Subtle studio dust motes
-        const tSec = ms * 0.001;
-        fxCtx.fillStyle = "rgba(228,228,231,0.22)";
-        for (let i = 0; i < sparks.length; i++) {
-          const s = sparks[i];
-          const px = ((s.x + tSec * s.vx + 10) % 1) * fxW;
-          const py = ((s.y + tSec * s.vy + 10) % 1) * fxH;
+        fxCtx.fillStyle = "rgba(228,228,231,0.2)";
+        for (let i = 0; i < dust.length; i++) {
+          const s = dust[i];
+          const dx = ((s.x + tSec * s.vx + 10) % 1) * fxW;
+          const dy = ((s.y + tSec * s.vy + 10) % 1) * fxH;
           fxCtx.beginPath();
-          fxCtx.arc(px, py, s.r, 0, Math.PI * 2);
+          fxCtx.arc(dx, dy, s.r, 0, Math.PI * 2);
           fxCtx.fill();
         }
 
-        // Act 2: optical pulses streaming from 4 hovering cards into center monolith
-        if (idx === 1) {
+        // Scene 1 -> 2 transition slash line drawing across as chaos collapses
+        if (p > 0.08 && p < 0.30) {
+          const slash = smooth(remap(p, 0.10, 0.24));
+          const slashAlpha = (1 - smooth(remap(p, 0.22, 0.30))) * 0.75;
+          const halfW = fxW * 0.42 * slash;
+          const cy = fxH * 0.56;
+          const g = fxCtx.createLinearGradient(fxW * 0.5 - halfW, cy, fxW * 0.5 + halfW, cy);
+          g.addColorStop(0, "rgba(255,255,255,0)");
+          g.addColorStop(0.5, "rgba(255,255,255," + slashAlpha.toFixed(3) + ")");
+          g.addColorStop(1, "rgba(255,255,255,0)");
+          fxCtx.strokeStyle = g;
+          fxCtx.lineWidth = 1.5;
+          fxCtx.beginPath();
+          fxCtx.moveTo(fxW * 0.5 - halfW, cy);
+          fxCtx.lineTo(fxW * 0.5 + halfW, cy);
+          fxCtx.stroke();
+        }
+
+        // Scene 2: 4 Bank-to-Vault optical cables drawn progressively as you scroll!
+        if (vaultMidOp > 0.02) {
           const cx = fxW * 0.5, cy = fxH * 0.57;
-          const origins = [
-            { x: fxW * 0.16, y: fxH * 0.54 },
-            { x: fxW * 0.24, y: fxH * 0.45 },
-            { x: fxW * 0.84, y: fxH * 0.54 },
-            { x: fxW * 0.76, y: fxH * 0.45 },
+          const bankCables = [
+            { p0: { x: fxW * 0.15, y: fxH * 0.56 }, c: { x: fxW * 0.32, y: fxH * 0.62 }, start: 0.25, end: 0.36 },
+            { p0: { x: fxW * 0.23, y: fxH * 0.46 }, c: { x: fxW * 0.36, y: fxH * 0.45 }, start: 0.28, end: 0.39 },
+            { p0: { x: fxW * 0.77, y: fxH * 0.46 }, c: { x: fxW * 0.64, y: fxH * 0.45 }, start: 0.31, end: 0.42 },
+            { p0: { x: fxW * 0.85, y: fxH * 0.56 }, c: { x: fxW * 0.68, y: fxH * 0.62 }, start: 0.34, end: 0.45 },
           ];
-          origins.forEach((o, k) => {
-            const p = ((localMs * 0.00075 + k * 0.25) % 1);
-            const ctrl = { x: (o.x + cx) * 0.5, y: o.y - 24 };
-            const pt = bezierPt(o, ctrl, { x: cx, y: cy }, p);
-            const g = fxCtx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, 14);
-            g.addColorStop(0, "rgba(255,255,255,0.95)");
-            g.addColorStop(0.4, "rgba(212,212,216,0.35)");
-            g.addColorStop(1, "rgba(255,255,255,0)");
-            fxCtx.fillStyle = g;
+          bankCables.forEach((cb, k) => {
+            const drawProg = smooth(remap(p, cb.start, cb.end));
+            const pulse = (tSec * 0.65 + k * 0.25) % 1;
+            drawScrollBeam(fxCtx, cb.p0, cb.c, { x: cx, y: cy }, drawProg, vaultMidOp, pulse, true);
+          });
+
+          // Core arrival glow swells as more banks lock in
+          const coreCharge = smooth(remap(p, 0.33, 0.48)) * vaultMidOp;
+          if (coreCharge > 0.02) {
+            const cg = fxCtx.createRadialGradient(cx, cy, 0, cx, cy, 68 * coreCharge);
+            cg.addColorStop(0, "rgba(255,255,255," + (0.32 * coreCharge).toFixed(3) + ")");
+            cg.addColorStop(0.5, "rgba(212,212,216," + (0.12 * coreCharge).toFixed(3) + ")");
+            cg.addColorStop(1, "rgba(255,255,255,0)");
+            fxCtx.fillStyle = cg;
             fxCtx.beginPath();
-            fxCtx.arc(pt.x, pt.y, 14, 0, Math.PI * 2);
+            fxCtx.arc(cx, cy, 68 * coreCharge, 0, Math.PI * 2);
             fxCtx.fill();
+          }
+        }
+
+        // Scene 3: 5 Vault-to-Agent optical fiber beams drawn rightward as you scroll!
+        if (agentsOp > 0.02) {
+          const origin = { x: fxW * 0.275, y: fxH * 0.57 };
+          const agentBeams = [
+            { p1: { x: fxW * 0.635, y: fxH * 0.34 }, c: { x: fxW * 0.45, y: fxH * 0.36 }, start: 0.54, end: 0.64 },
+            { p1: { x: fxW * 0.825, y: fxH * 0.39 }, c: { x: fxW * 0.54, y: fxH * 0.42 }, start: 0.56, end: 0.67 },
+            { p1: { x: fxW * 0.740, y: fxH * 0.52 }, c: { x: fxW * 0.51, y: fxH * 0.53 }, start: 0.58, end: 0.69 },
+            { p1: { x: fxW * 0.635, y: fxH * 0.68 }, c: { x: fxW * 0.45, y: fxH * 0.66 }, start: 0.60, end: 0.71 },
+            { p1: { x: fxW * 0.825, y: fxH * 0.66 }, c: { x: fxW * 0.55, y: fxH * 0.64 }, start: 0.62, end: 0.73 },
+          ];
+          agentBeams.forEach((bm, k) => {
+            const drawProg = smooth(remap(p, bm.start, bm.end));
+            const pulse = (tSec * 0.78 + k * 0.19) % 1;
+            drawScrollBeam(fxCtx, origin, bm.c, bm.p1, drawProg, agentsOp, pulse, true);
           });
         }
 
-        // Act 3: 5 optical fiber light packets firing from left vault to right glass prisms
-        if (idx === 2) {
-          const start = { x: fxW * 0.28, y: fxH * 0.57 };
-          const targets = [
-            { x: fxW * 0.64, y: fxH * 0.34 },
-            { x: fxW * 0.82, y: fxH * 0.39 },
-            { x: fxW * 0.74, y: fxH * 0.52 },
-            { x: fxW * 0.64, y: fxH * 0.68 },
-            { x: fxW * 0.82, y: fxH * 0.66 },
-          ];
-          targets.forEach((tg, k) => {
-            const p = ((localMs * 0.00085 + k * 0.18) % 1);
-            const ctrl = { x: fxW * 0.48, y: (start.y + tg.y) * 0.5 };
-            const pt = bezierPt(start, ctrl, tg, p);
-            const g = fxCtx.createRadialGradient(pt.x, pt.y, 0, pt.x, pt.y, 15);
-            g.addColorStop(0, "rgba(255,255,255,0.95)");
-            g.addColorStop(0.35, "rgba(212,212,216,0.35)");
-            g.addColorStop(1, "rgba(255,255,255,0)");
-            fxCtx.fillStyle = g;
-            fxCtx.beginPath();
-            fxCtx.arc(pt.x, pt.y, 15, 0, Math.PI * 2);
-            fxCtx.fill();
-          });
+        // Scene 4: subtle vertical handoff optical line drawing downward toward light studio sections
+        if (a3Op > 0.05) {
+          const drop = smooth(remap(p, 0.86, 0.99));
+          const x = fxW * 0.5;
+          const y0 = fxH * 0.74;
+          const y1 = y0 + (fxH * 0.16) * drop;
+          const lg = fxCtx.createLinearGradient(x, y0, x, y1);
+          lg.addColorStop(0, "rgba(255,255,255,0)");
+          lg.addColorStop(0.5, "rgba(255,255,255," + (0.45 * a3Op).toFixed(3) + ")");
+          lg.addColorStop(1, "rgba(255,255,255," + (0.9 * a3Op).toFixed(3) + ")");
+          fxCtx.strokeStyle = lg;
+          fxCtx.lineWidth = 1.5;
+          fxCtx.beginPath();
+          fxCtx.moveTo(x, y0);
+          fxCtx.lineTo(x, y1);
+          fxCtx.stroke();
         }
       }
 
-      // Gentle 3D camera parallax over hero plates
-      if (heroEl && !reducedMotion) {
-        heroEl.addEventListener("pointermove", (e) => {
-          const r = heroEl.getBoundingClientRect();
-          const nx = ((e.clientX - r.left) / r.width - 0.5) * -14;
-          const ny = ((e.clientY - r.top) / r.height - 0.5) * -10;
-          heroEl.style.setProperty("--px", nx.toFixed(1) + "px");
-          heroEl.style.setProperty("--py", ny.toFixed(1) + "px");
-        }, { passive: true });
-      }
-
-      function jumpToChapter(chapIdx) {
-        let acc = 0;
-        for (let i = 0; i < chapIdx; i++) acc += ACTS[i].duration;
-        filmTime = acc + 20;
-        applyFilmState(filmTime);
-        drawFilmFx(filmTime);
+      // Click chapter tabs -> smoothly scroll directly to that scene!
+      function scrollToChapter(idx) {
+        stopAutoTour();
+        if (reducedMotion || !runway) {
+          manualReducedChapter = idx;
+          targetP = CHAPTER_TARGETS[idx];
+          smoothP = targetP;
+          renderScene(smoothP, performance.now());
+          return;
+        }
+        const scrollable = Math.max(1, runway.offsetHeight - window.innerHeight);
+        const destY = runway.offsetTop + scrollable * CHAPTER_TARGETS[idx];
+        window.scrollTo({ top: destY, behavior: "smooth" });
       }
 
       chapBtns.forEach((btn) => {
-        btn.addEventListener("click", () => {
-          jumpToChapter(Number(btn.dataset.chapter || 0));
-        });
+        btn.addEventListener("click", () => scrollToChapter(Number(btn.dataset.chapter || 0)));
       });
 
-      function updatePlayLabel() {
-        playToggleBtn.textContent = filmPaused ? "Play" : "Pause";
-        playToggleBtn.setAttribute("aria-label", filmPaused ? "Play film" : "Pause film");
+      // Optional Auto-Tour (gently auto-scrolls through the 4 scenes; stops immediately on user wheel/touch)
+      function stopAutoTour() {
+        if (!autoTouring) return;
+        autoTouring = false;
+        autoTourBtn.classList.remove("active-tour");
+        autoTourBtn.setAttribute("aria-pressed", "false");
+        autoTourBtn.textContent = "Auto-tour";
       }
 
-      playToggleBtn.addEventListener("click", () => {
-        filmPaused = !filmPaused;
-        updatePlayLabel();
-      });
-
-      document.getElementById("replayBtn").addEventListener("click", () => {
-        filmPaused = false;
-        updatePlayLabel();
-        jumpToChapter(0);
-      });
-
-      const heroCmdBar = document.getElementById("heroCmdBar");
-      if (heroCmdBar) {
-        heroCmdBar.addEventListener("mouseenter", () => { hoverPauseCmd = true; });
-        heroCmdBar.addEventListener("mouseleave", () => { hoverPauseCmd = false; });
-      }
-
-      if ("IntersectionObserver" in window && heroEl) {
-        new IntersectionObserver((entries) => {
-          filmInView = entries[0]?.isIntersecting ?? true;
-        }, { threshold: 0.05 }).observe(heroEl);
-      }
-
-      let lastTick = performance.now();
-      function filmLoop(now) {
-        const dt = Math.min(60, now - lastTick);
-        lastTick = now;
-        if (filmInView && !document.hidden) {
-          if (!filmPaused && !hoverPauseCmd) {
-            filmTime = (filmTime + dt) % TOTAL_MS;
-          }
-          applyFilmState(filmTime);
-          drawFilmFx(filmTime);
+      autoTourBtn.addEventListener("click", () => {
+        if (reducedMotion || !runway) return;
+        if (autoTouring) { stopAutoTour(); return; }
+        const cur = computeRunwayProgress();
+        if (cur >= 0.94) {
+          window.scrollTo({ top: runway.offsetTop, behavior: "auto" });
+          targetP = 0;
+          smoothP = 0;
         }
-        requestAnimationFrame(filmLoop);
+        autoTouring = true;
+        autoTourBtn.classList.add("active-tour");
+        autoTourBtn.setAttribute("aria-pressed", "true");
+        autoTourBtn.textContent = "Stop tour";
+      });
+
+      ["wheel", "touchstart", "keydown"].forEach((ev) => {
+        window.addEventListener(ev, () => { if (autoTouring) stopAutoTour(); }, { passive: true });
+      });
+
+      // Gentle 3D camera parallax over hero
+      if (heroEl && !reducedMotion) {
+        heroEl.addEventListener("pointermove", (e) => {
+          const r = heroEl.getBoundingClientRect();
+          parallaxX = ((e.clientX - r.left) / r.width - 0.5) * -14;
+          parallaxY = ((e.clientY - r.top) / r.height - 0.5) * -10;
+        }, { passive: true });
+      }
+
+      window.addEventListener("scroll", () => {
+        targetP = computeRunwayProgress();
+        syncNavTheme();
+      }, { passive: true });
+      window.addEventListener("resize", () => {
+        resizeFx();
+        targetP = computeRunwayProgress();
+        syncNavTheme();
+      });
+
+      let lastFrame = performance.now();
+      function mainLoop(now) {
+        const dt = Math.min(50, now - lastFrame);
+        lastFrame = now;
+
+        if (autoTouring && runway) {
+          const scrollable = Math.max(1, runway.offsetHeight - window.innerHeight);
+          const nextY = window.scrollY + (scrollable * dt) / 11500;
+          const maxY = runway.offsetTop + scrollable * 0.97;
+          if (nextY >= maxY) {
+            window.scrollTo({ top: maxY, behavior: "auto" });
+            stopAutoTour();
+          } else {
+            window.scrollTo({ top: nextY, behavior: "auto" });
+          }
+          targetP = computeRunwayProgress();
+        }
+
+        // Smooth Apple-style spring damping for scroll scrub
+        const runwayVis = runway ? runway.getBoundingClientRect().bottom > -80 : true;
+        if (runwayVis && !document.hidden) {
+          const lerp = 1 - Math.exp(-dt * 0.015);
+          smoothP += (targetP - smoothP) * lerp;
+          smoothPx += (parallaxX - smoothPx) * lerp;
+          smoothPy += (parallaxY - smoothPy) * lerp;
+          renderScene(smoothP, now);
+        }
+        requestAnimationFrame(mainLoop);
       }
 
       resizeFx();
-      window.addEventListener("resize", resizeFx);
-      updatePlayLabel();
-      applyFilmState(filmTime);
-      if (!reducedMotion) requestAnimationFrame(filmLoop);
+      syncNavTheme();
+      targetP = computeRunwayProgress();
+      smoothP = targetP;
+      renderScene(smoothP, performance.now());
+      if (!reducedMotion) requestAnimationFrame(mainLoop);
 
       /* =================================================================
-         2. ADAPTIVE HEADER THEME + SCROLL REVEAL CHOREOGRAPHY
+         2. SCROLL REVEAL CHOREOGRAPHY BELOW THE RUNWAY
          ================================================================= */
-      const topNav = document.getElementById("topNav");
-      function syncNavTheme() {
-        if (!heroEl || !topNav) return;
-        const heroBottom = heroEl.getBoundingClientRect().bottom;
-        topNav.classList.toggle("light", heroBottom <= 64);
-      }
-      window.addEventListener("scroll", syncNavTheme, { passive: true });
-      window.addEventListener("resize", syncNavTheme);
-      syncNavTheme();
-
       const revealNodes = document.querySelectorAll("[data-reveal]");
       if ("IntersectionObserver" in window && !reducedMotion) {
         const ro = new IntersectionObserver((entries) => {
@@ -2218,7 +2019,7 @@
           const FEATHER = 18;
           const FEATHER_SQ = FEATHER * FEATHER;
           const TEXT_SEL = "header, footer, h2, .sec-sub, .hairline-list";
-          const COMP_SEL = ".cinema-hero, .stage, .pipe-panel, .core-node, .gw-card, .term-card, .cb-box";
+          const COMP_SEL = ".cinema-runway, .stage, .pipe-panel, .core-node, .gw-card, .term-card, .cb-box";
           const ALL_EXCLUDE = TEXT_SEL + ", " + COMP_SEL;
 
           let w = 0, h = 0, cols = 0, rows = 0, dpr = 1, raf = null;
