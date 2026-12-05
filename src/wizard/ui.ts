@@ -6249,9 +6249,51 @@ export function renderWizardHtml(params: {
       let rows = 0;
       let heat = new Float32Array(0);
       let rafId = null;
+      const FEATHER = 18;
+      const FEATHER_SQ = FEATHER * FEATHER;
+      const TEXT_SEL = "header, .page-head, .entity-bar, h1, h2";
+      const COMP_SEL = ".rail-card, .card, .card-flush, .obsidian-card, .entity-composer, .guide-card, .tx-summary-grid, .metric-tile, .prompt-grid, .prompt-card, .toast";
+      const ALL_EXCLUDE = TEXT_SEL + ", " + COMP_SEL;
+      let exclusions = [];
+      let exclusionsDirty = true;
 
       const pointer = { x: -9999, y: -9999, sx: -9999, sy: -9999, active: false };
       const ripples = [];
+
+      function refreshExclusions() {
+        const next = [];
+        const nodes = document.querySelectorAll(ALL_EXCLUDE);
+        for (let i = 0; i < nodes.length; i++) {
+          const el = nodes[i];
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          if (rect.bottom < -40 || rect.top > height + 40) continue;
+          const pad = el.matches(TEXT_SEL) ? 14 : 10;
+          next.push({
+            l: rect.left - pad,
+            t: rect.top - pad,
+            r: rect.right + pad,
+            b: rect.bottom + pad,
+          });
+        }
+        exclusions = next;
+        exclusionsDirty = false;
+      }
+
+      function openSpaceMask(x, y) {
+        let minD2 = Infinity;
+        for (let i = 0; i < exclusions.length; i++) {
+          const rc = exclusions[i];
+          const dx = x < rc.l ? rc.l - x : x > rc.r ? x - rc.r : 0;
+          const dy = y < rc.t ? rc.t - y : y > rc.b ? y - rc.b : 0;
+          if (dx === 0 && dy === 0) return 0;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < minD2) minD2 = d2;
+        }
+        if (minD2 >= FEATHER_SQ) return 1;
+        const u = Math.sqrt(minD2) / FEATHER;
+        return u * u * (3 - 2 * u);
+      }
 
       function resize() {
         dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -6263,6 +6305,7 @@ export function renderWizardHtml(params: {
         cols = Math.ceil(width / STEP) + 1;
         rows = Math.ceil(height / STEP) + 1;
         heat = new Float32Array(cols * rows);
+        exclusionsDirty = true;
         document.body.classList.add("dot-canvas-ready");
         if (reducedMotion) drawStatic();
       }
@@ -6317,6 +6360,7 @@ export function renderWizardHtml(params: {
           rafId = null;
           return;
         }
+        if (exclusionsDirty) refreshExclusions();
         const dt = Math.min(0.05, (now - lastTs) / 1000);
         lastTs = now;
         const t = now * 0.001;
@@ -6354,20 +6398,21 @@ export function renderWizardHtml(params: {
           for (let c = 0; c < cols; c++) {
             const bx = c * STEP + 10;
             const idx = rowOff + c;
+            const mask = openSpaceMask(bx, by);
 
-            // 1. Magnetic cursor proximity + decaying trail heat
+            // 1. Magnetic cursor proximity + decaying trail heat (strictly outside texts & components)
             let dx = 0;
             let dy = 0;
             let prox = 0;
 
-            if (pointer.active) {
+            if (pointer.active && mask > 0) {
               const vx = bx - pointer.sx;
               const vy = by - pointer.sy;
               const distSq = vx * vx + vy * vy;
               if (distSq < CURSOR_RADIUS_SQ && distSq > 0.001) {
                 const dist = Math.sqrt(distSq);
                 const u = 1 - dist / CURSOR_RADIUS;
-                prox = u * u * (3 - 2 * u); // smoothstep
+                prox = u * u * (3 - 2 * u) * mask;
                 const push = prox * 6.2;
                 dx += (vx / dist) * push;
                 dy += (vy / dist) * push;
@@ -6383,12 +6428,12 @@ export function renderWizardHtml(params: {
               heat[idx] = 0;
             }
 
-            // 2. Expanding click / toast ripples
+            // 2. Expanding click / toast ripples (masked outside texts & components)
             let ripBoost = 0;
             let ripR = 24;
             let ripG = 24;
             let ripB = 27;
-            if (hasRipples) {
+            if (hasRipples && mask > 0) {
               for (let k = 0; k < ripples.length; k++) {
                 const rp = ripples[k];
                 const curRad = ((now - rp.start) / 1000) * rp.speed;
@@ -6399,7 +6444,7 @@ export function renderWizardHtml(params: {
                 if (bandDist < rp.band && dist > 0.001) {
                   const life = Math.max(0, 1 - curRad / rp.maxRadius);
                   const crest = Math.cos((bandDist / rp.band) * Math.PI * 0.5);
-                  const strength = crest * crest * life;
+                  const strength = crest * crest * life * mask;
                   if (strength > ripBoost) {
                     ripBoost = strength;
                     ripR = rp.rgb[0];
@@ -6412,7 +6457,7 @@ export function renderWizardHtml(params: {
               }
             }
 
-            const energy = Math.min(1, Math.max(prox, h * 0.85));
+            const energy = Math.min(1, Math.max(prox, h * 0.85 * mask));
             const totalEnergy = Math.min(1, Math.max(energy, ripBoost));
             const radius = BASE_R + energy * 1.3 + ripBoost * 1.45;
 
@@ -6447,6 +6492,15 @@ export function renderWizardHtml(params: {
       }
 
       window.addEventListener("pointermove", (e) => {
+        if (exclusionsDirty) refreshExclusions();
+        const target = e.target;
+        const hitContent =
+          Boolean(target && target.closest && target.closest(ALL_EXCLUDE)) ||
+          openSpaceMask(e.clientX, e.clientY) <= 0.05;
+        if (hitContent) {
+          pointer.active = false;
+          return;
+        }
         pointer.x = e.clientX;
         pointer.y = e.clientY;
         pointer.active = true;
@@ -6458,10 +6512,31 @@ export function renderWizardHtml(params: {
       });
 
       window.addEventListener("pointerdown", (e) => {
+        if (exclusionsDirty) refreshExclusions();
+        const target = e.target;
+        const hitContent =
+          Boolean(target && target.closest && target.closest(ALL_EXCLUDE)) ||
+          openSpaceMask(e.clientX, e.clientY) <= 0.05;
+        if (hitContent) {
+          pointer.active = false;
+          return;
+        }
         pointer.x = e.clientX;
         pointer.y = e.clientY;
         pointer.active = true;
         spawnRipple(e.clientX, e.clientY, "info", 440);
+      }, { passive: true });
+
+      window.addEventListener("scroll", () => {
+        exclusionsDirty = true;
+        if (pointer.active) {
+          refreshExclusions();
+          if (openSpaceMask(pointer.x, pointer.y) <= 0.05) pointer.active = false;
+        }
+      }, { passive: true });
+
+      document.addEventListener("click", () => {
+        exclusionsDirty = true;
       }, { passive: true });
 
       let resizeTimer = null;

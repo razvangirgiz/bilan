@@ -166,7 +166,9 @@
       text-align: center;
     }
     h1 {
-      margin: 0;
+      margin: 0 auto;
+      width: fit-content;
+      max-width: 100%;
       font-family: var(--font-display);
       font-size: clamp(2.75rem, 6.2vw, 4.5rem);
       font-weight: 700;
@@ -177,6 +179,7 @@
     }
     .hero-sub {
       margin: 18px auto 0;
+      width: fit-content;
       max-width: 56ch;
       font-size: var(--text-body);
       color: var(--muted);
@@ -547,6 +550,8 @@
     }
     h2 {
       margin: 0;
+      width: fit-content;
+      max-width: 100%;
       font-family: var(--font-display);
       font-size: var(--text-h2);
       font-weight: 700;
@@ -556,6 +561,7 @@
     }
     .sec-sub {
       margin: 8px 0 0;
+      width: fit-content;
       max-width: 56ch;
       font-size: var(--text-body);
       color: var(--muted);
@@ -1469,7 +1475,7 @@
       renderStage();
       renderGatewayPreview();
 
-      // Subtle interactive silver dot field (idle-paused, respects reduced motion)
+      // Subtle interactive silver dot field (hover strictly outside texts & components, idle-paused)
       const canvas = document.getElementById("dotField");
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       if (canvas && !reduced) {
@@ -1479,9 +1485,52 @@
           const STEP = 20;
           const RADIUS = 138;
           const R2 = RADIUS * RADIUS;
+          const FEATHER = 18;
+          const FEATHER_SQ = FEATHER * FEATHER;
+          const TEXT_SEL = "header, footer, h1, h2, .hero-sub, .sec-sub, .hairline-list";
+          const COMP_SEL = ".cmd-bar, .stage, .pipe-panel, .core-node, .gw-card, .term-card, .cb-box";
+          const ALL_EXCLUDE = TEXT_SEL + ", " + COMP_SEL;
+
           let w = 0, h = 0, cols = 0, rows = 0, dpr = 1, raf = null;
           let heat = new Float32Array(0);
+          let exclusions = [];
+          let exclusionsDirty = true;
           const ptr = { x: -9999, y: -9999, active: false };
+
+          function refreshExclusions() {
+            const next = [];
+            const nodes = document.querySelectorAll(ALL_EXCLUDE);
+            for (let i = 0; i < nodes.length; i++) {
+              const el = nodes[i];
+              const rect = el.getBoundingClientRect();
+              if (rect.width <= 0 || rect.height <= 0) continue;
+              if (rect.bottom < -40 || rect.top > h + 40) continue;
+              const pad = el.matches(TEXT_SEL) ? 16 : 10;
+              next.push({
+                l: rect.left - pad,
+                t: rect.top - pad,
+                r: rect.right + pad,
+                b: rect.bottom + pad,
+              });
+            }
+            exclusions = next;
+            exclusionsDirty = false;
+          }
+
+          function openSpaceMask(x, y) {
+            let minD2 = Infinity;
+            for (let i = 0; i < exclusions.length; i++) {
+              const rc = exclusions[i];
+              const dx = x < rc.l ? rc.l - x : x > rc.r ? x - rc.r : 0;
+              const dy = y < rc.t ? rc.t - y : y > rc.b ? y - rc.b : 0;
+              if (dx === 0 && dy === 0) return 0;
+              const d2 = dx * dx + dy * dy;
+              if (d2 < minD2) minD2 = d2;
+            }
+            if (minD2 >= FEATHER_SQ) return 1;
+            const u = Math.sqrt(minD2) / FEATHER;
+            return u * u * (3 - 2 * u);
+          }
 
           function resize() {
             dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1493,6 +1542,7 @@
             cols = Math.ceil(w / STEP) + 1;
             rows = Math.ceil(h / STEP) + 1;
             heat = new Float32Array(cols * rows);
+            exclusionsDirty = true;
             drawStatic();
           }
           function drawStatic() {
@@ -1509,9 +1559,10 @@
           }
           let last = performance.now();
           function frame(now) {
+            if (exclusionsDirty) refreshExclusions();
             const dt = Math.min(0.05, (now - last) / 1000);
             last = now;
-            const decay = Math.exp(-dt * 3.5);
+            const decay = Math.exp(-dt * 3.8);
             let alive = false;
             ctx.clearRect(0, 0, w, h);
             for (let r = 0; r < rows; r++) {
@@ -1520,20 +1571,21 @@
               for (let c = 0; c < cols; c++) {
                 const bx = c * STEP + 10;
                 const i = off + c;
+                const mask = openSpaceMask(bx, by);
                 let dx = 0, dy = 0, p = 0;
-                if (ptr.active) {
+                if (ptr.active && mask > 0) {
                   const vx = bx - ptr.x, vy = by - ptr.y, d2 = vx * vx + vy * vy;
                   if (d2 < R2 && d2 > 0.01) {
                     const d = Math.sqrt(d2);
                     const u = 1 - d / RADIUS;
-                    p = u * u * (3 - 2 * u);
+                    p = u * u * (3 - 2 * u) * mask;
                     dx = (vx / d) * p * 4.8;
                     dy = (vy / d) * p * 4.8;
                     if (p > heat[i]) heat[i] = p;
                   }
                 }
                 if (heat[i] > 0.005) { heat[i] *= decay; alive = true; } else heat[i] = 0;
-                const e = Math.min(1, Math.max(p, heat[i] * 0.8));
+                const e = Math.min(1, Math.max(p, heat[i] * 0.8 * mask));
                 const cr = Math.round(212 + (18 - 212) * e);
                 ctx.fillStyle = "rgba(" + cr + "," + cr + "," + (cr + 2) + "," + (0.85 + e * 0.15).toFixed(2) + ")";
                 ctx.beginPath();
@@ -1543,12 +1595,37 @@
             }
             if (ptr.active || alive) { raf = requestAnimationFrame(frame); } else { raf = null; }
           }
+          function startLoop() {
+            if (!raf) {
+              last = performance.now();
+              raf = requestAnimationFrame(frame);
+            }
+          }
           window.addEventListener("pointermove", (e) => {
-            ptr.x = e.clientX; ptr.y = e.clientY; ptr.active = true;
-            if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+            if (exclusionsDirty) refreshExclusions();
+            const target = e.target;
+            const hitContent =
+              Boolean(target && target.closest && target.closest(ALL_EXCLUDE)) ||
+              openSpaceMask(e.clientX, e.clientY) <= 0.05;
+            if (hitContent) {
+              ptr.active = false;
+              return;
+            }
+            ptr.x = e.clientX;
+            ptr.y = e.clientY;
+            ptr.active = true;
+            startLoop();
           }, { passive: true });
           window.addEventListener("pointerleave", () => { ptr.active = false; });
+          window.addEventListener("scroll", () => {
+            exclusionsDirty = true;
+            if (ptr.active) {
+              refreshExclusions();
+              if (openSpaceMask(ptr.x, ptr.y) <= 0.05) ptr.active = false;
+            }
+          }, { passive: true });
           window.addEventListener("resize", resize);
+          document.addEventListener("click", () => { exclusionsDirty = true; }, { passive: true });
           resize();
         }
       }
