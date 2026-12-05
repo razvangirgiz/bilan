@@ -23,6 +23,8 @@ import { assertValidCurrencyCode } from "../setup/env-writer.js";
 import { addDaysLocal, formatLocalDate } from "../utils/dates.js";
 import { seedDemoBudgetsIfEmpty } from "./budgets.js";
 import { DEFAULT_ENTITY_ID, resolveEntity } from "./entities.js";
+import { recomputeSplitBaseAmounts } from "./marking.js";
+import { isLikelyPersonTransfer, normalizeMerchant } from "./merchants.js";
 import { applyRules, seedStarterRulesIfEmpty } from "./rules.js";
 import { detectInternalTransfers } from "./transfers.js";
 
@@ -191,6 +193,8 @@ export class SyncService {
       [base]
     );
     if (mismatched.length === 0) {
+      // Self-heal any split rows whose amount_base fell out of sync with parent
+      recomputeSplitBaseAmounts(this.db);
       return { updated: 0, missingFx: 0 };
     }
 
@@ -221,6 +225,9 @@ export class SyncService {
         stmt.run(conv.amount, base, conv.rate, now, tx.id);
         updated++;
       }
+      recomputeSplitBaseAmounts(this.db, {
+        transactionIds: mismatched.map((m) => m.id),
+      });
     });
 
     return { updated, missingFx };
@@ -995,18 +1002,32 @@ export class SyncService {
           normalizedTx.bookingDate
         );
 
-        const existing = this.db.get<{ id: string }>(
-          `SELECT id FROM transactions WHERE id = ?`,
+        const existing = this.db.get<{ id: string; is_internal_transfer: number; user_locked: number }>(
+          `SELECT id, is_internal_transfer, user_locked FROM transactions WHERE id = ?`,
           [id]
         );
+        const normMerch = normalizeMerchant(
+          normalizedTx.merchantName,
+          normalizedTx.description
+        );
+        const isPerson = isLikelyPersonTransfer({
+          merchantName: normalizedTx.merchantName,
+          description: normalizedTx.description,
+          isInternalTransfer: existing?.is_internal_transfer ?? 0,
+          amount: normalizedTx.amount,
+        })
+          ? 1
+          : 0;
 
         if (!existing) {
+          const sourceKind = account.id.startsWith("csv:") ? "csv" : "open_banking";
           this.db.run(
             `INSERT INTO transactions (
               id, account_id, external_id, booking_date, value_date,
               amount, currency, amount_base, base_currency, fx_rate,
-              merchant_name, description, status, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              merchant_name, cleaned_merchant, merchant_key, description, status,
+              source, is_person_transfer, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
               id,
               account.id,
@@ -1019,21 +1040,28 @@ export class SyncService {
               this.config.baseCurrency,
               fxConv.rate,
               normalizedTx.merchantName,
+              normMerch.cleanedMerchant,
+              normMerch.merchantKey,
               normalizedTx.description,
               normalizedTx.status,
+              sourceKind,
+              isPerson,
               now,
               now,
             ]
           );
           added++;
         } else {
-          // Preserve manual/AI categories, notes, and transfer flags on re-sync
+          // Preserve manual/AI categories, notes, user_locked, and transfer flags on re-sync
           this.db.run(
             `UPDATE transactions
              SET booking_date = ?, value_date = ?, amount = ?, currency = ?,
                  amount_base = ?, base_currency = ?, fx_rate = ?,
                  merchant_name = COALESCE(?, merchant_name),
+                 cleaned_merchant = ?,
+                 merchant_key = ?,
                  description = COALESCE(?, description),
+                 is_person_transfer = CASE WHEN user_locked = 1 THEN is_person_transfer ELSE ? END,
                  status = ?, updated_at = ?
              WHERE id = ?`,
             [
@@ -1045,12 +1073,16 @@ export class SyncService {
               this.config.baseCurrency,
               fxConv.rate,
               normalizedTx.merchantName,
+              normMerch.cleanedMerchant,
+              normMerch.merchantKey,
               normalizedTx.description,
+              isPerson,
               normalizedTx.status,
               now,
               id,
             ]
           );
+          recomputeSplitBaseAmounts(this.db, { transactionIds: [id] });
           updated++;
         }
       }

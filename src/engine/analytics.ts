@@ -19,6 +19,7 @@ import {
 } from "../utils/dates.js";
 import { evaluateBudgets } from "./budgets.js";
 import { buildEntityScope, listEntities } from "./entities.js";
+import { getSplitsForTransactions } from "./marking.js";
 
 export interface TransactionFilter {
   dateFrom?: string;
@@ -325,10 +326,10 @@ export function getOverview(
   const scopeClause = scope.sql ? ` AND ${scope.sql}` : "";
   const monthStats = db.get<{ income: number; expenses: number; tx_count: number }>(
     `SELECT
-       COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount_base ELSE 0 END), 0) AS income,
+       COALESCE(SUM(CASE WHEN t.amount > 0 AND t.is_non_cashflow_inflow = 0 THEN t.amount_base ELSE 0 END), 0) AS income,
        COALESCE(SUM(CASE WHEN t.amount < 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS expenses,
-       COUNT(*) AS tx_count
-     FROM transactions t
+       COUNT(DISTINCT t.transaction_id) AS tx_count
+     FROM v_transaction_lines t
      JOIN accounts a ON a.id = t.account_id
      JOIN entities e ON e.id = a.entity_id
      WHERE a.hidden = 0
@@ -396,8 +397,8 @@ export function getOverview(
 
   const uncategorizedCount =
     db.get<{ cnt: number }>(
-      `SELECT COUNT(*) AS cnt
-       FROM transactions t
+      `SELECT COUNT(DISTINCT t.transaction_id) AS cnt
+       FROM v_transaction_lines t
        JOIN accounts a ON a.id = t.account_id
        JOIN entities e ON e.id = a.entity_id
        WHERE a.hidden = 0
@@ -406,10 +407,30 @@ export function getOverview(
       scope.params
     )?.cnt ?? 0;
 
+  const unmarkedTransfersCount =
+    db.get<{ cnt: number }>(
+      `SELECT COUNT(*) AS cnt
+       FROM transactions t
+       JOIN accounts a ON a.id = t.account_id
+       JOIN entities e ON e.id = a.entity_id
+       WHERE a.hidden = 0
+         AND t.is_internal_transfer = 0
+         AND t.is_person_transfer = 1
+         AND t.category IS NULL
+         AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)${scopeClause}`,
+      scope.params
+    )?.cnt ?? 0;
+
   if (uncategorizedCount > 0) {
     alerts.push({
       severity: "info",
       message: `${uncategorizedCount} transaction(s) are uncategorized. Call list_uncategorized to review and tag them.`,
+    });
+  }
+  if (unmarkedTransfersCount > 0) {
+    alerts.push({
+      severity: "info",
+      message: `${unmarkedTransfersCount} transfer(s) to people are unmarked. Call unmarked_transfers to ask the user what they were for.`,
     });
   }
 
@@ -440,6 +461,7 @@ export function getOverview(
     hiddenAccounts,
     budgets,
     alerts,
+    unmarkedTransfersCount,
     connectionsCount: connections.length,
   };
 }
@@ -474,11 +496,22 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
     params.push(`%${filter.bankName.trim()}%`);
   }
   if (filter.category) {
-    conditions.push(`LOWER(COALESCE(t.category, '')) = LOWER(?)`);
-    params.push(filter.category.trim());
+    const wantedCat = filter.category.trim();
+    if (wantedCat.toLowerCase() === "transfers to people") {
+      conditions.push(
+        `(LOWER(COALESCE(t.category, '')) = 'transfers to people' OR (t.category IS NULL AND t.is_person_transfer = 1 AND t.is_internal_transfer = 0 AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)))`
+      );
+    } else {
+      conditions.push(
+        `(LOWER(COALESCE(t.category, '')) = LOWER(?) OR EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id AND LOWER(s.category) = LOWER(?)))`
+      );
+      params.push(wantedCat, wantedCat);
+    }
   }
   if (filter.onlyUncategorized) {
-    conditions.push(`t.category IS NULL AND t.is_internal_transfer = 0`);
+    conditions.push(
+      `t.category IS NULL AND t.is_internal_transfer = 0 AND t.is_person_transfer = 0 AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)`
+    );
   }
   if (filter.tag) {
     conditions.push(
@@ -524,9 +557,9 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
     `SELECT
        COUNT(*) AS total,
        COALESCE(SUM(t.amount_base), 0) AS sum_base,
-       COALESCE(SUM(CASE WHEN t.amount > 0 AND t.is_internal_transfer = 0 THEN t.amount_base ELSE 0 END), 0) AS inflow_base,
+       COALESCE(SUM(CASE WHEN t.amount > 0 AND t.is_internal_transfer = 0 AND t.source != 'cash_opening' AND COALESCE(t.category, '') NOT IN ('Cash Received (Non-Income)', 'Cash Balance Adjustment') THEN t.amount_base ELSE 0 END), 0) AS inflow_base,
        COALESCE(SUM(CASE WHEN t.amount < 0 AND t.is_internal_transfer = 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS outflow_base,
-       COALESCE(SUM(CASE WHEN t.category IS NULL AND t.is_internal_transfer = 0 THEN 1 ELSE 0 END), 0) AS uncategorized_count
+       COALESCE(SUM(CASE WHEN t.category IS NULL AND t.is_internal_transfer = 0 AND t.is_person_transfer = 0 AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id) THEN 1 ELSE 0 END), 0) AS uncategorized_count
      FROM transactions t
      JOIN accounts a ON a.id = t.account_id
      JOIN entities e ON e.id = a.entity_id
@@ -557,7 +590,9 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
     [...params, limit, offset]
   );
 
-  const tagMap = db.getTagsForTransactions(rows.map((r) => r.id));
+  const rowIds = rows.map((r) => r.id);
+  const tagMap = db.getTagsForTransactions(rowIds);
+  const splitMap = getSplitsForTransactions(db, rowIds);
   const inflowBase = Number((countRow?.inflow_base ?? 0).toFixed(2));
   const outflowBase = Number((countRow?.outflow_base ?? 0).toFixed(2));
 
@@ -572,30 +607,46 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
     uncategorizedCount: countRow?.uncategorized_count ?? 0,
     returned: rows.length,
     offset,
-    transactions: rows.map((r) => ({
-      id: r.id,
-      date: r.booking_date,
-      accountId: r.account_id,
-      accountAlias: r.account_alias,
-      bankName: r.bank_name,
-      entityId: r.entity_id,
-      entityName: r.entity_name,
-      entityKind: r.entity_kind,
-      entityColor: r.entity_color,
-      entityCountry: r.entity_country,
-      amount: Number(r.amount.toFixed(2)),
-      currency: r.currency,
-      amountBase: r.amount_base !== null ? Number(r.amount_base.toFixed(2)) : null,
-      baseCurrency: r.base_currency,
-      merchant: redactSensitivePatterns(r.merchant_name),
-      description: redactSensitivePatterns(r.description),
-      category: r.category,
-      tags: tagMap.get(r.id) ?? [],
-      notes: redactSensitivePatterns(r.notes),
-      status: r.status,
-      isInternalTransfer: Boolean(r.is_internal_transfer),
-      categorizedBy: r.categorized_by,
-    })),
+    transactions: rows.map((r) => {
+      const splits = splitMap.get(r.id) ?? [];
+      const effectiveCategory =
+        splits.length > 0
+          ? `Split (${splits.map((s) => s.category).join(", ")})`
+          : r.category ??
+            (r.is_person_transfer === 1 && r.is_internal_transfer === 0
+              ? "Transfers to people"
+              : null);
+      return {
+        id: r.id,
+        date: r.booking_date,
+        accountId: r.account_id,
+        accountAlias: r.account_alias,
+        bankName: r.bank_name,
+        entityId: r.entity_id,
+        entityName: r.entity_name,
+        entityKind: r.entity_kind,
+        entityColor: r.entity_color,
+        entityCountry: r.entity_country,
+        amount: Number(r.amount.toFixed(2)),
+        currency: r.currency,
+        amountBase: r.amount_base !== null ? Number(r.amount_base.toFixed(2)) : null,
+        baseCurrency: r.base_currency,
+        merchant: redactSensitivePatterns(r.merchant_name),
+        cleanedMerchant: redactSensitivePatterns(r.cleaned_merchant ?? r.merchant_name),
+        description: redactSensitivePatterns(r.description),
+        category: r.category,
+        effectiveCategory,
+        splits,
+        tags: tagMap.get(r.id) ?? [],
+        notes: redactSensitivePatterns(r.notes),
+        status: r.status,
+        isInternalTransfer: Boolean(r.is_internal_transfer),
+        isPersonTransfer: Boolean(r.is_person_transfer),
+        userLocked: Boolean(r.user_locked),
+        source: r.source,
+        categorizedBy: r.categorized_by,
+      };
+    }),
   };
 }
 
@@ -623,10 +674,10 @@ export function getCashflowReport(
   }>(
     `SELECT
        substr(t.booking_date, 1, 7) AS month,
-       COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount_base ELSE 0 END), 0) AS income,
+       COALESCE(SUM(CASE WHEN t.amount > 0 AND t.is_non_cashflow_inflow = 0 THEN t.amount_base ELSE 0 END), 0) AS income,
        COALESCE(SUM(CASE WHEN t.amount < 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS expenses,
-       COUNT(*) AS tx_count
-     FROM transactions t
+       COUNT(DISTINCT t.transaction_id) AS tx_count
+     FROM v_transaction_lines t
      JOIN accounts a ON a.id = t.account_id
      JOIN entities e ON e.id = a.entity_id
      WHERE a.hidden = 0
@@ -646,8 +697,8 @@ export function getCashflowReport(
     `SELECT
        COALESCE(t.category, 'Uncategorized') AS category,
        COALESCE(SUM(ABS(t.amount_base)), 0) AS spent,
-       COUNT(*) AS tx_count
-     FROM transactions t
+       COUNT(DISTINCT t.transaction_id) AS tx_count
+     FROM v_transaction_lines t
      JOIN accounts a ON a.id = t.account_id
      JOIN entities e ON e.id = a.entity_id
      WHERE a.hidden = 0
@@ -666,10 +717,10 @@ export function getCashflowReport(
     tx_count: number;
   }>(
     `SELECT
-       COALESCE(t.merchant_name, 'Unknown') AS merchant,
+       COALESCE(t.cleaned_merchant, t.merchant_name, 'Unknown') AS merchant,
        COALESCE(SUM(ABS(t.amount_base)), 0) AS spent,
-       COUNT(*) AS tx_count
-     FROM transactions t
+       COUNT(DISTINCT t.transaction_id) AS tx_count
+     FROM v_transaction_lines t
      JOIN accounts a ON a.id = t.account_id
      JOIN entities e ON e.id = a.entity_id
      WHERE a.hidden = 0
@@ -677,7 +728,7 @@ export function getCashflowReport(
        AND t.amount < 0
        AND t.amount_base IS NOT NULL
        AND t.is_internal_transfer = 0${scopeClause}
-     GROUP BY COALESCE(t.merchant_name, 'Unknown')
+     GROUP BY COALESCE(t.cleaned_merchant, t.merchant_name, 'Unknown')
      ORDER BY spent DESC
      LIMIT 15`,
     [dateFrom, dateTo, ...scope.params]
@@ -756,7 +807,7 @@ export function getCashflowReport(
          COALESCE(t.category, 'Uncategorized') AS category,
          substr(t.booking_date, 1, 7) AS month,
          COALESCE(SUM(ABS(t.amount_base)), 0) AS spent
-       FROM transactions t
+       FROM v_transaction_lines t
        JOIN accounts a ON a.id = t.account_id
        JOIN entities e ON e.id = a.entity_id
        WHERE a.hidden = 0
@@ -1041,7 +1092,7 @@ const DEFAULT_CATEGORIES = [
 export function listKnownCategories(db: BankDatabase): string[] {
   const txCats = db.all<{ category: string }>(
     `SELECT DISTINCT t.category
-     FROM transactions t
+     FROM v_transaction_lines t
      JOIN accounts a ON a.id = t.account_id
      WHERE a.hidden = 0 AND t.category IS NOT NULL AND TRIM(t.category) != ''`
   );
@@ -1053,6 +1104,7 @@ export function listKnownCategories(db: BankDatabase): string[] {
     ...txCats.map((r) => r.category),
     ...ruleCats.map((r) => r.category),
     ...DEFAULT_CATEGORIES,
+    "Transfers to people",
   ]) {
     const clean = raw.trim();
     if (!clean) continue;
@@ -1088,13 +1140,13 @@ export function getEntityPeriodBreakdown(
        e.color AS entity_color,
        e.country AS entity_country,
        e.tax_id AS entity_tax_id,
-       COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount_base ELSE 0 END), 0) AS income,
+       COALESCE(SUM(CASE WHEN t.amount > 0 AND t.is_non_cashflow_inflow = 0 THEN t.amount_base ELSE 0 END), 0) AS income,
        COALESCE(SUM(CASE WHEN t.amount < 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS expenses,
-       COUNT(t.id) AS tx_count,
-       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.category IS NULL THEN 1 ELSE 0 END), 0) AS uncategorized_count
+       COUNT(DISTINCT t.transaction_id) AS tx_count,
+       COUNT(DISTINCT CASE WHEN t.transaction_id IS NOT NULL AND t.category IS NULL THEN t.transaction_id END) AS uncategorized_count
      FROM entities e
      LEFT JOIN accounts a ON a.entity_id = e.id AND a.hidden = 0
-     LEFT JOIN transactions t
+     LEFT JOIN v_transaction_lines t
        ON t.account_id = a.id
       AND t.booking_date >= ?
       AND t.booking_date <= ?

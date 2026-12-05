@@ -237,8 +237,8 @@ export function evaluateBudgets(
     let row: { spent: number; cnt: number } | undefined;
     if (b.target_type === "total") {
       row = db.get<{ spent: number; cnt: number }>(
-        `SELECT COALESCE(SUM(ABS(t.amount_base)), 0) AS spent, COUNT(*) AS cnt
-         FROM transactions t
+        `SELECT COALESCE(SUM(ABS(t.amount_base)), 0) AS spent, COUNT(DISTINCT t.transaction_id) AS cnt
+         FROM v_transaction_lines t
          JOIN accounts a ON a.id = t.account_id
          JOIN entities e ON e.id = a.entity_id
          WHERE a.hidden = 0
@@ -250,8 +250,8 @@ export function evaluateBudgets(
       );
     } else if (b.target_type === "category") {
       row = db.get<{ spent: number; cnt: number }>(
-        `SELECT COALESCE(SUM(ABS(t.amount_base)), 0) AS spent, COUNT(*) AS cnt
-         FROM transactions t
+        `SELECT COALESCE(SUM(ABS(t.amount_base)), 0) AS spent, COUNT(DISTINCT t.transaction_id) AS cnt
+         FROM v_transaction_lines t
          JOIN accounts a ON a.id = t.account_id
          JOIN entities e ON e.id = a.entity_id
          WHERE a.hidden = 0
@@ -264,8 +264,8 @@ export function evaluateBudgets(
       );
     } else if (b.target_type === "tag") {
       row = db.get<{ spent: number; cnt: number }>(
-        `SELECT COALESCE(SUM(ABS(t.amount_base)), 0) AS spent, COUNT(*) AS cnt
-         FROM transactions t
+        `SELECT COALESCE(SUM(ABS(t.amount_base)), 0) AS spent, COUNT(DISTINCT t.transaction_id) AS cnt
+         FROM v_transaction_lines t
          JOIN accounts a ON a.id = t.account_id
          JOIN entities e ON e.id = a.entity_id
          WHERE a.hidden = 0
@@ -275,7 +275,7 @@ export function evaluateBudgets(
            AND t.is_internal_transfer = 0
            AND EXISTS (
              SELECT 1 FROM transaction_tags tt
-             WHERE tt.transaction_id = t.id AND LOWER(tt.tag) = LOWER(?)
+             WHERE tt.transaction_id = t.transaction_id AND LOWER(tt.tag) = LOWER(?)
            )${entityWhere}`,
         [monthStart, monthEnd, b.target_value ?? "", ...extraParams]
       );

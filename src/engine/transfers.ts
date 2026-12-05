@@ -42,6 +42,7 @@ export function detectInternalTransfers(db: BankDatabase): {
        AND t.status != 'pending'
        AND t.is_internal_transfer = 0
        AND t.transfer_pair_id IS NULL
+       AND t.user_locked = 0
        AND (
          t.categorized_by IS NULL
          OR (t.categorized_by NOT IN ('manual', 'ai') AND t.categorized_by NOT LIKE 'rule:%')
@@ -130,6 +131,7 @@ export function detectInternalTransfers(db: BankDatabase): {
     const stmt = db.db.prepare(
       `UPDATE transactions
        SET is_internal_transfer = 1,
+           is_person_transfer = 0,
            transfer_pair_id = ?,
            category = 'Internal Transfer',
            categorized_by = 'auto_transfer',

@@ -533,6 +533,18 @@ export function deleteEntity(
       existing.id,
     ]);
 
+    // Remove entity-scoped drift/income alerts (avoid dedup_key noise) and reassign other alerts to personal
+    db.run(
+      `DELETE FROM financial_alerts
+       WHERE entity_id = ? AND kind IN ('category_drift', 'income_drop')`,
+      [existing.id]
+    );
+    db.run(
+      `UPDATE financial_alerts SET entity_id = ? WHERE entity_id = ?`,
+      [DEFAULT_ENTITY_ID, existing.id]
+    );
+    db.run(`DELETE FROM entity_settings WHERE entity_id = ?`, [existing.id]);
+
     db.run(`DELETE FROM entities WHERE id = ?`, [existing.id]);
     clearCrossEntityAutoTransfers(db);
   });

@@ -1,4 +1,5 @@
 import type { BankDatabase, RuleRow, TransactionRow } from "../db/database.js";
+import { matchesDayOfMonthWithTolerance } from "../utils/dates.js";
 
 export interface RuleInput {
   name: string;
@@ -10,6 +11,9 @@ export interface RuleInput {
   matchDirection?: "debit" | "credit" | "any";
   minAmount?: number | null;
   maxAmount?: number | null;
+  matchDayOfMonth?: number | null;
+  dayTolerance?: number;
+  forPersonTransfer?: boolean;
   setCategory?: string | null;
   addTags?: string[];
   setInternalTransfer?: boolean | null;
@@ -160,18 +164,29 @@ export function ruleMatchesTransaction(rule: RuleRow, tx: TransactionRow): boole
   if (rule.max_amount !== null && absAmount > rule.max_amount) return false;
 
   if (
+    rule.match_day_of_month !== null &&
+    !matchesDayOfMonthWithTolerance(tx.booking_date, rule.match_day_of_month, rule.day_tolerance ?? 2)
+  ) {
+    return false;
+  }
+
+  if (tx.is_person_transfer === 1 && rule.allow_on_person_transfer === 0) {
+    return false;
+  }
+
+  if (
     rule.match_merchant &&
     !matchesPattern(tx.merchant_name, rule.match_merchant) &&
     !matchesPattern(tx.description, rule.match_merchant)
   ) {
     return false;
   }
-  if (
-    rule.match_description &&
-    !matchesPattern(tx.description, rule.match_description) &&
-    !matchesPattern(tx.merchant_name, rule.match_description)
-  ) {
-    return false;
+  if (rule.match_description) {
+    // On person transfers, strictly match payment description/reference (NEVER fall back to recipient merchant_name!)
+    const descMatch = matchesPattern(tx.description, rule.match_description);
+    const merchFallback =
+      tx.is_person_transfer === 1 ? false : matchesPattern(tx.merchant_name, rule.match_description);
+    if (!descMatch && !merchFallback) return false;
   }
 
   return Boolean(
@@ -179,8 +194,46 @@ export function ruleMatchesTransaction(rule: RuleRow, tx: TransactionRow): boole
       rule.match_description ||
       rule.match_account_id ||
       rule.min_amount !== null ||
-      rule.max_amount !== null
+      rule.max_amount !== null ||
+      rule.match_day_of_month !== null
   );
+}
+
+function normalizePatternCore(p: string | null | undefined): string {
+  if (!p) return "";
+  return p
+    .trim()
+    .replace(/^\/+|\/+[gimsuy]*$/g, "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function ruleQualifiesForPersonTransfer(input: RuleInput): boolean {
+  const descCore = normalizePatternCore(input.matchDescription);
+  const merchCore = normalizePatternCore(input.matchMerchant);
+
+  // Specific payment reference keyword distinct from the recipient name
+  const hasDistinctRefKeyword =
+    descCore.length >= 2 &&
+    (!merchCore || (descCore !== merchCore && !merchCore.includes(descCore) && !descCore.includes(merchCore)));
+
+  // Fixed amount (tight band) + fixed day of month
+  const hasFixedAmountAndDay =
+    input.minAmount !== undefined &&
+    input.minAmount !== null &&
+    input.maxAmount !== undefined &&
+    input.maxAmount !== null &&
+    input.maxAmount >= input.minAmount &&
+    input.maxAmount - input.minAmount <= Math.max(2, input.minAmount * 0.05) &&
+    input.matchDayOfMonth !== undefined &&
+    input.matchDayOfMonth !== null &&
+    input.matchDayOfMonth >= 1 &&
+    input.matchDayOfMonth <= 31;
+
+  return hasDistinctRefKeyword || hasFixedAmountAndDay;
 }
 
 export function seedStarterRulesIfEmpty(db: BankDatabase): number {
@@ -203,12 +256,45 @@ export function createRule(db: BankDatabase, input: RuleInput): RuleRow {
     .map((t) => t.trim().toLowerCase())
     .filter(Boolean);
 
+  if (
+    input.matchDayOfMonth !== undefined &&
+    input.matchDayOfMonth !== null &&
+    (!Number.isInteger(input.matchDayOfMonth) || input.matchDayOfMonth < 1 || input.matchDayOfMonth > 31)
+  ) {
+    throw new Error("matchDayOfMonth must be an integer between 1 and 31.");
+  }
+
+  // Check if rule targets a recipient that appears on existing person-transfer transactions
+  const allowOnPerson = ruleQualifiesForPersonTransfer(input);
+  let targetsExistingPerson = Boolean(input.forPersonTransfer);
+  if (!targetsExistingPerson && (input.matchMerchant || input.matchDescription)) {
+    const matcher = compileSafePattern(input.matchMerchant ?? input.matchDescription);
+    if (matcher) {
+      const personTxs = db.all<{ merchant_name: string | null; description: string | null }>(
+        `SELECT DISTINCT merchant_name, description
+         FROM transactions
+         WHERE is_person_transfer = 1 AND is_internal_transfer = 0
+         LIMIT 500`
+      );
+      if (personTxs.some((p) => matcher(p.merchant_name) || matcher(p.description))) {
+        targetsExistingPerson = true;
+      }
+    }
+  }
+
+  if (targetsExistingPerson && !allowOnPerson) {
+    throw new Error(
+      "Transfers to people cannot be auto-categorized by recipient name alone. Add a specific payment reference keyword (matchDescription distinct from recipient name) OR a fixed amount (minAmount/maxAmount) plus fixed day of month (matchDayOfMonth)."
+    );
+  }
+
   const res = db.run(
     `INSERT INTO rules (
       name, priority, enabled, match_merchant, match_description, match_account_id,
-      match_direction, min_amount, max_amount, set_category, add_tags_json,
+      match_direction, min_amount, max_amount, match_day_of_month, day_tolerance,
+      allow_on_person_transfer, set_category, add_tags_json,
       set_internal_transfer, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       input.name.trim(),
       input.priority ?? 100,
@@ -219,6 +305,9 @@ export function createRule(db: BankDatabase, input: RuleInput): RuleRow {
       input.matchDirection ?? "any",
       input.minAmount ?? null,
       input.maxAmount ?? null,
+      input.matchDayOfMonth ?? null,
+      input.dayTolerance ?? 2,
+      allowOnPerson ? 1 : 0,
       input.setCategory ?? null,
       JSON.stringify(tags),
       input.setInternalTransfer === undefined || input.setInternalTransfer === null
@@ -285,6 +374,9 @@ export function applyRules(
 
   db.transaction(() => {
     for (const tx of txs) {
+      // User-locked marks/splits are NEVER overwritten by automatic categorization
+      if (tx.user_locked === 1) continue;
+
       const isProtected =
         !options.overwriteManual &&
         (tx.categorized_by === "manual" ||
@@ -294,6 +386,7 @@ export function applyRules(
 
       for (const { rule, tags, merchantMatcher, descMatcher } of compiledRules) {
         if (!rule.enabled) continue;
+        if (tx.is_person_transfer === 1 && rule.allow_on_person_transfer === 0) continue;
         if (rule.match_account_id && tx.account_id !== rule.match_account_id) continue;
         if (rule.match_direction === "debit" && tx.amount >= 0) continue;
         if (rule.match_direction === "credit" && tx.amount <= 0) continue;
@@ -301,25 +394,35 @@ export function applyRules(
         if (rule.min_amount !== null && absAmount < rule.min_amount) continue;
         if (rule.max_amount !== null && absAmount > rule.max_amount) continue;
         if (
+          rule.match_day_of_month !== null &&
+          !matchesDayOfMonthWithTolerance(
+            tx.booking_date,
+            rule.match_day_of_month,
+            rule.day_tolerance ?? 2
+          )
+        ) {
+          continue;
+        }
+        if (
           merchantMatcher &&
           !merchantMatcher(tx.merchant_name) &&
           !merchantMatcher(tx.description)
         ) {
           continue;
         }
-        if (
-          descMatcher &&
-          !descMatcher(tx.description) &&
-          !descMatcher(tx.merchant_name)
-        ) {
-          continue;
+        if (descMatcher) {
+          // On person transfers, strictly match payment description/reference (never merchant_name!)
+          const descOk = descMatcher(tx.description);
+          const merchFallback = tx.is_person_transfer === 1 ? false : descMatcher(tx.merchant_name);
+          if (!descOk && !merchFallback) continue;
         }
         const hasPredicate = Boolean(
           rule.match_merchant ||
             rule.match_description ||
             rule.match_account_id ||
             rule.min_amount !== null ||
-            rule.max_amount !== null
+            rule.max_amount !== null ||
+            rule.match_day_of_month !== null
         );
         if (!hasPredicate) continue;
 
@@ -370,10 +473,17 @@ export interface TagTransactionUpdate {
 export function tagTransactions(
   db: BankDatabase,
   updates: TagTransactionUpdate[]
-): { updated: number; notFound: string[] } {
+): {
+  updated: number;
+  notFound: string[];
+  skippedLocked: string[];
+  skippedPersonTransfer: string[];
+} {
   const now = db.nowIso();
   let updated = 0;
   const notFound: string[] = [];
+  const skippedLocked: string[] = [];
+  const skippedPersonTransfer: string[] = [];
 
   db.transaction(() => {
     for (const u of updates) {
@@ -386,6 +496,18 @@ export function tagTransactions(
         continue;
       }
 
+      const source = u.source ?? "ai";
+
+      // AI batch-tagging must NEVER overwrite a user-locked mark or guess on unmarked transfers to people
+      if (source === "ai" && existing.user_locked === 1) {
+        skippedLocked.push(u.transactionId);
+        continue;
+      }
+      if (source === "ai" && existing.is_person_transfer === 1 && u.category !== undefined) {
+        skippedPersonTransfer.push(u.transactionId);
+        continue;
+      }
+
       const category = u.category !== undefined ? u.category : existing.category;
       const notes = u.notes !== undefined ? u.notes : existing.notes;
       const isInternal =
@@ -394,16 +516,23 @@ export function tagTransactions(
             ? 1
             : 0
           : existing.is_internal_transfer;
-      const categorizedBy = u.source ?? "ai";
+      const categorizedBy = source;
+      const nextUserLocked = source === "manual" ? 1 : existing.user_locked;
       const unmarkingPair =
         u.isInternalTransfer === false && Boolean(existing.transfer_pair_id);
       const nextPairId = unmarkingPair ? null : existing.transfer_pair_id;
 
+      // Manual single-category update clears prior splits so splits never silently shadow the new category
+      if (source === "manual" && u.category !== undefined) {
+        db.run(`DELETE FROM transaction_splits WHERE transaction_id = ?`, [u.transactionId]);
+      }
+
       db.run(
         `UPDATE transactions
-         SET category = ?, notes = ?, is_internal_transfer = ?, transfer_pair_id = ?, categorized_by = ?, updated_at = ?
+         SET category = ?, notes = ?, is_internal_transfer = ?, transfer_pair_id = ?,
+             categorized_by = ?, user_locked = ?, updated_at = ?
          WHERE id = ?`,
-        [category, notes, isInternal, nextPairId, categorizedBy, now, u.transactionId]
+        [category, notes, isInternal, nextPairId, categorizedBy, nextUserLocked, now, u.transactionId]
       );
 
       // Symmetrically unmark the paired leg so unmarking one side never leaves an orphan hidden leg
@@ -430,5 +559,5 @@ export function tagTransactions(
     }
   });
 
-  return { updated, notFound };
+  return { updated, notFound, skippedLocked, skippedPersonTransfer };
 }

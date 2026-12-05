@@ -6,6 +6,12 @@ import { LocalAuthCallbackServer } from "./cli/auth-callback.js";
 import type { AppConfig } from "./config.js";
 import type { AccountRow, BankDatabase, ConnectionRow } from "./db/database.js";
 import {
+  acknowledgeAlert,
+  listFinancialAlerts,
+  type AlertKind,
+  type AlertStatus,
+} from "./engine/alerts.js";
+import {
   detectRecurringExpenses,
   getCashflowReport,
   getMoneyFlowReport,
@@ -23,11 +29,13 @@ import {
   buildAgentContextSummary,
   buildEntityScope,
   createEntity,
+  DEFAULT_ENTITY_ID,
   deleteEntity,
   listEntities,
   resolveEntity,
   updateEntity,
 } from "./engine/entities.js";
+import { listUnmarkedTransfers, markTransaction } from "./engine/marking.js";
 import {
   applyRules,
   createRule,
@@ -139,6 +147,56 @@ export function createBankMcpServer(
       scope.params
     );
     return new Set(rows.map((r) => r.id));
+  };
+
+  /**
+   * Resolves the target entity ID for write tools while strictly enforcing locked token scopes
+   * (including multi-entity locks like `entityScope = 'business'`).
+   */
+  const resolveWritableEntityId = (requestedEntity?: string | null): string => {
+    const allowedIds = getLockedEntityIds();
+    const raw = requestedEntity?.trim();
+    if (allowedIds) {
+      if (raw) {
+        const resolved = resolveEntity(ctx.db, raw);
+        if (!resolved) {
+          throw new Error(`Entity not found: '${raw}'.`);
+        }
+        if (!allowedIds.has(resolved.id)) {
+          throw new Error(
+            `Access denied: entity '${resolved.name}' (${resolved.id}) is outside this agent token's entity scope.`
+          );
+        }
+        return resolved.id;
+      }
+      if (allowedIds.size === 1) {
+        return Array.from(allowedIds)[0];
+      }
+      throw new Error(
+        `This agent token covers multiple entities (${Array.from(allowedIds).join(", ")}). Pass an explicit 'entity' parameter.`
+      );
+    }
+
+    if (!raw || raw.toLowerCase() === "personal") {
+      return DEFAULT_ENTITY_ID;
+    }
+    const resolved = resolveEntity(ctx.db, raw);
+    if (!resolved) {
+      throw new Error(`Entity not found: '${raw}'.`);
+    }
+    return resolved.id;
+  };
+
+  /**
+   * Verifies that a record owned by `recordEntityId` is within the token's entity scope.
+   */
+  const assertEntityAccess = (recordEntityId: string, resourceLabel = "record"): void => {
+    const allowedIds = getLockedEntityIds();
+    if (allowedIds && !allowedIds.has(recordEntityId)) {
+      throw new Error(
+        `Access denied: ${resourceLabel} is outside this agent token's entity scope.`
+      );
+    }
   };
 
   const audited = <TArgs, TRes>(
@@ -600,6 +658,88 @@ export function createBankMcpServer(
     })
   );
 
+  server.registerTool(
+    "unmarked_transfers",
+    {
+      title: "List Unmarked Transfers to People",
+      description:
+        "Returns person-to-person transfers that have not yet been categorized or split. Ask the user what each transfer was for instead of guessing, then use mark_transaction.",
+      inputSchema: {
+        entity: z
+          .string()
+          .optional()
+          .describe("Optional entity filter ('all', 'personal', 'business', entity ID/name, or country code)."),
+        limit: z.number().int().min(1).max(200).optional().describe("Max items to return (default 50)."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    audited("unmarked_transfers", async ({ entity, limit }: { entity?: string; limit?: number }) => {
+      return jsonText(
+        listUnmarkedTransfers(ctx.db, {
+          entity: effectiveEntity(entity),
+          limit,
+        })
+      );
+    })
+  );
+
+  server.registerTool(
+    "list_alerts",
+    {
+      title: "List Financial Alerts",
+      description:
+        "Returns deduplicated alerts across subscriptions, trials, debts, spending drift, income drops, wish list affordability, and statement import reconciliation.",
+      inputSchema: {
+        entity: z.string().optional().describe("Optional entity scope."),
+        status: z.enum(["open", "acknowledged", "dismissed", "all"]).optional().describe("Default 'open'."),
+        kind: z
+          .enum([
+            "new_subscription",
+            "price_increase",
+            "trial_converted",
+            "renewal_reminder",
+            "duplicate_service",
+            "debt_missed_payment",
+            "debt_amount_changed",
+            "category_drift",
+            "income_drop",
+            "wish_affordable",
+            "import_balance_mismatch",
+            "import_needs_review",
+          ])
+          .optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    audited(
+      "list_alerts",
+      async ({
+        entity,
+        status,
+        kind,
+        limit,
+      }: {
+        entity?: string;
+        status?: AlertStatus | "all";
+        kind?: AlertKind;
+        limit?: number;
+      }) => {
+        const alerts = listFinancialAlerts(ctx.db, {
+          entity: effectiveEntity(entity),
+          status,
+          kind,
+          limit,
+        });
+        return jsonText({
+          securityNotice: UNTRUSTED_BANK_DATA_WARNING,
+          count: alerts.length,
+          alerts,
+        });
+      }
+    )
+  );
+
   // Stop here for strictly read-only remote agents!
   if (!allowLedgerWrites) {
     return server;
@@ -885,6 +1025,113 @@ export function createBankMcpServer(
   );
 
   server.registerTool(
+    "mark_transaction",
+    {
+      title: "Mark or Split a Single Transaction",
+      description:
+        "Marks a single transaction with a user-confirmed category and note, OR splits one payment across multiple categories (amounts must sum to the transaction total). Applies strictly to that one transaction and locks it (user_locked=1) so automatic categorization and later imports never overwrite it.",
+      inputSchema: {
+        id: z.string().min(1).describe("Transaction ID."),
+        category: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("Single category name (omit when using splits; pass null to clear)."),
+        note: z.string().nullable().optional().describe("Optional note explaining what the payment was for."),
+        splits: z
+          .array(
+            z.object({
+              category: z.string().min(1).describe("Category for this portion."),
+              amount: z.number().positive().describe("Positive amount in the transaction's native currency."),
+              note: z.string().nullable().optional().describe("Optional note for this split line."),
+            })
+          )
+          .min(2)
+          .optional()
+          .describe("Split one transaction across 2+ categories. Positive amounts must sum to abs(transaction.amount)."),
+        isInternalTransfer: z.boolean().optional(),
+        isPersonTransfer: z
+          .boolean()
+          .optional()
+          .describe("Override whether this transaction is classified as a transfer to a person."),
+        isOneOff: z
+          .boolean()
+          .optional()
+          .describe("Mark true to isolate as a large one-off payment in spending baselines."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    audited(
+      "mark_transaction",
+      async (args: {
+        id: string;
+        category?: string | null;
+        note?: string | null;
+        splits?: Array<{ category: string; amount: number; note?: string | null }>;
+        isInternalTransfer?: boolean;
+        isPersonTransfer?: boolean;
+        isOneOff?: boolean;
+      }) => {
+        try {
+          const row = ctx.db.get<{ entity_id: string }>(
+            `SELECT a.entity_id
+             FROM transactions t
+             JOIN accounts a ON a.id = t.account_id
+             WHERE t.id = ?`,
+            [args.id]
+          );
+          if (!row) {
+            return errorResult(`Transaction not found: ${args.id}`);
+          }
+          assertEntityAccess(row.entity_id, `transaction '${args.id}'`);
+          const res = markTransaction(ctx.db, {
+            transactionId: args.id,
+            category: args.category,
+            note: args.note,
+            splits: args.splits,
+            isInternalTransfer: args.isInternalTransfer,
+            isPersonTransfer: args.isPersonTransfer,
+            isOneOff: args.isOneOff,
+          });
+          return jsonText(res);
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    )
+  );
+
+  server.registerTool(
+    "acknowledge_alert",
+    {
+      title: "Acknowledge or Dismiss Alert",
+      description: "Marks an open financial alert as acknowledged or dismissed.",
+      inputSchema: {
+        id: z.string().min(1).describe("Alert ID (e.g. 'alert_...')."),
+        status: z.enum(["acknowledged", "dismissed"]).optional().describe("Default 'acknowledged'."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    audited(
+      "acknowledge_alert",
+      async ({ id, status }: { id: string; status?: "acknowledged" | "dismissed" }) => {
+        try {
+          const existing = ctx.db.get<{ entity_id: string }>(
+            `SELECT entity_id FROM financial_alerts WHERE id = ?`,
+            [id]
+          );
+          if (!existing) return errorResult(`Alert not found: ${id}`);
+          assertEntityAccess(existing.entity_id, `alert '${id}'`);
+          const updated = acknowledgeAlert(ctx.db, id, status ?? "acknowledged");
+          return jsonText({ updated: Boolean(updated), alert: updated });
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    )
+  );
+
+  server.registerTool(
     "manage_rules",
     {
       title: "Manage Auto-Categorization Rules",
@@ -907,6 +1154,16 @@ export function createBankMcpServer(
             matchDirection: z.enum(["debit", "credit", "any"]).optional(),
             minAmount: z.number().nullable().optional(),
             maxAmount: z.number().nullable().optional(),
+            matchDayOfMonth: z
+              .number()
+              .int()
+              .min(1)
+              .max(31)
+              .nullable()
+              .optional()
+              .describe("Fixed day of month (1..31, matched with ±dayTolerance days). Required with fixed amount for person-transfer rules without a reference keyword."),
+            dayTolerance: z.number().int().min(0).max(7).optional().describe("Day-of-month tolerance (default 2)."),
+            forPersonTransfer: z.boolean().optional(),
             setCategory: z.string().nullable().optional(),
             addTags: z.array(z.string()).optional(),
             setInternalTransfer: z.boolean().nullable().optional(),
@@ -932,9 +1189,13 @@ export function createBankMcpServer(
       }
       if (action === "create") {
         if (!rule) return errorResult("Missing 'rule' object for action='create'.");
-        const created = createRule(ctx.db, rule);
-        const applied = applyRules(ctx.db);
-        return jsonText({ created, applied });
+        try {
+          const created = createRule(ctx.db, rule);
+          const applied = applyRules(ctx.db);
+          return jsonText({ created, applied });
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
       }
       if (action === "delete") {
         if (ruleId === undefined) {

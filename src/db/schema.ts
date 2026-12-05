@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   is_primary INTEGER NOT NULL DEFAULT 0,
   notes TEXT,
   include_in_net_worth INTEGER NOT NULL DEFAULT 1,
+  include_in_available_cash INTEGER,
   hidden INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -68,6 +69,8 @@ CREATE TABLE IF NOT EXISTS transactions (
   base_currency TEXT NOT NULL DEFAULT 'RON',
   fx_rate REAL,
   merchant_name TEXT,
+  cleaned_merchant TEXT,
+  merchant_key TEXT,
   description TEXT,
   status TEXT NOT NULL DEFAULT 'booked',
   category TEXT,
@@ -75,6 +78,23 @@ CREATE TABLE IF NOT EXISTS transactions (
   is_internal_transfer INTEGER NOT NULL DEFAULT 0,
   transfer_pair_id TEXT,
   categorized_by TEXT,
+  source TEXT NOT NULL DEFAULT 'open_banking',
+  import_id TEXT,
+  ob_deterministic_id TEXT,
+  user_locked INTEGER NOT NULL DEFAULT 0,
+  is_person_transfer INTEGER NOT NULL DEFAULT 0,
+  is_one_off INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS transaction_splits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  transaction_id TEXT NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  category TEXT NOT NULL,
+  amount REAL NOT NULL,
+  amount_base REAL,
+  note TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -96,6 +116,9 @@ CREATE TABLE IF NOT EXISTS rules (
   match_direction TEXT NOT NULL DEFAULT 'any',
   min_amount REAL,
   max_amount REAL,
+  match_day_of_month INTEGER,
+  day_tolerance INTEGER NOT NULL DEFAULT 2,
+  allow_on_person_transfer INTEGER NOT NULL DEFAULT 0,
   set_category TEXT,
   add_tags_json TEXT NOT NULL DEFAULT '[]',
   set_internal_transfer INTEGER,
@@ -170,12 +193,41 @@ CREATE TABLE IF NOT EXISTS agent_audit_log (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS entity_settings (
+  entity_id TEXT PRIMARY KEY REFERENCES entities(id) ON DELETE CASCADE,
+  safety_buffer_amount REAL NOT NULL DEFAULT 0,
+  safety_buffer_currency TEXT NOT NULL DEFAULT 'RON',
+  expected_payday_day INTEGER,
+  cash_wallet_enabled INTEGER NOT NULL DEFAULT 0,
+  last_briefing_at TEXT,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS financial_alerts (
+  id TEXT PRIMARY KEY,
+  entity_id TEXT NOT NULL DEFAULT 'personal' REFERENCES entities(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'info',
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  related_type TEXT,
+  related_id TEXT,
+  dedup_key TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'open',
+  metadata_json TEXT,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_accounts_connection ON accounts(connection_id);
 CREATE INDEX IF NOT EXISTS idx_tx_booking_date ON transactions(booking_date DESC);
 CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, booking_date DESC);
 CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions(category);
 CREATE INDEX IF NOT EXISTS idx_tx_internal ON transactions(is_internal_transfer);
 CREATE INDEX IF NOT EXISTS idx_tx_tags_tag ON transaction_tags(tag);
+CREATE INDEX IF NOT EXISTS idx_tx_splits_tx_cat ON transaction_splits(transaction_id, category);
+CREATE INDEX IF NOT EXISTS idx_tx_splits_cat ON transaction_splits(category);
 CREATE INDEX IF NOT EXISTS idx_fx_lookup ON fx_rates(from_currency, to_currency, rate_date DESC);
 CREATE INDEX IF NOT EXISTS idx_agent_audit_created ON agent_audit_log(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_alerts_entity_status ON financial_alerts(entity_id, status, created_at DESC);
 `;

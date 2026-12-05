@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { isLikelyPersonTransfer, normalizeMerchant } from "../engine/merchants.js";
 import { extractLast4, sanitizeBankText } from "../security/sanitize.js";
 import { SCHEMA_SQL } from "./schema.js";
 
@@ -51,6 +52,7 @@ export interface AccountRow {
   is_primary: number;
   notes: string | null;
   include_in_net_worth: number;
+  include_in_available_cash: number | null;
   hidden: number;
   created_at: string;
   updated_at: string;
@@ -68,6 +70,8 @@ export interface TransactionRow {
   base_currency: string;
   fx_rate: number | null;
   merchant_name: string | null;
+  cleaned_merchant: string | null;
+  merchant_key: string | null;
   description: string | null;
   status: string;
   category: string | null;
@@ -75,6 +79,12 @@ export interface TransactionRow {
   is_internal_transfer: number;
   transfer_pair_id: string | null;
   categorized_by: string | null;
+  source: string;
+  import_id: string | null;
+  ob_deterministic_id: string | null;
+  user_locked: number;
+  is_person_transfer: number;
+  is_one_off: number;
   created_at: string;
   updated_at: string;
 }
@@ -90,10 +100,23 @@ export interface RuleRow {
   match_direction: string;
   min_amount: number | null;
   max_amount: number | null;
+  match_day_of_month: number | null;
+  day_tolerance: number;
+  allow_on_person_transfer: number;
   set_category: string | null;
   add_tags_json: string;
   set_internal_transfer: number | null;
   created_at: string;
+  updated_at: string;
+}
+
+export interface EntitySettingsRow {
+  entity_id: string;
+  safety_buffer_amount: number;
+  safety_buffer_currency: string;
+  expected_payday_day: number | null;
+  cash_wallet_enabled: number;
+  last_briefing_at: string | null;
   updated_at: string;
 }
 
@@ -228,6 +251,46 @@ export class BankDatabase {
     if (!this.hasColumn("accounts", "notes")) {
       this.db.exec(`ALTER TABLE accounts ADD COLUMN notes TEXT`);
     }
+    if (!this.hasColumn("accounts", "include_in_available_cash")) {
+      this.db.exec(`ALTER TABLE accounts ADD COLUMN include_in_available_cash INTEGER`);
+    }
+
+    // Phase 1 truth-layer columns on transactions
+    if (!this.hasColumn("transactions", "cleaned_merchant")) {
+      this.db.exec(`ALTER TABLE transactions ADD COLUMN cleaned_merchant TEXT`);
+    }
+    if (!this.hasColumn("transactions", "merchant_key")) {
+      this.db.exec(`ALTER TABLE transactions ADD COLUMN merchant_key TEXT`);
+    }
+    if (!this.hasColumn("transactions", "source")) {
+      this.db.exec(`ALTER TABLE transactions ADD COLUMN source TEXT NOT NULL DEFAULT 'open_banking'`);
+    }
+    if (!this.hasColumn("transactions", "import_id")) {
+      this.db.exec(`ALTER TABLE transactions ADD COLUMN import_id TEXT`);
+    }
+    if (!this.hasColumn("transactions", "ob_deterministic_id")) {
+      this.db.exec(`ALTER TABLE transactions ADD COLUMN ob_deterministic_id TEXT`);
+    }
+    if (!this.hasColumn("transactions", "user_locked")) {
+      this.db.exec(`ALTER TABLE transactions ADD COLUMN user_locked INTEGER NOT NULL DEFAULT 0`);
+    }
+    if (!this.hasColumn("transactions", "is_person_transfer")) {
+      this.db.exec(`ALTER TABLE transactions ADD COLUMN is_person_transfer INTEGER NOT NULL DEFAULT 0`);
+    }
+    if (!this.hasColumn("transactions", "is_one_off")) {
+      this.db.exec(`ALTER TABLE transactions ADD COLUMN is_one_off INTEGER NOT NULL DEFAULT 0`);
+    }
+
+    // Phase 1 P2P rule guard columns on rules
+    if (!this.hasColumn("rules", "match_day_of_month")) {
+      this.db.exec(`ALTER TABLE rules ADD COLUMN match_day_of_month INTEGER`);
+    }
+    if (!this.hasColumn("rules", "day_tolerance")) {
+      this.db.exec(`ALTER TABLE rules ADD COLUMN day_tolerance INTEGER NOT NULL DEFAULT 2`);
+    }
+    if (!this.hasColumn("rules", "allow_on_person_transfer")) {
+      this.db.exec(`ALTER TABLE rules ADD COLUMN allow_on_person_transfer INTEGER NOT NULL DEFAULT 0`);
+    }
 
     if (!this.hasColumn("budgets", "entity_id")) {
       this.db.exec(
@@ -247,6 +310,121 @@ export class BankDatabase {
       CREATE INDEX IF NOT EXISTS idx_accounts_entity ON accounts(entity_id);
       CREATE INDEX IF NOT EXISTS idx_accounts_ident_hash ON accounts(identification_hash);
       CREATE INDEX IF NOT EXISTS idx_budgets_entity ON budgets(entity_id);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_acct_ob_id
+        ON transactions(account_id, ob_deterministic_id)
+        WHERE ob_deterministic_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_tx_acct_ext_id
+        ON transactions(account_id, external_id)
+        WHERE external_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_tx_merchant_key ON transactions(merchant_key);
+      CREATE INDEX IF NOT EXISTS idx_tx_person_transfer ON transactions(is_person_transfer);
+      UPDATE transactions SET source = 'csv' WHERE account_id LIKE 'csv:%' AND source = 'open_banking';
+      UPDATE transactions SET user_locked = 1 WHERE categorized_by = 'manual' AND user_locked = 0;
+    `);
+
+    // Backfill cleaned_merchant, merchant_key, and is_person_transfer on legacy rows
+    const unnormalized = this.all<{
+      id: string;
+      merchant_name: string | null;
+      description: string | null;
+      is_internal_transfer: number;
+      amount: number;
+    }>(
+      `SELECT id, merchant_name, description, is_internal_transfer, amount
+       FROM transactions
+       WHERE merchant_key IS NULL`
+    );
+    if (unnormalized.length > 0) {
+      this.transaction(() => {
+        const stmt = this.db.prepare(
+          `UPDATE transactions
+           SET cleaned_merchant = ?, merchant_key = ?, is_person_transfer = ?
+           WHERE id = ?`
+        );
+        for (const r of unnormalized) {
+          const norm = normalizeMerchant(r.merchant_name, r.description);
+          const isPerson = isLikelyPersonTransfer({
+            merchantName: r.merchant_name,
+            description: r.description,
+            isInternalTransfer: r.is_internal_transfer,
+            amount: r.amount,
+          })
+            ? 1
+            : 0;
+          stmt.run(norm.cleanedMerchant, norm.merchantKey, isPerson, r.id);
+        }
+      });
+    }
+
+    // Ensure Single-Truth v_transaction_lines view is created AFTER all column migrations
+    this.db.exec(`
+      DROP VIEW IF EXISTS v_transaction_lines;
+      CREATE VIEW v_transaction_lines AS
+      SELECT
+        t.id AS transaction_id,
+        s.id AS split_id,
+        t.account_id,
+        t.booking_date,
+        t.value_date,
+        s.amount AS amount,
+        t.currency,
+        s.amount_base AS amount_base,
+        t.base_currency,
+        t.merchant_name,
+        t.cleaned_merchant,
+        t.merchant_key,
+        t.description,
+        t.status,
+        s.category AS category,
+        COALESCE(s.note, t.notes) AS notes,
+        t.is_internal_transfer,
+        t.is_person_transfer,
+        t.user_locked,
+        t.source,
+        t.is_one_off,
+        CASE
+          WHEN t.source = 'cash_opening'
+            OR s.category IN ('Cash Received (Non-Income)', 'Cash Balance Adjustment') THEN 1
+          ELSE 0
+        END AS is_non_cashflow_inflow,
+        1 AS is_split
+      FROM transactions t
+      JOIN transaction_splits s ON s.transaction_id = t.id
+      UNION ALL
+      SELECT
+        t.id AS transaction_id,
+        NULL AS split_id,
+        t.account_id,
+        t.booking_date,
+        t.value_date,
+        t.amount AS amount,
+        t.currency,
+        t.amount_base AS amount_base,
+        t.base_currency,
+        t.merchant_name,
+        t.cleaned_merchant,
+        t.merchant_key,
+        t.description,
+        t.status,
+        CASE
+          WHEN t.category IS NOT NULL THEN t.category
+          WHEN t.is_person_transfer = 1 AND t.is_internal_transfer = 0 THEN 'Transfers to people'
+          ELSE NULL
+        END AS category,
+        t.notes,
+        t.is_internal_transfer,
+        t.is_person_transfer,
+        t.user_locked,
+        t.source,
+        t.is_one_off,
+        CASE
+          WHEN t.source = 'cash_opening'
+            OR t.category IN ('Cash Received (Non-Income)', 'Cash Balance Adjustment') THEN 1
+          ELSE 0
+        END AS is_non_cashflow_inflow,
+        0 AS is_split
+      FROM transactions t
+      WHERE NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id);
     `);
 
     // Recover any stale sync_runs stuck in 'running' for > 30 minutes (e.g. abrupt process kill)

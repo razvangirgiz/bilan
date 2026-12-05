@@ -414,10 +414,10 @@ export class SetupWizardServer {
     return {
       homeDir: this.config.homeDir,
       configured: this.ctx.enableBanking.isConfigured(),
-      banks: count(`SELECT COUNT(*) AS cnt FROM connections WHERE provider != 'csv'`),
+      banks: count(`SELECT COUNT(*) AS cnt FROM connections WHERE provider IN ('enable_banking', 'mock')`),
       banksNeedingAttention: count(
         `SELECT COUNT(*) AS cnt FROM connections
-         WHERE provider != 'csv' AND status IN ('expiring_soon', 'expired', 'error')`
+         WHERE provider IN ('enable_banking', 'mock') AND status IN ('expiring_soon', 'expired', 'error')`
       ),
       accounts: count(`SELECT COUNT(*) AS cnt FROM accounts WHERE hidden = 0`),
       transactions: count(
@@ -425,7 +425,7 @@ export class SetupWizardServer {
          JOIN accounts a ON a.id = t.account_id WHERE a.hidden = 0`
       ),
       uncategorized: count(
-        `SELECT COUNT(*) AS cnt FROM transactions t
+        `SELECT COUNT(DISTINCT t.transaction_id) AS cnt FROM v_transaction_lines t
          JOIN accounts a ON a.id = t.account_id
          WHERE a.hidden = 0 AND t.category IS NULL AND t.is_internal_transfer = 0`
       ),
@@ -1916,21 +1916,28 @@ export class SetupWizardServer {
       const ruleName = body.createRule?.name?.trim() || `${safeRulePattern} -> ${cleanCat}`;
       const matchDirection: "debit" | "credit" =
         existingTx.amount < 0 ? "debit" : "credit";
-      const rule = createRule(this.db, {
-        name: ruleName,
-        priority: 40,
-        matchMerchant: safeRulePattern,
-        matchDirection,
-        setCategory: cleanCat,
-        addTags: Array.isArray(body.tags) ? body.tags : [],
-        setInternalTransfer:
-          typeof body.isInternalTransfer === "boolean" && body.isInternalTransfer
-            ? true
-            : null,
-      });
-      const applied = applyRules(this.db);
-      ruleCreated = { id: rule.id, name: rule.name };
-      rulesMatched = applied.matched;
+      try {
+        const rule = createRule(this.db, {
+          name: ruleName,
+          priority: 40,
+          matchMerchant: safeRulePattern,
+          matchDirection,
+          setCategory: cleanCat,
+          addTags: Array.isArray(body.tags) ? body.tags : [],
+          setInternalTransfer:
+            typeof body.isInternalTransfer === "boolean" && body.isInternalTransfer
+              ? true
+              : null,
+        });
+        const applied = applyRules(this.db);
+        ruleCreated = { id: rule.id, name: rule.name };
+        rulesMatched = applied.matched;
+      } catch (err) {
+        sendJson(res, 400, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
     }
 
     sendJson(res, 200, {

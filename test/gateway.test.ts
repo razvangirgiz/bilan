@@ -132,11 +132,18 @@ describe("Universal Remote MCP HTTP/SSE Gateway & Scoped API Keys", () => {
       try {
         const { tools } = await roClient.listTools();
         const names = new Set(tools.map((t) => t.name));
-        assert.equal(names.size, 8);
+        assert.ok(names.size >= 10);
+        for (const t of tools) {
+          assert.equal(t.annotations?.readOnlyHint, true, `Read-only token exposed non-readonly tool: ${t.name}`);
+        }
         assert.ok(names.has("overview"));
         assert.ok(names.has("transactions"));
         assert.ok(names.has("sync_status"));
+        assert.ok(names.has("unmarked_transfers"));
+        assert.ok(names.has("list_alerts"));
         assert.equal(names.has("tag_transactions"), false);
+        assert.equal(names.has("mark_transaction"), false);
+        assert.equal(names.has("acknowledge_alert"), false);
         assert.equal(names.has("manage_budgets"), false);
         assert.equal(names.has("import_csv"), false);
         assert.equal(names.has("start_bank_connect"), false);
