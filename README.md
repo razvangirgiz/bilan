@@ -2,6 +2,9 @@
 
 **Local-first, multi-currency Open Banking ledger & universal MCP server** for any AI agent: local coding harnesses (Antigravity, Claude Desktop, Claude Code, Codex, Cursor, Windsurf, OpenCode, Gemini CLI, VS Code, Zed, LM Studio) and remote/cloud agents or apps (Hark, Grokbot, ChatGPT, Claude web, OpenClaw, n8n, LangChain, custom apps).
 
+- Website: https://razvangirgiz.github.io/bilan/
+- npm: https://www.npmjs.com/package/bilan-mcp
+
 Connect EU/EEA bank accounts for free via **Enable Banking (PSD2, Restricted Mode)** or import CSV statements for UK/US banks and brokers, organize accounts into **Personal** and **Business** workspaces (for example, a Romania SRL and a UK Ltd), and let your AI assistant analyze cashflow, track budgets, detect recurring subscriptions, and categorize transactions. Everything stays **strictly read-only and 100% local**.
 
 ## Highlights
@@ -22,21 +25,19 @@ Connect EU/EEA bank accounts for free via **Enable Banking (PSD2, Restricted Mod
 Requires **Node.js 22.13+** (uses built-in `node:sqlite`, zero native builds).
 
 ```bash
-npm install
-npm run build
-npm run setup
+npx bilan-mcp setup
 ```
 
-*(Once published to npm: `npx bilan setup`. Config, secrets, logs, and SQLite default to `~/.bilan` or `BILAN_HOME`.)*
+*(Optional global install: `npm install -g bilan-mcp`, which exposes the short `bilan` command. Config, secrets, logs, and SQLite default to `~/.bilan` or `BILAN_HOME`.)*
 
 The browser opens **bilan** at `http://127.0.0.1:8788`:
 
-1. **Key:** Drop your free Enable Banking `.pem` key (Application ID is extracted from the filename automatically).
+1. **Try in 10 seconds (Demo) or add your Key:** Click **Explore with demo data** on the first screen to inspect a live multi-currency workspace immediately, or drop your free Enable Banking `.pem` key (Application ID is extracted from the filename automatically).
 2. **Banks:** Link EU/EEA banks (Revolut, ING, Banca Transilvania, Wise, BCR, Raiffeisen, N26, Bunq, etc.), import CSV statements, and optionally enable background auto-sync.
-3. **AI apps:** Click **Install** next to any detected local MCP client, or use **Remote & cloud agents** to mint a scoped Bearer API key and start a 1-click Cloudflare HTTPS tunnel for cloud agents (Hark, Grokbot, ChatGPT, Claude web, OpenClaw, n8n, custom apps).
+3. **AI apps:** Click **Install** next to any detected local MCP client, or switch to **Cloud & remote** to mint a scoped Bearer API key and start a 1-click Cloudflare HTTPS tunnel for cloud agents (Hark, Grokbot, ChatGPT, Claude web, OpenClaw, n8n, custom apps).
 4. **Accounts, Transactions & Reports:** Review balances by entity, triage transactions, track budgets, and query your ledger directly from your AI assistant.
 
-> Want to explore first without connecting a real bank? Click **Load demo** in **Accounts** (or run `bilan sync --demo`). Clear demo data anytime with **Clear demo** without touching real banks.
+> Clear demo data anytime with **Clear demo** without touching real banks. From source: `git clone https://github.com/razvangirgiz/bilan.git && cd bilan && npm install && npm run setup`.
 
 ---
 

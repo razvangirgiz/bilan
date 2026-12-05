@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
   <meta name="description" content="Stop explaining your finances to AI. Local SQLite Open Banking ledger, read-only EU banks, local stdio and HTTPS MCP for any agent." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://razvangirgiz.github.io/bilan/" />
+  <meta property="og:title" content="bilan · Your banks, readable by any AI" />
+  <meta property="og:description" content="Run npx bilan-mcp setup. Connect EU/EEA banks read-only via Enable Banking into local SQLite, and query them from Claude, Cursor, Antigravity, Hark, Grokbot, or ChatGPT." />
+  <meta property="og:image" content="https://razvangirgiz.github.io/bilan/assets/scene-vault.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="bilan · Your banks, readable by any AI" />
+  <meta name="twitter:description" content="Run npx bilan-mcp setup. Local-first, read-only Open Banking ledger & universal MCP server for any AI agent." />
+  <meta name="twitter:image" content="https://razvangirgiz.github.io/bilan/assets/scene-vault.jpg" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; script-src 'unsafe-inline'; base-uri 'none';" />
   <title>bilan · Your banks, readable by any AI</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2028%2028%22%3E%3Crect%20width%3D%2228%22%20height%3D%2228%22%20rx%3D%226%22%20fill%3D%22%230A0A0A%22%2F%3E%3Crect%20x%3D%227%22%20y%3D%226%22%20width%3D%223.5%22%20height%3D%2216%22%20rx%3D%221%22%20fill%3D%22%23FFF%22%2F%3E%3Crect%20x%3D%2210.5%22%20y%3D%2213%22%20width%3D%228.5%22%20height%3D%223%22%20rx%3D%221%22%20fill%3D%22%23FFF%22%2F%3E%3Crect%20x%3D%2210.5%22%20y%3D%2219%22%20width%3D%228.5%22%20height%3D%223%22%20rx%3D%221%22%20fill%3D%22%23FFF%22%2F%3E%3Crect%20x%3D%2217.5%22%20y%3D%2213%22%20width%3D%223.5%22%20height%3D%229%22%20rx%3D%221%22%20fill%3D%22%23FFF%22%2F%3E%3Crect%20x%3D%2219%22%20y%3D%225%22%20width%3D%224%22%20height%3D%224%22%20rx%3D%221%22%20fill%3D%22%23A1A1AA%22%2F%3E%3C%2Fsvg%3E" />
@@ -299,8 +308,35 @@
     .chaos-q { font-size: var(--text-body); color: #f4f4f5; font-weight: 500; }
     .chaos-tag { font-family: var(--font-mono); font-size: var(--text-sm); color: #a1a1aa; white-space: nowrap; flex-shrink: 0; }
 
+    .hero-quick {
+      margin-top: 20px;
+      width: 100%;
+      max-width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .hero-trust {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px 14px;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: #a1a1aa;
+    }
+    .hero-trust span { white-space: nowrap; }
+    .cmd-sep {
+      width: 1px;
+      height: 16px;
+      background: rgba(255, 255, 255, 0.14);
+      flex-shrink: 0;
+    }
+
     .scroll-hint {
-      margin-top: 22px;
+      margin-top: 16px;
       display: inline-flex;
       align-items: center;
       gap: 8px;
@@ -912,6 +948,27 @@
                 <span class="chaos-tag">stale numbers</span>
               </div>
             </div>
+            <div class="hero-quick">
+              <div class="cmd-bar">
+                <span class="cmd-prompt" aria-hidden="true">$</span>
+                <code class="cmd-code" id="topCmd">npx bilan-mcp setup</code>
+                <button type="button" class="icon-btn" data-copy-target="topCmd" aria-label="Copy install command">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <span>Copy</span>
+                </button>
+                <span class="cmd-sep" aria-hidden="true"></span>
+                <button type="button" class="icon-btn" data-share-cmd="npx bilan-mcp setup" aria-label="Send command to laptop">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+                  <span>Share</span>
+                </button>
+              </div>
+              <div class="hero-trust">
+                <span>MIT open source</span>
+                <span>100% local SQLite</span>
+                <span>Read-only PSD2</span>
+                <span>Try demo in 10s</span>
+              </div>
+            </div>
             <div class="scroll-hint" id="scrollHint">
               <span>Scroll to wire your banks</span>
               <span class="scroll-chev" aria-hidden="true">
@@ -1000,11 +1057,21 @@
             <div class="finale-actions">
               <div class="cmd-bar">
                 <span class="cmd-prompt" aria-hidden="true">$</span>
-                <code class="cmd-code" id="heroCmd">git clone https://github.com/razvangirgiz/bilan.git &amp;&amp; cd bilan &amp;&amp; npm i &amp;&amp; npm run setup</code>
+                <code class="cmd-code" id="heroCmd">npx bilan-mcp setup</code>
                 <button type="button" class="icon-btn" data-copy-target="heroCmd" aria-label="Copy install command">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                   <span>Copy</span>
                 </button>
+                <span class="cmd-sep" aria-hidden="true"></span>
+                <button type="button" class="icon-btn" data-share-cmd="npx bilan-mcp setup" aria-label="Send command to laptop">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+                  <span>Share</span>
+                </button>
+              </div>
+              <div class="hero-trust">
+                <span>Node.js 22.13+</span>
+                <span>Free via Enable Banking</span>
+                <span>Zero cloud lock-in</span>
               </div>
             </div>
           </div>
@@ -1302,12 +1369,12 @@
 
           <div class="term-stack" data-reveal data-delay="2">
             <div class="obsidian term-card">
-              <div class="term-dim"># Clone &amp; build</div>
-              <div class="term-cmd">git clone https://github.com/razvangirgiz/bilan.git &amp;&amp; cd bilan &amp;&amp; npm i &amp;&amp; npm run build</div>
-              <div class="term-dim term-gap"># Open visual Setup UI + local MCP Gateway</div>
-              <div class="term-cmd">npm run setup</div>
+              <div class="term-dim"># Open visual Setup UI + try demo in 10s (Node.js 22.13+)</div>
+              <div class="term-cmd">npx bilan-mcp setup</div>
               <div class="term-dim term-gap"># Or run standalone HTTPS gateway for cloud agents</div>
-              <div class="term-cmd">npm run gateway -- --tunnel --create-key "Hark"</div>
+              <div class="term-cmd">npx bilan-mcp gateway --tunnel --create-key "Hark"</div>
+              <div class="term-dim term-gap"># Optional: install the bilan CLI globally</div>
+              <div class="term-cmd">npm install -g bilan-mcp</div>
             </div>
 
             <div class="cb-box" id="callback">
@@ -1341,6 +1408,7 @@
         <span>· MIT License</span>
       </div>
       <div class="foot-links">
+        <a href="https://www.npmjs.com/package/bilan-mcp" target="_blank" rel="noopener noreferrer">npm</a>
         <a href="https://github.com/razvangirgiz/bilan" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/razvangirgiz/bilan/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
         <a href="./callback.html">callback.html</a>
@@ -1993,6 +2061,36 @@
           try {
             await navigator.clipboard.writeText(el.textContent.trim());
             if (label) label.textContent = "Copied";
+            btn.classList.add("copied");
+            setTimeout(() => {
+              if (label) label.textContent = orig;
+              btn.classList.remove("copied");
+            }, 1600);
+          } catch {}
+        });
+      });
+
+      document.querySelectorAll("[data-share-cmd]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const cmd = btn.getAttribute("data-share-cmd") || "npx bilan-mcp setup";
+          const label = btn.querySelector("span");
+          const orig = label ? label.textContent : "Share";
+          const shareText = "Run on desktop (Node 22.13+): " + cmd;
+          if (navigator.share) {
+            try {
+              await navigator.share({
+                title: "bilan · Your banks, readable by any AI",
+                text: shareText,
+                url: "https://razvangirgiz.github.io/bilan/",
+              });
+              return;
+            } catch (err) {
+              if (err && err.name === "AbortError") return;
+            }
+          }
+          try {
+            await navigator.clipboard.writeText(shareText + "\nhttps://razvangirgiz.github.io/bilan/");
+            if (label) label.textContent = "Sent";
             btn.classList.add("copied");
             setTimeout(() => {
               if (label) label.textContent = orig;
