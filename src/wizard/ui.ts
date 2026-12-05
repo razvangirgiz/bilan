@@ -219,84 +219,259 @@ export function renderWizardHtml(params: {
     .mono { font-family: var(--font-mono); font-size: 12px; line-height: 18px; }
     .hidden { display: none !important; }
 
-    /* Top Sticky Bar */
+    /* Top Sticky Bar (Frosted Glass · Vercel / Mercury Craft) */
     .topbar {
       position: sticky;
       top: 0;
       z-index: 30;
       background: rgba(255, 255, 255, 0.86);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--hairline);
+      backdrop-filter: blur(16px) saturate(180%);
+      -webkit-backdrop-filter: blur(16px) saturate(180%);
+      border-bottom: 1px solid rgba(228, 228, 231, 0.92);
+      box-shadow: 0 1px 2px rgba(10, 10, 10, 0.03);
     }
 
     .topbar-inner {
       max-width: 1152px;
       margin: 0 auto;
       padding: 0 16px;
-      height: 56px;
+      height: 60px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 16px;
+    }
+
+    .top-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex-shrink: 0;
     }
 
     .brand {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
+      gap: 9px;
       text-decoration: none;
       color: var(--ink);
       border-radius: var(--r);
       white-space: nowrap;
       flex-shrink: 0;
+      transition: opacity 120ms ease-out;
     }
+    .brand:hover { opacity: 0.85; }
     .brand:focus-visible { outline: 2px solid var(--swiss-cobalt); outline-offset: 2px; }
+    .brand-mark {
+      display: block;
+      border-radius: 7px;
+      box-shadow: 0 1px 3px rgba(10, 10, 10, 0.16);
+      flex-shrink: 0;
+    }
     .brand-word {
       font-family: var(--font-display);
-      font-size: 18px;
-      line-height: 24px;
-      letter-spacing: -0.25px;
+      font-size: 19px;
+      line-height: 22px;
+      letter-spacing: -0.035em;
+      font-weight: 700;
+    }
+
+    .top-slash {
+      color: var(--hairline-strong);
+      flex-shrink: 0;
+      display: block;
+    }
+    .top-crumb {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .top-crumb-title {
+      font-size: 13px;
       font-weight: 600;
+      color: var(--ink);
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+    .top-scope-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: var(--r-full);
+      border: 1px solid var(--hairline);
+      background: var(--canvas);
+      font-size: 11px;
+      font-weight: 600;
+      color: #52525b;
+      white-space: nowrap;
+    }
+    .top-scope-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #71717a;
+      flex-shrink: 0;
+    }
+
+    .top-search-btn {
+      flex: 0 1 280px;
+      height: 34px;
+      padding: 0 8px 0 11px;
+      border-radius: var(--r-md);
+      border: 1px solid var(--hairline);
+      background: var(--canvas);
+      color: var(--muted-ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-family: var(--font-body);
+      font-size: 12.5px;
+      cursor: pointer;
+      min-width: 0;
+      box-shadow: inset 0 1px 1px rgba(10, 10, 10, 0.02);
+      transition: border-color 130ms ease-out, background-color 130ms ease-out, color 130ms ease-out, box-shadow 130ms ease-out;
+    }
+    .top-search-btn:hover {
+      background: var(--surface);
+      border-color: #a1a1aa;
+      color: var(--ink);
+      box-shadow: 0 1px 2px rgba(10, 10, 10, 0.04);
+    }
+    .top-search-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      overflow: hidden;
+    }
+    .top-search-left .ms { font-size: 15px; color: var(--muted-ink); }
+    .top-search-placeholder {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .top-kbd {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 1;
+      padding: 3px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--hairline);
+      background: var(--surface);
+      color: var(--muted-ink);
+      box-shadow: 0 1px 0 var(--hairline);
+      flex-shrink: 0;
     }
 
     .top-right {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 8px;
       min-width: 0;
+      flex-shrink: 0;
     }
 
-    .host-pill {
+    .top-capsule {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      border-radius: var(--r-full);
-      background: var(--surface-subtle);
+      height: 34px;
+      border-radius: var(--r-md);
       border: 1px solid var(--hairline);
-      color: var(--muted-ink);
+      background: var(--surface);
+      box-shadow: 0 1px 2px rgba(10, 10, 10, 0.03);
+      overflow: hidden;
     }
+    .top-status-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 100%;
+      padding: 0 11px;
+      border: 0;
+      background: transparent;
+      color: #52525b;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 120ms ease-out, color 120ms ease-out;
+    }
+    .top-status-btn:hover { background: var(--canvas); color: var(--ink); }
+    .top-live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--live-dot);
+      box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14);
+      flex-shrink: 0;
+    }
+    .top-vsep {
+      width: 1px;
+      height: 16px;
+      background: var(--hairline);
+      flex-shrink: 0;
+    }
+    .top-sync-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 100%;
+      border: 0;
+      background: transparent;
+      color: var(--muted-ink);
+      cursor: pointer;
+      transition: background-color 120ms ease-out, color 120ms ease-out;
+    }
+    .top-sync-btn:hover:not(:disabled) { background: var(--canvas); color: var(--ink); }
+    .top-sync-btn:disabled { opacity: 0.45; cursor: default; }
+    .top-sync-btn .ms { font-size: 15px; }
+    .top-sync-btn.spinning .ms { animation: topSpin 0.9s linear infinite; }
+    @keyframes topSpin { to { transform: rotate(360deg); } }
 
     .summary-chip {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 4px 12px;
-      border-radius: var(--r);
-      background: var(--surface-subtle);
-      border: 1px solid var(--hairline);
+      gap: 9px;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: var(--r-md);
+      background: var(--surface);
+      border: 1px solid var(--hairline-strong);
+      box-shadow: 0 1px 2px rgba(10, 10, 10, 0.04);
       color: var(--ink);
       cursor: pointer;
       font-family: var(--font-body);
       text-decoration: none;
       white-space: nowrap;
-      transition: border-color 120ms ease-out;
+      transition: border-color 140ms ease-out, background-color 140ms ease-out, color 140ms ease-out;
     }
-    .summary-chip:hover { border-color: var(--swiss-cobalt); }
-    .summary-chip:focus-visible { outline: 2px solid var(--swiss-cobalt); outline-offset: 1px; }
-    .summary-count { font-size: 12px; font-weight: 600; color: var(--muted-ink); }
-    .summary-total { font-size: 13px; font-weight: 600; color: var(--ink); }
+    .summary-chip:hover {
+      border-color: var(--obsidian);
+      background: var(--obsidian);
+      color: var(--on-obsidian);
+    }
+    .summary-chip:hover .summary-count { color: var(--obsidian-muted); }
+    .summary-chip:hover .summary-total { color: var(--on-obsidian); }
+    .summary-chip:hover .top-vsep { background: #27272a; }
+    .summary-chip:focus-visible { outline: 2px solid var(--swiss-cobalt); outline-offset: 2px; }
+    .summary-count { font-family: var(--font-mono); font-size: 11.5px; font-weight: 500; color: var(--muted-ink); transition: color 140ms ease-out; }
+    .summary-total { font-size: 13px; font-weight: 700; letter-spacing: -0.015em; color: var(--ink); transition: color 140ms ease-out; }
+
+    @media (max-width: 920px) {
+      .top-scope-pill, .top-search-placeholder, .top-kbd { display: none; }
+      .top-search-btn { flex: 0 0 auto; width: 34px; padding: 0; justify-content: center; }
+    }
+    @media (max-width: 640px) {
+      .top-slash, .top-crumb, .top-capsule { display: none; }
+      .summary-count, .summary-chip .top-vsep { display: none; }
+    }
 
     /* Shell Grid */
     .shell {
@@ -315,7 +490,7 @@ export function renderWizardHtml(params: {
     /* Left Navigation Rail Card */
     .rail-card {
       position: sticky;
-      top: 80px;
+      top: 84px;
       background: var(--surface);
       border: 1px solid var(--hairline);
       border-radius: var(--r-md);
@@ -2636,29 +2811,52 @@ export function renderWizardHtml(params: {
   <!-- Top Sticky Bar -->
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="#" id="brandHomeLink">
-        <svg width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-          <rect width="64" height="64" rx="14" fill="#0A0A0A"/>
-          <g transform="translate(6.4 6.4) scale(0.8)">
-            <path d="M 14 10 Q 14 8 16 8 H 22.5 Q 24.5 8 24.5 10 V 21.64 A 18 18 0 0 1 42.75 23.57 L 35.13 31.19 A 7.5 7.5 0 0 0 25.19 41.13 L 17.57 48.75 A 18 18 0 0 1 14 38 Z" fill="#FFFFFF"/>
-            <path d="M 46.43 27.25 A 18 18 0 0 1 21.25 52.43 L 28.87 44.81 A 7.5 7.5 0 0 0 38.81 34.87 Z" fill="#FFFFFF"/>
-          </g>
+      <div class="top-left">
+        <a class="brand" href="#" id="brandHomeLink">
+          <svg class="brand-mark" width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect width="64" height="64" rx="14" fill="#0A0A0A"/>
+            <g transform="translate(6.4 6.4) scale(0.8)">
+              <path d="M 14 10 Q 14 8 16 8 H 22.5 Q 24.5 8 24.5 10 V 21.64 A 18 18 0 0 1 42.75 23.57 L 35.13 31.19 A 7.5 7.5 0 0 0 25.19 41.13 L 17.57 48.75 A 18 18 0 0 1 14 38 Z" fill="#FFFFFF"/>
+              <path d="M 46.43 27.25 A 18 18 0 0 1 21.25 52.43 L 28.87 44.81 A 7.5 7.5 0 0 0 38.81 34.87 Z" fill="#FFFFFF"/>
+            </g>
+          </svg>
+          <span class="brand-word">bilan</span>
+        </a>
+        <svg class="top-slash" width="14" height="16" viewBox="0 0 14 16" fill="none" aria-hidden="true">
+          <path d="M9.8 2.2L4.2 13.8" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
         </svg>
-        <span class="brand-word">bilan</span>
-      </a>
+        <div class="top-crumb">
+          <span class="top-crumb-title" id="topSectionCrumb">Accounts</span>
+          <span class="top-scope-pill" id="topScopePill">
+            <span class="top-scope-dot" id="topScopeDot" aria-hidden="true"></span>
+            <span id="topScopeLabel">All</span>
+          </span>
+        </div>
+      </div>
+
+      <button type="button" class="top-search-btn" id="topSearchBtn" aria-label="Search transactions (Command K)">
+        <span class="top-search-left">
+          ${iconSpan("search")}
+          <span class="top-search-placeholder">Search transactions, merchants...</span>
+        </span>
+        <kbd class="top-kbd" id="topSearchKbd">⌘K</kbd>
+      </button>
 
       <div class="top-right">
-        <button type="button" class="host-pill hidden" id="topAutoSyncPill" data-goto="banks" style="cursor:pointer;font-family:var(--font-body);font-size:12px;font-weight:500">
-          <span class="dot ok" aria-hidden="true"></span>
-          <span id="topAutoSyncLabel">Auto-sync</span>
-        </button>
-        <div class="host-pill">
-          <span class="dot ok" aria-hidden="true"></span>
-          <span class="mono tabular">127.0.0.1</span>
+        <div class="top-capsule">
+          <button type="button" class="top-status-btn" id="topAutoSyncPill" data-goto="banks" title="Local read-only ledger & auto-sync settings">
+            <span class="top-live-dot" aria-hidden="true"></span>
+            <span class="tabular" id="topAutoSyncLabel">Local · 127.0.0.1</span>
+          </button>
+          <span class="top-vsep" aria-hidden="true"></span>
+          <button type="button" class="top-sync-btn" id="topQuickSyncBtn" aria-label="Sync all banks now" title="Sync all banks now">
+            ${iconSpan("sync")}
+          </button>
         </div>
-        <button type="button" class="summary-chip" data-goto="overview">
+
+        <button type="button" class="summary-chip" data-goto="overview" title="View balance sheet">
           <span class="summary-count tabular" id="topCount">0 accounts</span>
-          <span style="color:var(--muted-ink)" aria-hidden="true">·</span>
+          <span class="top-vsep" aria-hidden="true"></span>
           <span class="summary-total tabular" id="topTotal">0.00 RON</span>
         </button>
       </div>
@@ -4021,8 +4219,36 @@ export function renderWizardHtml(params: {
       return data;
     }
 
+    const STEP_CRUMB_LABELS = {
+      overview: "Accounts",
+      transactions: "Transactions",
+      reports: "Reports",
+      key: "Enable Banking key",
+      banks: "Banks",
+      clients: "AI apps",
+    };
+
+    function syncHeaderContext() {
+      const titleEl = $("topSectionCrumb");
+      if (titleEl) titleEl.textContent = STEP_CRUMB_LABELS[activeStep] || "Accounts";
+      const scopePill = $("topScopePill");
+      if (scopePill) {
+        const isLedgerView = activeStep === "overview" || activeStep === "transactions" || activeStep === "reports";
+        scopePill.classList.toggle("hidden", !isLedgerView);
+        const entities = appState?.entities || [];
+        const activeEnt = entities.find((e) => e.id === selectedEntityFilter);
+        const lbl = activeEnt
+          ? activeEnt.name
+          : (selectedEntityFilter === "business" ? "All business" : "All workspaces");
+        const dotColor = activeEnt ? activeEnt.color : "#71717a";
+        $("topScopeLabel").textContent = lbl;
+        $("topScopeDot").style.background = dotColor;
+      }
+    }
+
     function switchStep(step) {
       activeStep = step;
+      syncHeaderContext();
       document.querySelectorAll(".nav-btn").forEach((btn) => {
         btn.setAttribute("aria-current", btn.dataset.step === step ? "page" : "false");
       });
@@ -4042,6 +4268,26 @@ export function renderWizardHtml(params: {
         refreshGateway();
       }
     }
+
+    function openQuickSearch() {
+      switchStep("transactions");
+      setTimeout(() => {
+        const inp = $("txSearchInput");
+        if (inp) { inp.focus(); inp.select(); }
+      }, 30);
+    }
+
+    $("topSearchBtn")?.addEventListener("click", openQuickSearch);
+    if (!/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "")) {
+      const kbd = $("topSearchKbd");
+      if (kbd) kbd.textContent = "Ctrl K";
+    }
+    window.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        openQuickSearch();
+      }
+    });
 
     document.querySelectorAll(".nav-btn").forEach((btn) => {
       btn.addEventListener("click", () => switchStep(btn.dataset.step));
@@ -4203,8 +4449,9 @@ export function renderWizardHtml(params: {
       const totalNetWorth = byEntity.length > 0
         ? byEntity.reduce((s, e) => s + (e.netWorthBase || 0), 0)
         : overview.netWorthBase;
-      $("topCount").textContent = totalAccCount + (totalAccCount === 1 ? " account" : " accounts");
+      $("topCount").textContent = totalAccCount + (totalAccCount === 1 ? " acct" : " accts");
       $("topTotal").textContent = fmtNum(totalNetWorth, base);
+      syncHeaderContext();
 
       // Step checkmarks
       document.querySelector('[data-step="key"]')?.classList.toggle("done", Boolean(enableBankingApp && enableBankingApp.active));
@@ -5283,11 +5530,12 @@ export function renderWizardHtml(params: {
       if (!as) return;
       selectedAutoSyncPreset = as.preset || "2x";
 
-      // Topbar pill
-      const topPill = $("topAutoSyncPill");
-      if (topPill) {
-        topPill.classList.toggle("hidden", !as.enabled);
-        $("topAutoSyncLabel").textContent = "Auto-sync · " + (as.preset || "2x");
+      // Unified topbar telemetry capsule
+      const topLbl = $("topAutoSyncLabel");
+      if (topLbl) {
+        topLbl.textContent = as.enabled
+          ? "Local · Auto " + (as.preset || "2x")
+          : "Local · 127.0.0.1";
       }
 
       // Status pill
@@ -5834,12 +6082,13 @@ export function renderWizardHtml(params: {
       }
     });
 
-    const ALL_SYNC_BTN_IDS = ["syncAllBtn", "refreshOverviewBtn", "txSyncBtn"];
+    const ALL_SYNC_BTN_IDS = ["syncAllBtn", "refreshOverviewBtn", "txSyncBtn", "topQuickSyncBtn"];
     function setAllSyncButtonsDisabled(disabled) {
       ALL_SYNC_BTN_IDS.forEach((id) => {
         const b = $(id);
         if (b) b.disabled = disabled;
       });
+      $("topQuickSyncBtn")?.classList.toggle("spinning", Boolean(disabled));
     }
 
     async function runSync() {
@@ -5882,6 +6131,7 @@ export function renderWizardHtml(params: {
 
     $("syncAllBtn").addEventListener("click", runSync);
     $("refreshOverviewBtn").addEventListener("click", runSync);
+    $("topQuickSyncBtn")?.addEventListener("click", runSync);
     $("txSyncBtn").addEventListener("click", runSync);
 
     // Auto-sync preset & toggle handlers
