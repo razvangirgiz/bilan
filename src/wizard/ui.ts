@@ -1948,16 +1948,16 @@ export function renderWizardHtml(params: {
     .tx-summary-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 10px;
+      gap: 8px;
     }
     .metric-tile {
       background: var(--surface);
       border: 1px solid var(--hairline);
       border-radius: var(--r-md);
-      padding: 12px 16px;
+      padding: 8px 12px;
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 1px;
     }
     .metric-tile.dark {
       background: var(--obsidian);
@@ -1967,61 +1967,135 @@ export function renderWizardHtml(params: {
     .metric-tile.dark .label-sm { color: var(--obsidian-muted); }
     .metric-tile-val {
       font-family: var(--font-display);
-      font-size: clamp(15px, 1.55vw, 18px);
-      line-height: 22px;
+      font-size: clamp(14px, 1.45vw, 17px);
+      line-height: 20px;
       font-weight: 600;
       letter-spacing: -0.25px;
       white-space: nowrap;
     }
 
+    /* Compact zero-overflow Transactions table */
+    table.tx-table {
+      width: 100%;
+      table-layout: fixed;
+    }
+    table.tx-table th {
+      padding: 7px 8px;
+      font-size: 10.5px;
+      line-height: 14px;
+    }
+    table.tx-table td {
+      padding: 6px 8px;
+      line-height: 16px;
+      overflow: hidden;
+    }
+    table.tx-table th:first-child,
+    table.tx-table td:first-child { padding-left: 14px; }
+    table.tx-table th:last-child,
+    table.tx-table td:last-child { padding-right: 14px; }
+    table.tx-table .col-tx-date { width: 68px; }
+    table.tx-table .col-tx-acct { width: 142px; }
+    table.tx-table .col-tx-cat { width: 126px; }
+    table.tx-table .col-tx-amt { width: 112px; }
+    table.tx-table .bank-logo.xs { width: 18px; height: 18px; border-radius: 5px; flex-shrink: 0; }
+    table.tx-table .bank-cell { gap: 8px; width: 100%; min-width: 0; overflow: hidden; }
+    table.tx-table .entity-cell { gap: 6px; width: 100%; min-width: 0; overflow: hidden; }
+    .tx-acct-lbl {
+      font-size: 12px;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .tx-date-cell {
+      font-size: 11.5px;
+      white-space: nowrap;
+      color: var(--muted-ink);
+    }
+
     tr.tx-row { cursor: pointer; }
     tr.tx-row.is-transfer { opacity: 0.58; }
     tr.tx-row.expanded { background: var(--surface-subtle); }
+    .tx-main-line {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex: 1 1 0;
+      width: 0;
+      min-width: 0;
+      overflow: hidden;
+    }
     .tx-merchant {
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
       color: var(--ink);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: clamp(140px, 21vw, 240px);
+      flex: 0 1 auto;
+      min-width: 0;
     }
-    .tx-desc {
-      font-size: 12px;
+    .tx-desc-inline {
+      font-size: 11.5px;
       color: var(--muted-ink);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      max-width: clamp(140px, 21vw, 240px);
+      flex: 0 2 auto;
+      min-width: 0;
     }
     .tx-tags {
       display: inline-flex;
-      flex-wrap: wrap;
-      gap: 4px;
-      margin-top: 3px;
+      align-items: center;
+      gap: 3px;
+      flex-shrink: 0;
     }
     .tx-tag {
       font-size: 10px;
-      line-height: 14px;
+      line-height: 13px;
       font-weight: 600;
-      padding: 1px 6px;
+      padding: 1px 5px;
       border-radius: var(--r-full);
       background: var(--surface-subtle);
       border: 1px solid var(--hairline);
       color: var(--muted-ink);
+      white-space: nowrap;
     }
     .cat-pill {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 3px 9px;
+      gap: 4px;
+      max-width: 100%;
+      padding: 2px 7px;
       border-radius: var(--r-full);
       background: var(--surface-subtle);
       border: 1px solid var(--hairline);
-      font-size: 12px;
+      font-size: 11px;
+      line-height: 15px;
       font-weight: 500;
       color: var(--ink);
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cat-pill > span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    @media (max-width: 1120px) {
+      table.tx-table .col-tx-acct { display: none; }
+      table.tx-table th { padding: 7px 8px; }
+      table.tx-table td { padding: 6px 8px; }
+      table.tx-table th:first-child, table.tx-table td:first-child { padding-left: 14px; }
+      table.tx-table th:last-child, table.tx-table td:last-child { padding-right: 14px; }
+    }
+    @media (max-width: 640px) {
+      table.tx-table .col-tx-date { width: 56px; }
+      table.tx-table .col-tx-cat { width: 82px; }
+      table.tx-table .col-tx-amt { width: 108px; }
+      .tx-desc-inline, .tx-tags { display: none; }
     }
     .amt-ccy {
       font-family: var(--font-body);
@@ -2330,10 +2404,10 @@ export function renderWizardHtml(params: {
       align-items: center;
     }
     .budget-del-btn:hover { color: var(--error-ink); background: var(--error-tint); }
-    .tx-amt-main { font-size: 13px; font-weight: 600; color: var(--ink); }
+    .tx-amt-main { font-size: 12.5px; line-height: 16px; font-weight: 600; color: var(--ink); }
     .tx-amt-main.inflow { color: var(--ink); }
     .tx-amt-main.outflow { color: #52525b; }
-    .tx-amt-sub { font-size: 11px; color: var(--muted-ink); }
+    .tx-amt-sub { font-size: 10.5px; line-height: 13px; color: var(--muted-ink); }
 
     tr.tx-editor-row { background: var(--surface-subtle); }
     tr.tx-editor-row:hover { background: var(--surface-subtle); }
@@ -2363,7 +2437,7 @@ export function renderWizardHtml(params: {
     }
 
     .pagination-bar {
-      padding: 12px 24px;
+      padding: 8px 14px;
       border-top: 1px solid var(--hairline);
       display: flex;
       align-items: center;
@@ -3704,7 +3778,7 @@ export function renderWizardHtml(params: {
         <div class="entity-bar" id="txEntityFilterBar" role="tablist" aria-label="Filter transactions by entity"></div>
 
         <!-- Streamlined Filter Toolbar Card (Stitch) -->
-        <div class="card" style="gap:10px;padding:14px 16px">
+        <div class="card" style="gap:8px;padding:10px 14px">
           <div class="tx-filter-grid">
             <div class="search-wrap">
               ${iconSpan("search")}
@@ -3772,7 +3846,14 @@ export function renderWizardHtml(params: {
         <!-- Transactions Table -->
         <div class="card-flush">
           <div class="table-wrap">
-            <table>
+            <table class="tx-table">
+              <colgroup>
+                <col class="col-tx-date" />
+                <col />
+                <col class="col-tx-acct col-hide-md" />
+                <col class="col-tx-cat" />
+                <col class="col-tx-amt" />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Date</th>
@@ -6441,6 +6522,20 @@ export function renderWizardHtml(params: {
       $("txNextBtn").disabled = txState.offset + txState.items.length >= total;
     }
 
+    function fmtCompactTxDate(isoDate) {
+      const parts = String(isoDate || "").split("-");
+      if (parts.length !== 3) return String(isoDate || "");
+      const names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      const mIdx = Number.parseInt(parts[1], 10) - 1;
+      const day = parts[2];
+      const yr = Number.parseInt(parts[0], 10);
+      const curYr = new Date().getFullYear();
+      if (mIdx >= 0 && mIdx < 12) {
+        return yr === curYr ? day + " " + names[mIdx] : day + " " + names[mIdx] + " '" + String(yr).slice(2);
+      }
+      return String(isoDate || "");
+    }
+
     function renderTxRows(base) {
       const tbody = $("txTbody");
       if (txState.items.length === 0) {
@@ -6457,36 +6552,35 @@ export function renderWizardHtml(params: {
         const amtCls = t.amount >= 0 ? "inflow" : "outflow";
         const showBase = t.currency !== base && t.amountBase !== null;
         const baseSign = (t.amountBase || 0) >= 0 ? "+" : "";
+        const catTitle = t.isInternalTransfer ? "Internal Transfer" : (t.category || "Uncategorized");
         const catHtml = t.isInternalTransfer
-          ? '<span class="cat-pill">Transfer</span>'
+          ? '<span class="cat-pill" title="Internal Transfer"><span>Transfer</span></span>'
           : t.category
-            ? '<span class="cat-pill">' + escapeHtml(t.category) + '</span>'
-            : '<span class="cat-pill uncat"><span class="dot warn" aria-hidden="true"></span><span>Uncategorized</span></span>';
+            ? '<span class="cat-pill" title="' + escapeHtml(catTitle) + '"><span>' + escapeHtml(t.category) + '</span></span>'
+            : '<span class="cat-pill uncat" title="Uncategorized"><span class="dot warn" aria-hidden="true"></span><span>Uncat</span></span>';
 
         const tagsHtml = (t.tags && t.tags.length > 0)
-          ? '<div class="tx-tags">' + t.tags.map((tg) => '<span class="tx-tag">#' + escapeHtml(tg) + '</span>').join("") + '</div>'
+          ? '<span class="tx-tags">' + t.tags.slice(0, 2).map((tg) => '<span class="tx-tag">#' + escapeHtml(tg) + '</span>').join("") + '</span>'
           : "";
 
         htmlParts.push(
           '<tr class="tx-row' + (t.isInternalTransfer ? " is-transfer" : "") + (isExp ? " expanded" : "") + '" data-tx-row="' + escapeHtml(t.id) + '" tabindex="0">' +
-            '<td class="mono tabular" style="white-space:nowrap;color:var(--muted-ink)">' + escapeHtml(t.date) + '</td>' +
+            '<td class="mono tabular tx-date-cell" title="' + escapeHtml(t.date) + '">' + escapeHtml(fmtCompactTxDate(t.date)) + '</td>' +
             '<td>' +
               '<div class="bank-cell">' +
                 renderBankLogo(t.bankName, t.entityCountry || "", null, "xs") +
-                '<div style="min-width:0">' +
-                  '<div style="display:flex;align-items:center;gap:4px">' +
-                    '<span class="tx-merchant">' + escapeHtml(merchant) + '</span>' +
-                    uiIcon("expand_more", "tx-row-chev") +
-                  '</div>' +
-                  (desc ? '<div class="tx-desc">' + escapeHtml(desc) + '</div>' : '') +
+                '<div class="tx-main-line">' +
+                  '<span class="tx-merchant" title="' + escapeHtml(merchant) + '">' + escapeHtml(merchant) + '</span>' +
+                  (desc ? '<span class="tx-desc-inline" title="' + escapeHtml(desc) + '">· ' + escapeHtml(desc) + '</span>' : '') +
                   tagsHtml +
+                  uiIcon("expand_more", "tx-row-chev") +
                 '</div>' +
               '</div>' +
             '</td>' +
             '<td class="col-hide-md">' +
-              '<div class="entity-cell">' +
+              '<div class="entity-cell" title="' + escapeHtml(t.accountAlias) + '">' +
                 '<span class="entity-dot" style="background:' + escapeHtml(t.entityColor || "#71717A") + '"></span>' +
-                '<span class="body-sm" style="color:var(--ink)">' + escapeHtml(t.accountAlias) + '</span>' +
+                '<span class="tx-acct-lbl">' + escapeHtml(t.accountAlias) + '</span>' +
               '</div>' +
             '</td>' +
             '<td>' + catHtml + '</td>' +
@@ -6509,6 +6603,7 @@ export function renderWizardHtml(params: {
             '<tr class="tx-editor-row">' +
               '<td colspan="5">' +
                 '<div class="tx-editor-box" data-tx-editor="' + escapeHtml(t.id) + '">' +
+                  (desc ? '<div class="body-sm" style="margin-bottom:8px;color:var(--muted-ink)"><strong style="color:var(--ink)">' + escapeHtml(t.date) + '</strong> · ' + escapeHtml(t.accountAlias) + ' · ' + escapeHtml(desc) + '</div>' : '') +
                   '<div class="tx-editor-cols">' +
                     '<div class="field">' +
                       '<span class="tx-ed-lbl">Category</span>' +
