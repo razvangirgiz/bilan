@@ -1,0 +1,15 @@
+node_modules/
+dist/
+data/
+secrets/
+cache/
+logs/
+imports/
+*.db
+*.db-shm
+*.db-wal
+*.pem
+*.key
+.env
+.env.local
+.DS_Store

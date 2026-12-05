@@ -1,0 +1,179 @@
+export const SCHEMA_SQL = `
+PRAGMA busy_timeout = 10000;
+PRAGMA foreign_keys = ON;
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+
+CREATE TABLE IF NOT EXISTS entities (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL DEFAULT 'business',
+  color TEXT NOT NULL DEFAULT '#71717A',
+  country TEXT,
+  currency TEXT,
+  tax_id TEXT,
+  notes TEXT,
+  is_default INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS connections (
+  id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  bank_name TEXT NOT NULL,
+  country TEXT NOT NULL,
+  session_id TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  consent_valid_until TEXT,
+  last_synced_at TEXT,
+  last_error TEXT,
+  metadata_json TEXT,
+  default_entity_id TEXT NOT NULL DEFAULT 'personal',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS accounts (
+  id TEXT PRIMARY KEY,
+  connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+  entity_id TEXT NOT NULL DEFAULT 'personal' REFERENCES entities(id),
+  external_id TEXT NOT NULL,
+  identification_hash TEXT,
+  bank_name TEXT NOT NULL,
+  alias TEXT NOT NULL,
+  account_type TEXT NOT NULL DEFAULT 'checking',
+  iban_last4 TEXT,
+  currency TEXT NOT NULL,
+  balance REAL NOT NULL DEFAULT 0,
+  available_balance REAL,
+  balance_updated_at TEXT,
+  include_in_net_worth INTEGER NOT NULL DEFAULT 1,
+  hidden INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS transactions (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  external_id TEXT,
+  booking_date TEXT NOT NULL,
+  value_date TEXT,
+  amount REAL NOT NULL,
+  currency TEXT NOT NULL,
+  amount_base REAL,
+  base_currency TEXT NOT NULL DEFAULT 'RON',
+  fx_rate REAL,
+  merchant_name TEXT,
+  description TEXT,
+  status TEXT NOT NULL DEFAULT 'booked',
+  category TEXT,
+  notes TEXT,
+  is_internal_transfer INTEGER NOT NULL DEFAULT 0,
+  transfer_pair_id TEXT,
+  categorized_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS transaction_tags (
+  transaction_id TEXT NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  tag TEXT NOT NULL,
+  PRIMARY KEY (transaction_id, tag)
+);
+
+CREATE TABLE IF NOT EXISTS rules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  priority INTEGER NOT NULL DEFAULT 100,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  match_merchant TEXT,
+  match_description TEXT,
+  match_account_id TEXT,
+  match_direction TEXT NOT NULL DEFAULT 'any',
+  min_amount REAL,
+  max_amount REAL,
+  set_category TEXT,
+  add_tags_json TEXT NOT NULL DEFAULT '[]',
+  set_internal_transfer INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS budgets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  target_type TEXT NOT NULL,
+  target_value TEXT,
+  monthly_limit REAL NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'RON',
+  alert_threshold_pct INTEGER NOT NULL DEFAULT 80,
+  entity_id TEXT REFERENCES entities(id) ON DELETE SET NULL,
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS fx_rates (
+  rate_date TEXT NOT NULL,
+  from_currency TEXT NOT NULL,
+  to_currency TEXT NOT NULL,
+  rate REAL NOT NULL CHECK (rate > 0),
+  source TEXT NOT NULL,
+  fetched_at TEXT NOT NULL,
+  PRIMARY KEY (rate_date, from_currency, to_currency)
+);
+
+CREATE TABLE IF NOT EXISTS sync_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  connection_id TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  status TEXT NOT NULL,
+  accounts_synced INTEGER NOT NULL DEFAULT 0,
+  transactions_added INTEGER NOT NULL DEFAULT 0,
+  transactions_updated INTEGER NOT NULL DEFAULT 0,
+  error_message TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sync_locks (
+  connection_id TEXT PRIMARY KEY,
+  owner TEXT NOT NULL,
+  acquired_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS agent_tokens (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  token_prefix TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  scope TEXT NOT NULL DEFAULT 'read_only',
+  entity_scope TEXT,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT,
+  request_count INTEGER NOT NULL DEFAULT 0,
+  revoked_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS agent_audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_id TEXT,
+  token_name TEXT NOT NULL,
+  transport TEXT NOT NULL,
+  method TEXT NOT NULL,
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_accounts_connection ON accounts(connection_id);
+CREATE INDEX IF NOT EXISTS idx_tx_booking_date ON transactions(booking_date DESC);
+CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, booking_date DESC);
+CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions(category);
+CREATE INDEX IF NOT EXISTS idx_tx_internal ON transactions(is_internal_transfer);
+CREATE INDEX IF NOT EXISTS idx_tx_tags_tag ON transaction_tags(tag);
+CREATE INDEX IF NOT EXISTS idx_fx_lookup ON fx_rates(from_currency, to_currency, rate_date DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_audit_created ON agent_audit_log(created_at DESC);
+`;

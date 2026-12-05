@@ -1,0 +1,68 @@
+{
+  "name": "bilan",
+  "version": "1.0.0",
+  "description": "Local-first, multi-currency Open Banking ledger and MCP server with visual setup wizard, budgets, auto-categorization, and AI client auto-installer",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "bin": {
+    "bilan": "dist/src/index.js"
+  },
+  "files": [
+    "dist/src/",
+    "docs/",
+    ".env.example",
+    "BRAND.md",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md"
+  ],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "open-banking",
+    "psd2",
+    "enable-banking",
+    "personal-finance",
+    "budgeting",
+    "multi-currency",
+    "ai-agent",
+    "sqlite"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/razvangirgiz/bilan.git"
+  },
+  "homepage": "https://github.com/razvangirgiz/bilan#readme",
+  "bugs": {
+    "url": "https://github.com/razvangirgiz/bilan/issues"
+  },
+  "scripts": {
+    "build": "tsc && chmod +x dist/src/index.js",
+    "prepublishOnly": "npm run build",
+    "start": "node dist/src/index.js",
+    "dev": "tsx src/index.ts",
+    "setup": "tsx src/cli/setup.ts",
+    "gateway": "tsx src/cli/gateway.ts",
+    "install-ai": "tsx src/cli/install.ts",
+    "connect": "tsx src/cli/connect.ts",
+    "sync": "tsx src/cli/sync.ts",
+    "schedule": "tsx src/cli/schedule.ts",
+    "seed-demo": "tsx src/cli/sync.ts --demo",
+    "test": "npm run build && node --test dist/test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "qrcode": "^1.5.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/qrcode": "^1.5.6",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

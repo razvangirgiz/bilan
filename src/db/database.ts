@@ -1,0 +1,407 @@
+import fs from "node:fs";
+import path from "node:path";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { extractLast4, sanitizeBankText } from "../security/sanitize.js";
+import { SCHEMA_SQL } from "./schema.js";
+
+export interface EntityRow {
+  id: string;
+  name: string;
+  kind: "personal" | "business";
+  color: string;
+  country: string | null;
+  currency: string | null;
+  tax_id: string | null;
+  notes: string | null;
+  is_default: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConnectionRow {
+  id: string;
+  provider: string;
+  bank_name: string;
+  country: string;
+  session_id: string | null;
+  status: string;
+  consent_valid_until: string | null;
+  last_synced_at: string | null;
+  last_error: string | null;
+  metadata_json: string | null;
+  default_entity_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AccountRow {
+  id: string;
+  connection_id: string;
+  entity_id: string;
+  external_id: string;
+  identification_hash: string | null;
+  bank_name: string;
+  alias: string;
+  account_type: string;
+  iban_last4: string | null;
+  currency: string;
+  balance: number;
+  available_balance: number | null;
+  balance_updated_at: string | null;
+  include_in_net_worth: number;
+  hidden: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TransactionRow {
+  id: string;
+  account_id: string;
+  external_id: string | null;
+  booking_date: string;
+  value_date: string | null;
+  amount: number;
+  currency: string;
+  amount_base: number | null;
+  base_currency: string;
+  fx_rate: number | null;
+  merchant_name: string | null;
+  description: string | null;
+  status: string;
+  category: string | null;
+  notes: string | null;
+  is_internal_transfer: number;
+  transfer_pair_id: string | null;
+  categorized_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RuleRow {
+  id: number;
+  name: string;
+  priority: number;
+  enabled: number;
+  match_merchant: string | null;
+  match_description: string | null;
+  match_account_id: string | null;
+  match_direction: string;
+  min_amount: number | null;
+  max_amount: number | null;
+  set_category: string | null;
+  add_tags_json: string;
+  set_internal_transfer: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BudgetRow {
+  id: number;
+  name: string;
+  target_type: string;
+  target_value: string | null;
+  monthly_limit: number;
+  currency: string;
+  alert_threshold_pct: number;
+  entity_id: string | null;
+  is_demo: number;
+  enabled: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgentTokenRow {
+  id: string;
+  name: string;
+  token_prefix: string;
+  token_hash: string;
+  scope: "read_only" | "read_write";
+  entity_scope: string | null;
+  created_at: string;
+  last_used_at: string | null;
+  request_count: number;
+  revoked_at: string | null;
+}
+
+export interface AgentAuditRow {
+  id: number;
+  token_id: string | null;
+  token_name: string;
+  transport: string;
+  method: string;
+  status: string;
+  created_at: string;
+}
+
+export class BankDatabase {
+  public readonly db: DatabaseSync;
+  public readonly dbPath: string;
+  private txDepth = 0;
+
+  constructor(dbPath: string) {
+    this.dbPath = dbPath;
+    if (dbPath !== ":memory:") {
+      const dir = path.dirname(dbPath);
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      try {
+        fs.chmodSync(dir, 0o700);
+      } catch {
+        // Ignore on filesystems without POSIX chmod (e.g. Windows)
+      }
+    }
+    this.db = new DatabaseSync(dbPath);
+    // Set busy_timeout BEFORE any DDL/WAL/migration so concurrent MCP/UI/launchd never fail immediately
+    this.db.exec(`PRAGMA busy_timeout = 10000;`);
+    this.db.exec(SCHEMA_SQL);
+    this.runMigrations();
+    this.tightenFilePermissions();
+  }
+
+  private tightenFilePermissions(): void {
+    if (this.dbPath === ":memory:") return;
+    for (const file of [this.dbPath, `${this.dbPath}-wal`, `${this.dbPath}-shm`]) {
+      try {
+        if (fs.existsSync(file)) {
+          fs.chmodSync(file, 0o600);
+        }
+      } catch {
+        // Ignore on Windows
+      }
+    }
+  }
+
+  private hasColumn(table: string, column: string): boolean {
+    const cols = this.all<{ name: string }>(`PRAGMA table_info(${table})`);
+    return cols.some((c) => c.name === column);
+  }
+
+  private runMigrations(): void {
+    const now = this.nowIso();
+
+    // Ensure entity metadata columns exist on DBs created before country/currency/notes
+    if (!this.hasColumn("entities", "country")) {
+      this.db.exec(`ALTER TABLE entities ADD COLUMN country TEXT`);
+    }
+    if (!this.hasColumn("entities", "currency")) {
+      this.db.exec(`ALTER TABLE entities ADD COLUMN currency TEXT`);
+    }
+    if (!this.hasColumn("entities", "notes")) {
+      this.db.exec(`ALTER TABLE entities ADD COLUMN notes TEXT`);
+    }
+
+    // Ensure the default 'personal' entity always exists before backfilling FKs
+    this.run(
+      `INSERT OR IGNORE INTO entities (id, name, kind, color, country, currency, tax_id, notes, is_default, created_at, updated_at)
+       VALUES ('personal', 'Personal', 'personal', '#71717A', NULL, NULL, NULL, NULL, 1, ?, ?)`,
+      [now, now]
+    );
+    this.run(
+      `UPDATE entities SET color = '#71717A' WHERE id = 'personal' AND color = '#1D4ED8'`
+    );
+
+    if (!this.hasColumn("connections", "default_entity_id")) {
+      this.db.exec(
+        `ALTER TABLE connections ADD COLUMN default_entity_id TEXT NOT NULL DEFAULT 'personal'`
+      );
+    }
+
+    if (!this.hasColumn("accounts", "entity_id")) {
+      this.db.exec(
+        `ALTER TABLE accounts ADD COLUMN entity_id TEXT NOT NULL DEFAULT 'personal'`
+      );
+    }
+
+    if (!this.hasColumn("accounts", "identification_hash")) {
+      this.db.exec(
+        `ALTER TABLE accounts ADD COLUMN identification_hash TEXT`
+      );
+    }
+
+    if (!this.hasColumn("budgets", "entity_id")) {
+      this.db.exec(
+        `ALTER TABLE budgets ADD COLUMN entity_id TEXT`
+      );
+    }
+
+    if (!this.hasColumn("budgets", "is_demo")) {
+      this.db.exec(
+        `ALTER TABLE budgets ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0`
+      );
+    }
+
+    this.db.exec(`
+      UPDATE connections SET default_entity_id = 'personal' WHERE default_entity_id IS NULL OR default_entity_id = '';
+      UPDATE accounts SET entity_id = 'personal' WHERE entity_id IS NULL OR entity_id = '';
+      CREATE INDEX IF NOT EXISTS idx_accounts_entity ON accounts(entity_id);
+      CREATE INDEX IF NOT EXISTS idx_accounts_ident_hash ON accounts(identification_hash);
+      CREATE INDEX IF NOT EXISTS idx_budgets_entity ON budgets(entity_id);
+    `);
+
+    // Recover any stale sync_runs stuck in 'running' for > 30 minutes (e.g. abrupt process kill)
+    const staleCutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    this.run(
+      `UPDATE sync_runs
+       SET status = 'error', finished_at = ?, error_message = COALESCE(error_message, 'Interrupted (stale running state recovered)')
+       WHERE status = 'running' AND started_at < ?`,
+      [now, staleCutoff]
+    );
+
+    // Scrub legacy full IBANs from connections.metadata_json and backfill identification_hash
+    const ebConns = this.all<{ id: string; metadata_json: string | null }>(
+      `SELECT id, metadata_json FROM connections WHERE provider = 'enable_banking' AND metadata_json IS NOT NULL`
+    );
+    for (const conn of ebConns) {
+      if (!conn.metadata_json) continue;
+      try {
+        const meta = JSON.parse(conn.metadata_json) as { accounts?: unknown[] };
+        if (!Array.isArray(meta.accounts)) continue;
+        let dirty = false;
+        const scrubbed = meta.accounts.map((item) => {
+          if (typeof item !== "object" || item === null) return item;
+          const acc = item as Record<string, unknown>;
+          const hasSensitive = "account_id" in acc || "all_account_ids" in acc || "name" in acc;
+          if (!hasSensitive) return acc;
+          dirty = true;
+          const accountIdObj = (acc.account_id ?? {}) as {
+            iban?: string;
+            other?: { identification?: string };
+          };
+          const allIds = Array.isArray(acc.all_account_ids)
+            ? (acc.all_account_ids as Array<{ identification?: string }>)
+            : [];
+          const rawIban =
+            accountIdObj.iban ??
+            accountIdObj.other?.identification ??
+            allIds[0]?.identification ??
+            null;
+          const ibanLast4 =
+            typeof acc.iban_last4 === "string"
+              ? acc.iban_last4
+              : extractLast4(rawIban);
+          const identHash =
+            typeof acc.identification_hash === "string" && acc.identification_hash.trim()
+              ? acc.identification_hash.trim()
+              : null;
+          if (identHash && typeof acc.uid === "string") {
+            this.run(
+              `UPDATE accounts SET identification_hash = COALESCE(identification_hash, ?) WHERE external_id = ?`,
+              [identHash, acc.uid]
+            );
+          }
+          return {
+            uid: typeof acc.uid === "string" ? acc.uid : undefined,
+            identification_hash: identHash,
+            iban_last4: ibanLast4,
+            currency: typeof acc.currency === "string" ? acc.currency.toUpperCase() : undefined,
+            cash_account_type: typeof acc.cash_account_type === "string" ? acc.cash_account_type : undefined,
+            details: typeof acc.details === "string" ? sanitizeBankText(acc.details, 120) : undefined,
+            product: typeof acc.product === "string" ? sanitizeBankText(acc.product, 120) : undefined,
+          };
+        });
+        if (dirty) {
+          this.run(
+            `UPDATE connections SET metadata_json = ?, updated_at = ? WHERE id = ?`,
+            [JSON.stringify({ accounts: scrubbed }), now, conn.id]
+          );
+        }
+      } catch {
+        // Ignore malformed legacy metadata
+      }
+    }
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  nowIso(): string {
+    return new Date().toISOString();
+  }
+
+  transaction<T>(fn: () => T): T {
+    if (this.txDepth > 0) {
+      const sp = `sp_${this.txDepth}`;
+      this.db.exec(`SAVEPOINT ${sp}`);
+      this.txDepth++;
+      try {
+        const result = fn();
+        this.txDepth--;
+        this.db.exec(`RELEASE SAVEPOINT ${sp}`);
+        return result;
+      } catch (error) {
+        this.txDepth--;
+        try {
+          this.db.exec(`ROLLBACK TO SAVEPOINT ${sp}`);
+          this.db.exec(`RELEASE SAVEPOINT ${sp}`);
+        } catch {
+          // Preserve root error if SQLite already rolled back
+        }
+        throw error;
+      }
+    }
+
+    this.db.exec("BEGIN IMMEDIATE");
+    this.txDepth = 1;
+    try {
+      const result = fn();
+      this.txDepth = 0;
+      this.db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      this.txDepth = 0;
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {
+        // Preserve root error if SQLite auto-rolled back
+      }
+      throw error;
+    }
+  }
+
+  all<T>(sql: string, params: SQLInputValue[] = []): T[] {
+    return this.db.prepare(sql).all(...params) as unknown as T[];
+  }
+
+  get<T>(sql: string, params: SQLInputValue[] = []): T | undefined {
+    return this.db.prepare(sql).get(...params) as unknown as T | undefined;
+  }
+
+  run(sql: string, params: SQLInputValue[] = []): { changes: number; lastInsertRowid: number } {
+    const res = this.db.prepare(sql).run(...params);
+    return {
+      changes: Number(res.changes),
+      lastInsertRowid: Number(res.lastInsertRowid),
+    };
+  }
+
+  getTagsForTransactions(txIds: string[]): Map<string, string[]> {
+    const map = new Map<string, string[]>();
+    if (txIds.length === 0) return map;
+    const placeholders = txIds.map(() => "?").join(",");
+    const rows = this.all<{ transaction_id: string; tag: string }>(
+      `SELECT transaction_id, tag FROM transaction_tags WHERE transaction_id IN (${placeholders}) ORDER BY tag`,
+      txIds
+    );
+    for (const row of rows) {
+      const list = map.get(row.transaction_id) ?? [];
+      list.push(row.tag);
+      map.set(row.transaction_id, list);
+    }
+    return map;
+  }
+
+  addTags(txId: string, tags: string[]): void {
+    const stmt = this.db.prepare(
+      `INSERT OR IGNORE INTO transaction_tags (transaction_id, tag) VALUES (?, ?)`
+    );
+    for (const raw of tags) {
+      const tag = raw.trim().toLowerCase();
+      if (tag) stmt.run(txId, tag);
+    }
+  }
+
+  replaceTags(txId: string, tags: string[]): void {
+    this.run(`DELETE FROM transaction_tags WHERE transaction_id = ?`, [txId]);
+    this.addTags(txId, tags);
+  }
+}

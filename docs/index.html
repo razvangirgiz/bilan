@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; base-uri 'none';" />
+  <title>bilan · Local Open Banking Ledger &amp; Universal MCP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #fafafa;
+      --surface: #ffffff;
+      --subtle: #f4f4f5;
+      --ink: #0a0a0a;
+      --muted: #71717a;
+      --border: #e4e4e7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg);
+      background-image: radial-gradient(#d4d4d8 1px, transparent 1px);
+      background-size: 20px 20px;
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      width: 100%;
+      max-width: 580px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 32px;
+      box-shadow: 0 1px 2px rgba(10, 10, 10, 0.04), 0 16px 40px -20px rgba(10, 10, 10, 0.14);
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-family: "Bricolage Grotesque", sans-serif;
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-family: "Bricolage Grotesque", sans-serif;
+      font-size: 1.75rem;
+      letter-spacing: -0.03em;
+      line-height: 1.18;
+    }
+    p {
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: 0.95rem;
+      line-height: 1.55;
+    }
+    .code {
+      background: #0a0a0a;
+      color: #f4f4f5;
+      border-radius: 8px;
+      padding: 14px 16px;
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 0.82rem;
+      line-height: 1.65;
+      overflow-x: auto;
+      margin: 16px 0;
+    }
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 18px 0 22px;
+    }
+    .pill {
+      padding: 4px 10px;
+      border-radius: 9999px;
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 20px;
+    }
+    a.btn {
+      display: inline-flex;
+      align-items: center;
+      height: 38px;
+      padding: 0 16px;
+      border-radius: 8px;
+      text-decoration: none;
+      font-size: 0.875rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      color: var(--ink);
+      background: var(--surface);
+    }
+    a.btn.primary {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: #ffffff;
+    }
+    a.btn:hover { opacity: 0.88; }
+    .meta {
+      margin-top: 22px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .meta code {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      color: var(--ink);
+      background: var(--subtle);
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+        <rect width="28" height="28" rx="6" fill="#0A0A0A"/>
+        <rect x="7" y="6" width="3.5" height="16" rx="1" fill="#FFFFFF"/>
+        <rect x="10.5" y="13" width="8.5" height="3" rx="1" fill="#FFFFFF"/>
+        <rect x="10.5" y="19" width="8.5" height="3" rx="1" fill="#FFFFFF"/>
+        <rect x="17.5" y="13" width="3.5" height="9" rx="1" fill="#FFFFFF"/>
+        <rect x="19" y="5" width="4" height="4" rx="1" fill="#A1A1AA"/>
+      </svg>
+      <span>bilan</span>
+    </div>
+    <h1>Local Open Banking ledger for every AI agent.</h1>
+    <p>
+      Strictly read-only EU/EEA PSD2 bank sync (Enable Banking) + CSV import, multi-currency FX,
+      Personal &amp; Business workspaces, local stdio MCP, and an isolated HTTPS Streamable HTTP/SSE
+      MCP Gateway for cloud agents.
+    </p>
+    <div class="pill-row">
+      <span class="pill">100% Local SQLite</span>
+      <span class="pill">Read-Only PSD2</span>
+      <span class="pill">Streamable HTTP + SSE + stdio</span>
+      <span class="pill">Scoped Bearer Keys</span>
+    </div>
+    <div class="code">git clone https://github.com/razvangirgiz/bilan.git
+cd bilan &amp;&amp; npm install &amp;&amp; npm run build
+npm run setup</div>
+    <div class="actions">
+      <a class="btn primary" href="https://github.com/razvangirgiz/bilan">View on GitHub</a>
+      <a class="btn" href="./callback.html">OAuth Callback Endpoint</a>
+    </div>
+    <div class="meta">
+      Enable Banking Redirect URL: <code>https://razvangirgiz.github.io/bilan/callback.html</code>
+    </div>
+  </main>
+</body>
+</html>
