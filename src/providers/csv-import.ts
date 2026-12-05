@@ -5,15 +5,26 @@ import type { NormalizedTransaction } from "./types.js";
 
 export interface CsvColumnMapping {
   dateColumn?: string;
+  valueDateColumn?: string;
   amountColumn?: string;
   debitColumn?: string;
   creditColumn?: string;
+  balanceColumn?: string;
   currencyColumn?: string;
   merchantColumn?: string;
   descriptionColumn?: string;
   externalIdColumn?: string;
   defaultCurrency?: string;
   delimiter?: string;
+}
+
+export interface ParsedStatement {
+  transactions: NormalizedTransaction[];
+  openingBalance: number | null;
+  closingBalance: number | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+  detectedCurrency: string | null;
 }
 
 const MONTH_MAP: Record<string, number> = {
@@ -442,6 +453,16 @@ const EXTERNAL_ID_CANDIDATES = [
 ];
 const FEE_CANDIDATES = ["fee", "comision"];
 const STATE_CANDIDATES = ["state", "status", "stare"];
+const VALUE_DATE_CANDIDATES = [
+  "value_date",
+  "value date",
+  "data valuta",
+  "data valutei",
+  "data decontare",
+  "data decontarii",
+  "started date",
+];
+const BALANCE_CANDIDATES = ["balance", "sold", "sold disponibil", "running balance", "balanta"];
 
 interface DetectedHeader {
   rows: string[][];
@@ -521,10 +542,14 @@ function detectCsvHeader(raw: string, mapping: CsvColumnMapping): DetectedHeader
  * Romanian bank statements (BT, ING, BRD, BCR) with preamble rows and Debit/Credit,
  * and Revolut exports with Fee and State columns.
  */
-export function parseTransactionsCsvText(
+/**
+ * Parses CSV text into a rich ParsedStatement including transactions plus optional
+ * opening/closing balances, period bounds, and Value Date.
+ */
+export function parseStatementCsvText(
   rawText: string,
   mapping: CsvColumnMapping = {}
-): NormalizedTransaction[] {
+): ParsedStatement {
   const detected = detectCsvHeader(rawText, mapping);
   if (!detected) {
     const missingHints: string[] = [];
@@ -539,6 +564,23 @@ export function parseTransactionsCsvText(
   }
 
   const { rows, headerRowIdx, headers, dateIdx, amountIdx, debitIdx, creditIdx } = detected;
+
+  // Inspect preamble lines (above header) for opening/closing balance metadata (BT/ING/Revolut)
+  let preambleOpening: number | null = null;
+  let preambleClosing: number | null = null;
+  for (let i = 0; i < headerRowIdx; i++) {
+    const lineJoined = rows[i].join(" ");
+    const normLine = normalizeHeader(lineJoined);
+    const nums = rows[i]
+      .map((c) => parseFlexibleAmount(c))
+      .filter((n): n is number => n !== null);
+    if (nums.length === 0) continue;
+    if (/(?:sold\s+initial|opening\s+balance|previous\s+balance|starting\s+balance)/.test(normLine)) {
+      preambleOpening = nums[nums.length - 1];
+    } else if (/(?:sold\s+final|closing\s+balance|ending\s+balance)/.test(normLine)) {
+      preambleClosing = nums[nums.length - 1];
+    }
+  }
 
   // Validate any additional explicit column mappings requested by the caller
   const ccyIdx = findHeaderIndex(headers, mapping.currencyColumn, CURRENCY_CANDIDATES, {
@@ -568,6 +610,10 @@ export function parseTransactionsCsvText(
     throw new Error(`Mapped externalIdColumn '${mapping.externalIdColumn}' not found in CSV headers.`);
   }
 
+  const valueDateIdx = findHeaderIndex(headers, mapping.valueDateColumn, VALUE_DATE_CANDIDATES);
+  const balanceIdx = findHeaderIndex(headers, mapping.balanceColumn, BALANCE_CANDIDATES, {
+    exclude: mapping.balanceColumn ? undefined : ["date", "data", "initial", "opening"],
+  });
   const feeIdx = findHeaderIndex(headers, undefined, FEE_CANDIDATES, { exactOnly: true });
   const stateIdx = findHeaderIndex(headers, undefined, STATE_CANDIDATES, { exactOnly: true });
 
@@ -580,13 +626,29 @@ export function parseTransactionsCsvText(
     if (debitIdx !== -1 && r[debitIdx]) numericSamples.push(r[debitIdx]);
     if (creditIdx !== -1 && r[creditIdx]) numericSamples.push(r[creditIdx]);
     if (feeIdx !== -1 && r[feeIdx]) numericSamples.push(r[feeIdx]);
+    if (balanceIdx !== -1 && r[balanceIdx]) numericSamples.push(r[balanceIdx]);
   }
   const decimalHint = inferDecimalSeparator(numericSamples);
 
   const defaultCurrency = (mapping.defaultCurrency ?? "RON").trim().toUpperCase();
   const transactions: NormalizedTransaction[] = [];
+  const runningBalances: Array<{ date: string; amount: number; balance: number; order: number }> = [];
+  let rowOrder = 0;
 
   for (const cols of dataRows) {
+    // Check footer summary rows (e.g. BT "Sold final" / "Sold initial" rows below table)
+    const rowNorm = normalizeHeader(cols.join(" "));
+    if (/(?:^|\s)(?:sold\s+initial|opening\s+balance)(?:\s|$)/.test(rowNorm)) {
+      const nums = cols.map((c) => parseFlexibleAmount(c, decimalHint)).filter((n): n is number => n !== null);
+      if (nums.length > 0 && preambleOpening === null) preambleOpening = nums[nums.length - 1];
+      continue;
+    }
+    if (/(?:^|\s)(?:sold\s+final|closing\s+balance)(?:\s|$)/.test(rowNorm)) {
+      const nums = cols.map((c) => parseFlexibleAmount(c, decimalHint)).filter((n): n is number => n !== null);
+      if (nums.length > 0 && preambleClosing === null) preambleClosing = nums[nums.length - 1];
+      continue;
+    }
+
     // Filter out non-completed Revolut/bank states (REVERTED, DECLINED, FAILED)
     let status: "booked" | "pending" = "booked";
     if (stateIdx !== -1) {
@@ -597,6 +659,11 @@ export function parseTransactionsCsvText(
 
     const bookingDate = parseFlexibleDate(cols[dateIdx] ?? "", dateOrder);
     if (!bookingDate) continue;
+
+    const valueDate =
+      valueDateIdx !== -1 && valueDateIdx !== dateIdx
+        ? parseFlexibleDate(cols[valueDateIdx] ?? "", dateOrder) ?? bookingDate
+        : bookingDate;
 
     let amount: number | null = null;
     if (amountIdx !== -1) {
@@ -638,10 +705,17 @@ export function parseTransactionsCsvText(
         : "";
     const externalId = rawExtId ? rawExtId.slice(0, 128) : null;
 
+    if (balanceIdx !== -1 && status === "booked") {
+      const runBal = parseFlexibleAmount(cols[balanceIdx], decimalHint);
+      if (runBal !== null) {
+        runningBalances.push({ date: bookingDate, amount, balance: runBal, order: rowOrder++ });
+      }
+    }
+
     transactions.push({
       externalId,
       bookingDate,
-      valueDate: bookingDate,
+      valueDate,
       amount,
       currency,
       merchantName: merchant,
@@ -650,7 +724,57 @@ export function parseTransactionsCsvText(
     });
   }
 
-  return transactions;
+  // Infer opening/closing balance from running balance column when preamble didn't supply both
+  let openingBalance = preambleOpening;
+  let closingBalance = preambleClosing;
+  if (runningBalances.length > 0 && (openingBalance === null || closingBalance === null)) {
+    const first = runningBalances[0];
+    const last = runningBalances[runningBalances.length - 1];
+    // Determine whether CSV is chronological ascending or descending
+    const isDesc = first.date > last.date;
+    const earliest = isDesc ? last : first;
+    const latest = isDesc ? first : last;
+    if (openingBalance === null) {
+      openingBalance = Number((earliest.balance - earliest.amount).toFixed(2));
+    }
+    if (closingBalance === null) {
+      closingBalance = Number(latest.balance.toFixed(2));
+    }
+  }
+
+  let periodStart: string | null = null;
+  let periodEnd: string | null = null;
+  for (const t of transactions) {
+    if (!periodStart || t.bookingDate < periodStart) periodStart = t.bookingDate;
+    if (!periodEnd || t.bookingDate > periodEnd) periodEnd = t.bookingDate;
+  }
+
+  const currencies = new Set(transactions.map((t) => t.currency));
+  const detectedCurrency = currencies.size === 1 ? Array.from(currencies)[0] : null;
+
+  return {
+    transactions,
+    openingBalance,
+    closingBalance,
+    periodStart,
+    periodEnd,
+    detectedCurrency,
+  };
+}
+
+export function parseTransactionsCsvText(
+  rawText: string,
+  mapping: CsvColumnMapping = {}
+): NormalizedTransaction[] {
+  return parseStatementCsvText(rawText, mapping).transactions;
+}
+
+export function parseStatementCsv(
+  filePath: string,
+  mapping: CsvColumnMapping = {}
+): ParsedStatement {
+  const raw = fs.readFileSync(filePath, "utf8");
+  return parseStatementCsvText(raw, mapping);
 }
 
 /**
@@ -660,6 +784,5 @@ export function parseTransactionsCsv(
   filePath: string,
   mapping: CsvColumnMapping = {}
 ): NormalizedTransaction[] {
-  const raw = fs.readFileSync(filePath, "utf8");
-  return parseTransactionsCsvText(raw, mapping);
+  return parseStatementCsv(filePath, mapping).transactions;
 }

@@ -219,6 +219,49 @@ CREATE TABLE IF NOT EXISTS financial_alerts (
   resolved_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS statement_imports (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  file_name TEXT NOT NULL,
+  file_format TEXT NOT NULL,
+  file_hash TEXT NOT NULL,
+  period_start TEXT,
+  period_end TEXT,
+  opening_balance REAL,
+  closing_balance REAL,
+  statement_sum REAL,
+  stored_delta REAL,
+  reconciliation_diff REAL,
+  reconciliation_status TEXT NOT NULL DEFAULT 'not_checked',
+  matched_tx_ids_json TEXT NOT NULL DEFAULT '[]',
+  rows_total INTEGER NOT NULL DEFAULT 0,
+  rows_new INTEGER NOT NULL DEFAULT 0,
+  rows_skipped INTEGER NOT NULL DEFAULT 0,
+  rows_needs_review INTEGER NOT NULL DEFAULT 0,
+  rows_other_currency_skipped INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'completed',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS import_review_queue (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  import_id TEXT NOT NULL REFERENCES statement_imports(id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  booking_date TEXT NOT NULL,
+  value_date TEXT,
+  amount REAL NOT NULL,
+  currency TEXT NOT NULL,
+  merchant_name TEXT,
+  description TEXT,
+  external_id TEXT,
+  candidate_tx_id TEXT REFERENCES transactions(id) ON DELETE SET NULL,
+  match_reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  resolved_tx_id TEXT,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_accounts_connection ON accounts(connection_id);
 CREATE INDEX IF NOT EXISTS idx_tx_booking_date ON transactions(booking_date DESC);
 CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, booking_date DESC);
@@ -230,4 +273,8 @@ CREATE INDEX IF NOT EXISTS idx_tx_splits_cat ON transaction_splits(category);
 CREATE INDEX IF NOT EXISTS idx_fx_lookup ON fx_rates(from_currency, to_currency, rate_date DESC);
 CREATE INDEX IF NOT EXISTS idx_agent_audit_created ON agent_audit_log(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_alerts_entity_status ON financial_alerts(entity_id, status, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_stmt_imports_acct_hash_done
+  ON statement_imports(account_id, file_hash)
+  WHERE status = 'completed';
+CREATE INDEX IF NOT EXISTS idx_import_review_status ON import_review_queue(status, account_id);
 `;

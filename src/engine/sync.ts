@@ -20,12 +20,22 @@ import {
 } from "../providers/types.js";
 import { redactSensitivePatterns, sanitizeBankText } from "../security/sanitize.js";
 import { assertValidCurrencyCode } from "../setup/env-writer.js";
-import { addDaysLocal, formatLocalDate } from "../utils/dates.js";
+import { addDaysIso, addDaysLocal, calendarDaysBetween, formatLocalDate } from "../utils/dates.js";
+import { resolveAlertsByRelated } from "./alerts.js";
 import { seedDemoBudgetsIfEmpty } from "./budgets.js";
 import { DEFAULT_ENTITY_ID, resolveEntity } from "./entities.js";
 import { recomputeSplitBaseAmounts } from "./marking.js";
-import { isLikelyPersonTransfer, normalizeMerchant } from "./merchants.js";
+import {
+  isLikelyPersonTransfer,
+  merchantsMatchForDedup,
+  normalizeMerchant,
+} from "./merchants.js";
 import { applyRules, seedStarterRulesIfEmpty } from "./rules.js";
+import {
+  importStatement as runImportStatement,
+  type ImportStatementParams,
+  type ImportStatementResult,
+} from "./statement-import.js";
 import { detectInternalTransfers } from "./transfers.js";
 
 export interface SyncConnectionResult {
@@ -388,6 +398,17 @@ export class SyncService {
         [now, connectionId, connectionId]
       );
 
+      // Dismiss stale import alerts belonging to this connection's accounts
+      const importIds = this.db.all<{ id: string }>(
+        `SELECT si.id FROM statement_imports si
+         JOIN accounts a ON a.id = si.account_id
+         WHERE a.connection_id = ?`,
+        [connectionId]
+      );
+      for (const imp of importIds) {
+        resolveAlertsByRelated(this.db, "import", imp.id);
+      }
+
       this.db.run(`DELETE FROM sync_runs WHERE connection_id = ?`, [connectionId]);
       this.db.run(`DELETE FROM sync_locks WHERE connection_id = ?`, [connectionId]);
       this.db.run(`DELETE FROM connections WHERE id = ?`, [connectionId]);
@@ -416,7 +437,7 @@ export class SyncService {
     await this.recalculateBaseAmounts(this.config.baseCurrency);
 
     const connections = this.db.all<ConnectionRow>(
-      `SELECT * FROM connections WHERE provider != 'csv' ORDER BY bank_name ASC`
+      `SELECT * FROM connections WHERE provider IN ('enable_banking', 'mock') ORDER BY bank_name ASC`
     );
     const results: SyncConnectionResult[] = [];
     const { onConnectionStart, onConnectionDone, ...syncOptions } = options;
@@ -647,14 +668,19 @@ export class SyncService {
     }
   }
 
+  async importStatement(params: ImportStatementParams): Promise<ImportStatementResult> {
+    return runImportStatement(this.db, this.fx, this.config, params);
+  }
+
   /**
    * Imports transactions from a local CSV statement (either in-memory `csvContent`
-   * or a validated `filePath`) into a dedicated local account.
+   * or a validated `filePath`) into a dedicated local account or existing `accountId`.
    * Parses and validates CSV BEFORE creating any DB rows and commits atomically.
    */
   async importCsv(params: {
     filePath?: string;
     csvContent?: string;
+    accountId?: string;
     bankName: string;
     accountAlias: string;
     currency: string;
@@ -665,9 +691,34 @@ export class SyncService {
     accountId: string;
     added: number;
     updated: number;
+    alreadyStored?: number;
+    needsReview?: number;
     transfersDetected: number;
     rulesMatched: number;
   }> {
+    if (params.accountId) {
+      const res = await this.importStatement({
+        filePath: params.filePath,
+        csvContent: params.csvContent,
+        accountId: params.accountId,
+        bankName: params.bankName,
+        accountAlias: params.accountAlias,
+        currency: params.currency,
+        currentBalance: params.currentBalance,
+        entityId: params.entityId,
+        mapping: params.mapping,
+        fileFormat: "csv",
+      });
+      return {
+        accountId: res.accountId,
+        added: res.newRows,
+        updated: 0,
+        alreadyStored: res.alreadyStored,
+        needsReview: res.needsReview,
+        transfersDetected: res.transfersDetected,
+        rulesMatched: res.rulesMatched,
+      };
+    }
     const targetCurrency = assertValidCurrencyCode(params.currency);
     const safeBankName = sanitizeBankText(params.bankName, 120) ?? "CSV Bank";
     const safeAlias = sanitizeBankText(params.accountAlias, 120) ?? "Imported Account";
@@ -968,6 +1019,105 @@ export class SyncService {
 
     const occurrenceCounts = new Map<string, number>();
     const seenIdsInBatch = new Set<string>();
+    const upgradedStatementIds = new Set<string>();
+    const newlyAddedBookedRows: Array<{
+      id: string;
+      bookingDate: string;
+      amount: number;
+      currency: string;
+      merchantKey: string;
+    }> = [];
+
+    // Preload existing CSV/PDF rows on this account for reverse bidirectional deduplication
+    const statementCandidates =
+      sorted.length > 0
+        ? this.db.all<{
+            id: string;
+            external_id: string | null;
+            booking_date: string;
+            value_date: string | null;
+            amount: number;
+            currency: string;
+            merchant_name: string | null;
+            description: string | null;
+            is_internal_transfer: number;
+            user_locked: number;
+            source: string;
+          }>(
+            `SELECT id, external_id, booking_date, value_date, amount, currency,
+                    merchant_name, description, is_internal_transfer, user_locked, source
+             FROM transactions
+             WHERE account_id = ?
+               AND source IN ('csv', 'pdf')
+               AND booking_date >= ? AND booking_date <= ?`,
+            [
+              account.id,
+              addDaysIso(sorted[0].bookingDate, -2),
+              addDaysIso(sorted[sorted.length - 1].bookingDate, 2),
+            ]
+          )
+        : [];
+
+    const upgradeStatementRowToOpenBanking = (
+      existingRow: { id: string; is_internal_transfer: number; user_locked: number },
+      computedId: string,
+      normalizedTx: NormalizedTransaction,
+      normMerch: { cleanedMerchant: string; merchantKey: string },
+      fxConv: { amount: number | null; rate: number | null }
+    ): void => {
+      const isPerson = isLikelyPersonTransfer({
+        merchantName: normalizedTx.merchantName,
+        description: normalizedTx.description,
+        isInternalTransfer: existingRow.is_internal_transfer,
+        amount: normalizedTx.amount,
+      })
+        ? 1
+        : 0;
+      this.db.run(
+        `UPDATE transactions
+         SET external_id = COALESCE(?, external_id),
+             ob_deterministic_id = ?,
+             source = 'open_banking',
+             booking_date = ?,
+             value_date = ?,
+             amount = ?,
+             currency = ?,
+             amount_base = ?,
+             base_currency = ?,
+             fx_rate = ?,
+             merchant_name = COALESCE(?, merchant_name),
+             cleaned_merchant = ?,
+             merchant_key = ?,
+             description = COALESCE(?, description),
+             is_person_transfer = CASE WHEN user_locked = 1 THEN is_person_transfer ELSE ? END,
+             status = ?,
+             updated_at = ?
+         WHERE id = ?`,
+        [
+          normalizedTx.externalId,
+          computedId,
+          normalizedTx.bookingDate,
+          normalizedTx.valueDate,
+          normalizedTx.amount,
+          normalizedTx.currency.toUpperCase(),
+          fxConv.amount,
+          this.config.baseCurrency,
+          fxConv.rate,
+          normalizedTx.merchantName,
+          normMerch.cleanedMerchant,
+          normMerch.merchantKey,
+          normalizedTx.description,
+          isPerson,
+          normalizedTx.status,
+          now,
+          existingRow.id,
+        ]
+      );
+      recomputeSplitBaseAmounts(this.db, { transactionIds: [existingRow.id] });
+      upgradedStatementIds.add(existingRow.id);
+      seenIdsInBatch.add(existingRow.id);
+      updated++;
+    };
 
     this.db.transaction(() => {
       for (const tx of sorted) {
@@ -992,24 +1142,104 @@ export class SyncService {
           occurrenceCounts.set(baseKey, occurrenceIndex + 1);
         }
 
-        const id = buildDeterministicTxId(account.id, normalizedTx, occurrenceIndex);
-        seenIdsInBatch.add(id);
-
+        const computedId = buildDeterministicTxId(account.id, normalizedTx, occurrenceIndex);
         const fxConv = this.fx.tryConvert(
           normalizedTx.amount,
           normalizedTx.currency,
           this.config.baseCurrency,
           normalizedTx.bookingDate
         );
-
-        const existing = this.db.get<{ id: string; is_internal_transfer: number; user_locked: number }>(
-          `SELECT id, is_internal_transfer, user_locked FROM transactions WHERE id = ?`,
-          [id]
-        );
         const normMerch = normalizeMerchant(
           normalizedTx.merchantName,
           normalizedTx.description
         );
+        const isCsvAccount = account.id.startsWith("csv:") || account.id.startsWith("pdf:");
+
+        // 4-stage bidirectional lookup:
+        // (1) primary id = computedId
+        // (2) ob_deterministic_id = computedId (for previously upgraded CSV/PDF rows!)
+        // (3) account_id + external_id (if externalId present -> upgrades CSV/PDF row in-place!)
+        // (4) fuzzy 1-to-1 reverse-dedup against source IN ('csv', 'pdf')
+        let existing = this.db.get<{
+          id: string;
+          is_internal_transfer: number;
+          user_locked: number;
+          source: string;
+        }>(
+          `SELECT id, is_internal_transfer, user_locked, source
+           FROM transactions
+           WHERE id = ?`,
+          [computedId]
+        );
+
+        if (!existing && !isCsvAccount) {
+          existing = this.db.get<{
+            id: string;
+            is_internal_transfer: number;
+            user_locked: number;
+            source: string;
+          }>(
+            `SELECT id, is_internal_transfer, user_locked, source
+             FROM transactions
+             WHERE account_id = ? AND ob_deterministic_id = ?`,
+            [account.id, computedId]
+          );
+        }
+
+        if (!existing && !isCsvAccount && normalizedTx.externalId?.trim()) {
+          existing = this.db.get<{
+            id: string;
+            is_internal_transfer: number;
+            user_locked: number;
+            source: string;
+          }>(
+            `SELECT id, is_internal_transfer, user_locked, source
+             FROM transactions
+             WHERE account_id = ? AND external_id = ?
+             LIMIT 1`,
+            [account.id, normalizedTx.externalId.trim()]
+          );
+          if (existing && (existing.source === "csv" || existing.source === "pdf")) {
+            upgradeStatementRowToOpenBanking(existing, computedId, normalizedTx, normMerch, fxConv);
+            continue;
+          }
+        }
+
+        if (
+          !isCsvAccount &&
+          existing &&
+          (existing.source === "csv" || existing.source === "pdf")
+        ) {
+          upgradeStatementRowToOpenBanking(existing, computedId, normalizedTx, normMerch, fxConv);
+          continue;
+        }
+
+        if (!existing && !isCsvAccount && statementCandidates.length > 0) {
+          const fuzzyCand = statementCandidates.find((s) => {
+            if (upgradedStatementIds.has(s.id)) return false;
+            if (s.currency.toUpperCase() !== normalizedTx.currency.toUpperCase()) return false;
+            if (Math.abs(s.amount - normalizedTx.amount) > 0.01) return false;
+            const d1 = Math.abs(calendarDaysBetween(normalizedTx.bookingDate, s.booking_date));
+            const d2 = s.value_date
+              ? Math.abs(calendarDaysBetween(normalizedTx.bookingDate, s.value_date))
+              : d1;
+            const d3 = normalizedTx.valueDate
+              ? Math.abs(calendarDaysBetween(normalizedTx.valueDate, s.booking_date))
+              : d1;
+            if (Math.min(d1, d2, d3) > 1) return false;
+            return merchantsMatchForDedup(
+              normalizedTx.merchantName,
+              normalizedTx.description,
+              s.merchant_name,
+              s.description
+            );
+          });
+          if (fuzzyCand) {
+            upgradeStatementRowToOpenBanking(fuzzyCand, computedId, normalizedTx, normMerch, fxConv);
+            continue;
+          }
+        }
+
         const isPerson = isLikelyPersonTransfer({
           merchantName: normalizedTx.merchantName,
           description: normalizedTx.description,
@@ -1020,18 +1250,23 @@ export class SyncService {
           : 0;
 
         if (!existing) {
-          const sourceKind = account.id.startsWith("csv:") ? "csv" : "open_banking";
+          const sourceKind = account.id.startsWith("csv:")
+            ? "csv"
+            : account.id.startsWith("pdf:")
+              ? "pdf"
+              : "open_banking";
           this.db.run(
             `INSERT INTO transactions (
-              id, account_id, external_id, booking_date, value_date,
+              id, account_id, external_id, ob_deterministic_id, booking_date, value_date,
               amount, currency, amount_base, base_currency, fx_rate,
               merchant_name, cleaned_merchant, merchant_key, description, status,
               source, is_person_transfer, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [
-              id,
+              computedId,
               account.id,
               normalizedTx.externalId,
+              sourceKind === "open_banking" ? computedId : null,
               normalizedTx.bookingDate,
               normalizedTx.valueDate,
               normalizedTx.amount,
@@ -1050,6 +1285,16 @@ export class SyncService {
               now,
             ]
           );
+          seenIdsInBatch.add(computedId);
+          if (normalizedTx.status === "booked") {
+            newlyAddedBookedRows.push({
+              id: computedId,
+              bookingDate: normalizedTx.bookingDate,
+              amount: normalizedTx.amount,
+              currency: normalizedTx.currency.toUpperCase(),
+              merchantKey: normMerch.merchantKey,
+            });
+          }
           added++;
         } else {
           // Preserve manual/AI categories, notes, user_locked, and transfer flags on re-sync
@@ -1079,27 +1324,120 @@ export class SyncService {
               isPerson,
               normalizedTx.status,
               now,
-              id,
+              existing.id,
             ]
           );
-          recomputeSplitBaseAmounts(this.db, { transactionIds: [id] });
+          seenIdsInBatch.add(existing.id);
+          recomputeSplitBaseAmounts(this.db, { transactionIds: [existing.id] });
           updated++;
         }
       }
 
-      // Reconcile vanished `pending` authorizations within the synced window so settled
-      // transactions (which often arrive with a new booking_date/transaction_id) don't leave ghost duplicates.
+      // Reconcile vanished `pending` authorizations within the synced window.
+      // Before deleting a vanished pending row with user marks/splits/tags, migrate all
+      // user metadata + re-prorated native & base splits onto the settled booked row!
       if (options.reconcilePendingFrom) {
-        const stalePending = this.db.all<{ id: string; transfer_pair_id: string | null }>(
-          `SELECT id, transfer_pair_id
+        const stalePending = this.db.all<{
+          id: string;
+          booking_date: string;
+          amount: number;
+          currency: string;
+          merchant_key: string | null;
+          category: string | null;
+          notes: string | null;
+          categorized_by: string | null;
+          user_locked: number;
+          is_internal_transfer: number;
+          is_person_transfer: number;
+          is_one_off: number;
+          transfer_pair_id: string | null;
+        }>(
+          `SELECT id, booking_date, amount, currency, merchant_key, category, notes,
+                  categorized_by, user_locked, is_internal_transfer, is_person_transfer,
+                  is_one_off, transfer_pair_id
            FROM transactions
            WHERE account_id = ?
              AND status = 'pending'
              AND booking_date >= ?`,
           [account.id, options.reconcilePendingFrom]
         );
+        const migratedTargets = new Set<string>();
         for (const row of stalePending) {
           if (seenIdsInBatch.has(row.id)) continue;
+
+          const hasSplits =
+            (this.db.get<{ cnt: number }>(
+              `SELECT COUNT(*) AS cnt FROM transaction_splits WHERE transaction_id = ?`,
+              [row.id]
+            )?.cnt ?? 0) > 0;
+          const hasTags =
+            (this.db.get<{ cnt: number }>(
+              `SELECT COUNT(*) AS cnt FROM transaction_tags WHERE transaction_id = ?`,
+              [row.id]
+            )?.cnt ?? 0) > 0;
+
+          if (row.user_locked === 1 || hasSplits || hasTags || row.category !== null) {
+            const settled = newlyAddedBookedRows.find((b) => {
+              if (migratedTargets.has(b.id)) return false;
+              if (b.currency !== row.currency.toUpperCase()) return false;
+              if (Math.sign(b.amount) !== Math.sign(row.amount)) return false;
+              const relDiff =
+                Math.abs(Math.abs(b.amount) - Math.abs(row.amount)) /
+                Math.max(1, Math.abs(row.amount));
+              if (relDiff > 0.05) return false;
+              if (Math.abs(calendarDaysBetween(row.booking_date, b.bookingDate)) > 4) return false;
+              if (row.merchant_key && b.merchantKey && row.merchant_key !== b.merchantKey) {
+                return false;
+              }
+              return true;
+            });
+
+            if (settled) {
+              migratedTargets.add(settled.id);
+              this.db.run(
+                `UPDATE transactions
+                 SET category = ?,
+                     notes = ?,
+                     user_locked = ?,
+                     categorized_by = ?,
+                     is_internal_transfer = ?,
+                     is_person_transfer = ?,
+                     is_one_off = ?,
+                     updated_at = ?
+                 WHERE id = ?`,
+                [
+                  row.category,
+                  row.notes,
+                  row.user_locked,
+                  row.categorized_by,
+                  row.is_internal_transfer,
+                  row.is_person_transfer,
+                  row.is_one_off,
+                  now,
+                  settled.id,
+                ]
+              );
+              if (hasTags) {
+                this.db.run(
+                  `INSERT OR IGNORE INTO transaction_tags (transaction_id, tag)
+                   SELECT ?, tag FROM transaction_tags WHERE transaction_id = ?`,
+                  [settled.id, row.id]
+                );
+              }
+              if (hasSplits) {
+                this.db.run(
+                  `UPDATE transaction_splits SET transaction_id = ?, updated_at = ? WHERE transaction_id = ?`,
+                  [settled.id, now, row.id]
+                );
+                // Re-prorate BOTH native amount (if FX settlement differed) AND amount_base!
+                recomputeSplitBaseAmounts(this.db, {
+                  transactionIds: [settled.id],
+                  reconcileNativeAmount: true,
+                });
+              }
+            }
+          }
+
           if (row.transfer_pair_id) {
             this.db.run(
               `UPDATE transactions

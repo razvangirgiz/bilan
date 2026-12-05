@@ -43,6 +43,7 @@ import {
   listRules,
   tagTransactions,
 } from "./engine/rules.js";
+import { listImportReviews, resolveImportReview } from "./engine/statement-import.js";
 import { SyncService } from "./engine/sync.js";
 import { recordAgentAudit } from "./engine/tokens.js";
 import { FxRateService } from "./fx/rates.js";
@@ -740,6 +741,45 @@ export function createBankMcpServer(
     )
   );
 
+  server.registerTool(
+    "list_import_reviews",
+    {
+      title: "List Statement Near-Match Review Queue",
+      description:
+        "Returns statement upload rows that were near matches (same amount, 2-3 days apart or differing description) waiting for user review instead of being imported or dropped.",
+      inputSchema: {
+        entity: z.string().optional(),
+        accountId: z.string().optional(),
+        status: z.enum(["pending", "all"]).optional().describe("Default 'pending'."),
+        limit: z.number().int().min(1).max(200).optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    audited(
+      "list_import_reviews",
+      async ({
+        entity,
+        accountId,
+        status,
+        limit,
+      }: {
+        entity?: string;
+        accountId?: string;
+        status?: "pending" | "all";
+        limit?: number;
+      }) => {
+        return jsonText(
+          listImportReviews(ctx.db, {
+            entity: effectiveEntity(entity),
+            accountId,
+            status,
+            limit,
+          })
+        );
+      }
+    )
+  );
+
   // Stop here for strictly read-only remote agents!
   if (!allowLedgerWrites) {
     return server;
@@ -1292,6 +1332,40 @@ export function createBankMcpServer(
   );
 
   server.registerTool(
+    "resolve_import_review",
+    {
+      title: "Resolve Statement Review Item",
+      description:
+        "Resolves a pending near-match statement upload item by either importing it as a new transaction ('import') or skipping it as a confirmed duplicate ('skip'). Automatically re-runs statement balance reconciliation once the last item is resolved.",
+      inputSchema: {
+        reviewId: z.number().int().positive().describe("Review queue item ID from list_import_reviews."),
+        action: z.enum(["import", "skip"]),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    audited(
+      "resolve_import_review",
+      async ({ reviewId, action }: { reviewId: number; action: "import" | "skip" }) => {
+        try {
+          const row = ctx.db.get<{ entity_id: string }>(
+            `SELECT a.entity_id
+             FROM import_review_queue q
+             JOIN accounts a ON a.id = q.account_id
+             WHERE q.id = ?`,
+            [reviewId]
+          );
+          if (!row) return errorResult(`Import review item not found: ${reviewId}`);
+          assertEntityAccess(row.entity_id, `import review '${reviewId}'`);
+          const res = resolveImportReview(ctx.db, ctx.fx, ctx.config, reviewId, action);
+          return jsonText(res);
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    )
+  );
+
+  server.registerTool(
     "sync_now",
     {
       title: "Sync Bank Accounts Now",
@@ -1441,15 +1515,123 @@ export function createBankMcpServer(
   // Note: sync_now is registered above (available to local stdio AND remote read_write agents)
 
   server.registerTool(
+    "import_statement",
+    {
+      title: "Import Bank Statement (CSV or PDF) With Deduplication",
+      description:
+        "Imports a CSV, TSV, or PDF bank statement inside `<BILAN_HOME>/imports` into an EXISTING connected account (pass accountId to fill in history beyond PSD2 90-day windows) or a new standalone account. Automatically deduplicates 1-to-1 against stored Open Banking transactions, queues near-matches for review, fingerprints the file, and checks opening/closing balance reconciliation.",
+      inputSchema: {
+        filePath: z
+          .string()
+          .describe("Filename or path inside `<BILAN_HOME>/imports` (.csv, .tsv, or .pdf; strictly sandboxed)."),
+        accountId: z
+          .string()
+          .optional()
+          .describe("Existing account ID to backfill history into (recommended when bank is already connected)."),
+        bankName: z.string().optional().describe("Required only when creating a new standalone account without accountId."),
+        accountAlias: z.string().optional().describe("Required only when creating a new standalone account without accountId."),
+        currency: z.string().length(3).optional().describe("Default 3-letter currency code (inferred from accountId when provided)."),
+        currentBalance: z.number().optional(),
+        entityId: z.string().optional(),
+        password: z.string().optional().describe("Optional password for encrypted PDF statements."),
+        openingBalance: z.number().optional().describe("Optional explicit opening balance for reconciliation."),
+        closingBalance: z.number().optional().describe("Optional explicit closing balance for reconciliation."),
+        dryRun: z.boolean().optional().describe("Preview dedup & reconciliation counts without writing to DB."),
+        dateColumn: z.string().optional(),
+        amountColumn: z.string().optional(),
+        debitColumn: z.string().optional(),
+        creditColumn: z.string().optional(),
+        currencyColumn: z.string().optional(),
+        merchantColumn: z.string().optional(),
+        descriptionColumn: z.string().optional(),
+        delimiter: z.string().max(1).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async (args) => {
+      try {
+        const importsDir = path.join(ctx.config.homeDir, "imports");
+        fs.mkdirSync(importsDir, { recursive: true, mode: 0o700 });
+        try {
+          fs.chmodSync(importsDir, 0o700);
+        } catch {
+          // Ignore on Windows
+        }
+
+        const realImportsDir = fs.realpathSync(importsDir);
+        const candidatePath = path.isAbsolute(args.filePath)
+          ? args.filePath
+          : path.join(realImportsDir, args.filePath);
+
+        if (!fs.existsSync(candidatePath)) {
+          return errorResult(
+            `Statement file not found inside ${realImportsDir}. Place CSV/PDF statements inside ${realImportsDir} or upload via the local web UI.`
+          );
+        }
+
+        const realTarget = fs.realpathSync(candidatePath);
+        const rel = path.relative(realImportsDir, realTarget);
+        if (rel.startsWith("..") || path.isAbsolute(rel)) {
+          return errorResult(
+            `Security policy: import_statement only reads files inside ${realImportsDir}.`
+          );
+        }
+
+        const ext = path.extname(realTarget).toLowerCase();
+        if (ext !== ".csv" && ext !== ".tsv" && ext !== ".pdf") {
+          return errorResult("Only .csv, .tsv, and .pdf files are allowed for import_statement.");
+        }
+
+        const stat = fs.statSync(realTarget);
+        if (!stat.isFile()) {
+          return errorResult("Target path must be a regular file.");
+        }
+        if (stat.size > 15 * 1024 * 1024) {
+          return errorResult("Statement file exceeds the 15 MB safety limit.");
+        }
+
+        const res = await ctx.syncService.importStatement({
+          filePath: realTarget,
+          fileFormat: ext === ".pdf" ? "pdf" : "csv",
+          accountId: args.accountId,
+          bankName: args.bankName,
+          accountAlias: args.accountAlias,
+          currency: args.currency ? assertValidCurrencyCode(args.currency) : undefined,
+          currentBalance: args.currentBalance,
+          entityId: args.entityId,
+          password: args.password,
+          openingBalance: args.openingBalance,
+          closingBalance: args.closingBalance,
+          dryRun: args.dryRun,
+          mapping: {
+            dateColumn: args.dateColumn,
+            amountColumn: args.amountColumn,
+            debitColumn: args.debitColumn,
+            creditColumn: args.creditColumn,
+            currencyColumn: args.currencyColumn,
+            merchantColumn: args.merchantColumn,
+            descriptionColumn: args.descriptionColumn,
+            delimiter: args.delimiter,
+          },
+        });
+        return jsonText(res);
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : String(err));
+      }
+    }
+  );
+
+  server.registerTool(
     "import_csv",
     {
       title: "Import CSV Bank/Broker Statement",
       description:
-        "Imports transactions from a CSV statement located inside `<BILAN_HOME>/imports` into the local multi-currency ledger (useful for brokers, credit cards, or banks not covered by Open Banking).",
+        "Imports transactions from a CSV statement located inside `<BILAN_HOME>/imports` into an existing account (pass accountId) or a new standalone account.",
       inputSchema: {
         filePath: z
           .string()
           .describe("Filename or path inside `<BILAN_HOME>/imports` (strictly sandboxed to the imports directory)."),
+        accountId: z.string().optional().describe("Optional existing account ID to backfill with full 1-to-1 deduplication."),
         bankName: z.string().describe("Institution name (e.g. 'IBKR', 'Salt Bank', 'XTB')."),
         accountAlias: z.string().describe("Friendly account alias (e.g. 'Salt Bank RON')."),
         currency: z.string().length(3).describe("Default 3-letter currency code (e.g. RON, EUR, GBP, USD)."),
@@ -1513,6 +1695,7 @@ export function createBankMcpServer(
       const validCurrency = assertValidCurrencyCode(args.currency);
       const res = await ctx.syncService.importCsv({
         filePath: realTarget,
+        accountId: args.accountId,
         bankName: args.bankName,
         accountAlias: args.accountAlias,
         currency: validCurrency,

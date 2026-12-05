@@ -91,7 +91,7 @@ export async function runSyncCli(argv: string[] = process.argv.slice(2)): Promis
     const nameWidth = Math.max(
       12,
       ...db
-        .all<{ bank_name: string }>(`SELECT bank_name FROM connections WHERE provider != 'csv'`)
+        .all<{ bank_name: string }>(`SELECT bank_name FROM connections WHERE provider IN ('enable_banking', 'mock')`)
         .map((c) => c.bank_name.length)
     );
 

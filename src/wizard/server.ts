@@ -36,6 +36,7 @@ import {
   listRules,
   tagTransactions,
 } from "../engine/rules.js";
+import { listImportReviews, resolveImportReview } from "../engine/statement-import.js";
 import {
   createAgentToken,
   listAgentAuditLog,
@@ -109,7 +110,8 @@ export interface WizardServerOptions {
   skipLaunchctl?: boolean;
 }
 
-const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MB (supports CSV statement uploads)
+const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MB default
+const MAX_STATEMENT_BODY_BYTES = 20 * 1024 * 1024; // 20 MB (supports base64-encoded 15 MB PDF statements)
 const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB
 const MAX_LOGO_CACHE_FILES = 200;
 const APP_INFO_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -331,14 +333,20 @@ function sendJson(
   res.end(payload);
 }
 
-async function readJsonBody<T>(req: http.IncomingMessage): Promise<T> {
+async function readJsonBody<T>(
+  req: http.IncomingMessage,
+  maxBytes = MAX_BODY_BYTES
+): Promise<T> {
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of req) {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     total += buf.length;
-    if (total > MAX_BODY_BYTES) {
-      throw new HttpValidationError(413, "Request body exceeds 5 MB limit.");
+    if (total > maxBytes) {
+      throw new HttpValidationError(
+        413,
+        `Request body exceeds ${Math.round(maxBytes / (1024 * 1024))} MB limit.`
+      );
     }
     chunks.push(buf);
   }
@@ -921,6 +929,26 @@ export class SetupWizardServer {
       }
       if (method === "POST" && pathname === "/api/import-csv") {
         await this.handleImportCsv(req, res);
+        return;
+      }
+      if (method === "POST" && pathname === "/api/import-statement") {
+        await this.handleImportStatement(req, res);
+        return;
+      }
+      if (method === "GET" && pathname === "/api/import-reviews") {
+        const entity = url.searchParams.get("entity")?.trim() || undefined;
+        const accountId = url.searchParams.get("accountId")?.trim() || undefined;
+        sendJson(res, 200, listImportReviews(this.db, { entity, accountId }));
+        return;
+      }
+      if (method === "POST" && pathname === "/api/import-reviews/resolve") {
+        const body = await readJsonBody<{ reviewId?: number; action?: "import" | "skip" }>(req);
+        if (!body.reviewId || (body.action !== "import" && body.action !== "skip")) {
+          sendJson(res, 400, { error: "reviewId and action ('import' | 'skip') are required." });
+          return;
+        }
+        const resolved = resolveImportReview(this.db, this.ctx.fx, this.config, body.reviewId, body.action);
+        sendJson(res, 200, resolved);
         return;
       }
       if (method === "POST" && pathname === "/api/demo/clear") {
@@ -1741,6 +1769,66 @@ export class SetupWizardServer {
         Number.isFinite(body.currentBalance)
           ? body.currentBalance
           : undefined,
+    });
+    sendJson(res, 200, result);
+  }
+
+  private async handleImportStatement(
+    req: http.IncomingMessage,
+    res: http.ServerResponse
+  ): Promise<void> {
+    const body = await readJsonBody<{
+      csvContent?: string;
+      pdfBase64?: string;
+      fileName?: string;
+      accountId?: string;
+      bankName?: string;
+      accountAlias?: string;
+      currency?: string;
+      currentBalance?: number;
+      entityId?: string;
+      password?: string;
+      openingBalance?: number;
+      closingBalance?: number;
+      dryRun?: boolean;
+    }>(req, MAX_STATEMENT_BODY_BYTES);
+
+    if (!body.csvContent && !body.pdfBase64) {
+      sendJson(res, 400, { error: "Provide either csvContent or pdfBase64." });
+      return;
+    }
+    if (!body.accountId && (!body.bankName || !body.accountAlias || !body.currency)) {
+      sendJson(res, 400, {
+        error: "Provide either accountId (existing account) OR bankName + accountAlias + currency.",
+      });
+      return;
+    }
+
+    const fileBuffer = body.pdfBase64 ? Buffer.from(body.pdfBase64, "base64") : undefined;
+    const result = await this.ctx.syncService.importStatement({
+      csvContent: body.csvContent,
+      fileBuffer,
+      fileName: body.fileName?.trim() || (fileBuffer ? "statement.pdf" : "statement.csv"),
+      fileFormat: fileBuffer ? "pdf" : "csv",
+      accountId: body.accountId?.trim() || undefined,
+      bankName: body.bankName?.trim() || undefined,
+      accountAlias: body.accountAlias?.trim() || undefined,
+      currency: body.currency ? assertValidCurrencyCode(body.currency) : undefined,
+      entityId: body.entityId?.trim() || undefined,
+      password: body.password,
+      openingBalance:
+        typeof body.openingBalance === "number" && Number.isFinite(body.openingBalance)
+          ? body.openingBalance
+          : undefined,
+      closingBalance:
+        typeof body.closingBalance === "number" && Number.isFinite(body.closingBalance)
+          ? body.closingBalance
+          : undefined,
+      currentBalance:
+        typeof body.currentBalance === "number" && Number.isFinite(body.currentBalance)
+          ? body.currentBalance
+          : undefined,
+      dryRun: Boolean(body.dryRun),
     });
     sendJson(res, 200, result);
   }
