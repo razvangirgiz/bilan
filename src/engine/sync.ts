@@ -23,6 +23,7 @@ import { assertValidCurrencyCode } from "../setup/env-writer.js";
 import { addDaysIso, addDaysLocal, calendarDaysBetween, formatLocalDate } from "../utils/dates.js";
 import { resolveAlertsByRelated } from "./alerts.js";
 import { seedDemoBudgetsIfEmpty } from "./budgets.js";
+import { syncBankCashMovements } from "./cash.js";
 import { DEFAULT_ENTITY_ID, resolveEntity } from "./entities.js";
 import { recomputeSplitBaseAmounts } from "./marking.js";
 import {
@@ -314,12 +315,13 @@ export class SyncService {
     const now = this.db.nowIso();
     return this.db.transaction(() => {
       // Unmark any surviving real transactions that were paired with a mock transaction
+      // Preserve is_internal_transfer = 1 on surviving Cash Wallet ATM/deposit legs (never fabricate phantom cash income!)
       this.db.run(
         `UPDATE transactions
-         SET is_internal_transfer = 0,
+         SET is_internal_transfer = CASE WHEN source = 'cash' THEN 1 ELSE 0 END,
              transfer_pair_id = NULL,
-             category = CASE WHEN category = 'Internal Transfer' THEN NULL ELSE category END,
-             categorized_by = CASE WHEN categorized_by = 'auto_transfer' THEN NULL ELSE categorized_by END,
+             category = CASE WHEN source = 'cash' THEN category WHEN category = 'Internal Transfer' THEN NULL ELSE category END,
+             categorized_by = CASE WHEN source = 'cash' THEN categorized_by WHEN categorized_by = 'auto_transfer' THEN NULL ELSE categorized_by END,
              updated_at = ?
          WHERE transfer_pair_id IN (
            SELECT t2.id
@@ -378,13 +380,14 @@ export class SyncService {
           [connectionId]
         )?.cnt ?? 0;
 
-      // Symmetrically clear any surviving transfer partner pointing to this connection's transactions
+      // Symmetrically clear any surviving transfer partner pointing to this connection's transactions.
+      // Preserve is_internal_transfer = 1 on surviving Cash Wallet ATM/deposit legs so deleting a bank never creates phantom income!
       this.db.run(
         `UPDATE transactions
-         SET is_internal_transfer = 0,
+         SET is_internal_transfer = CASE WHEN source = 'cash' THEN 1 ELSE 0 END,
              transfer_pair_id = NULL,
-             category = CASE WHEN category = 'Internal Transfer' THEN NULL ELSE category END,
-             categorized_by = CASE WHEN categorized_by = 'auto_transfer' THEN NULL ELSE categorized_by END,
+             category = CASE WHEN source = 'cash' THEN category WHEN category = 'Internal Transfer' THEN NULL ELSE category END,
+             categorized_by = CASE WHEN source = 'cash' THEN categorized_by WHEN categorized_by = 'auto_transfer' THEN NULL ELSE categorized_by END,
              updated_at = ?
          WHERE transfer_pair_id IN (
            SELECT t2.id
@@ -599,6 +602,7 @@ export class SyncService {
       }
 
       transfersDetected = detectInternalTransfers(this.db).pairsMatched;
+      syncBankCashMovements(this.db, this.fx, this.config.baseCurrency);
       rulesMatched = applyRules(this.db).matched;
       postProcessed = true;
 
@@ -659,6 +663,7 @@ export class SyncService {
       if (!postProcessed && (added > 0 || updated > 0)) {
         try {
           detectInternalTransfers(this.db);
+          syncBankCashMovements(this.db, this.fx, this.config.baseCurrency);
           applyRules(this.db);
         } catch {
           // Best-effort post-processing

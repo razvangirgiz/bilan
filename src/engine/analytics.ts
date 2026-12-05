@@ -49,12 +49,13 @@ type AccountWithEntityRow = AccountRow & {
 
 const ACCOUNT_ROLE_META: Record<string, { label: string; order: number }> = {
   checking: { label: "Checking & flow", order: 1 },
-  pocket: { label: "Pockets & bills", order: 2 },
-  savings: { label: "Savings & vaults", order: 3 },
-  investment: { label: "Portfolios & invest", order: 4 },
-  card: { label: "Cards", order: 5 },
-  loan: { label: "Loans & debt", order: 6 },
-  other: { label: "Other", order: 7 },
+  cash: { label: "Cash wallet", order: 2 },
+  pocket: { label: "Pockets & bills", order: 3 },
+  savings: { label: "Savings & vaults", order: 4 },
+  investment: { label: "Portfolios & invest", order: 5 },
+  card: { label: "Cards", order: 6 },
+  loan: { label: "Loans & debt", order: 7 },
+  other: { label: "Other", order: 8 },
 };
 
 export function getOverview(
@@ -1182,6 +1183,8 @@ export function getEntityPeriodBreakdown(
 
 export type FlowCorridorKind =
   | "fx_exchange"
+  | "cash_withdrawal"
+  | "cash_deposit"
   | "pocket_funding"
   | "loan_funding"
   | "savings_allocation"
@@ -1195,6 +1198,8 @@ function classifyCorridor(
   fromCurrency: string,
   toCurrency: string
 ): FlowCorridorKind {
+  if (toType === "cash") return "cash_withdrawal";
+  if (fromType === "cash") return "cash_deposit";
   if (fromCurrency.toUpperCase() !== toCurrency.toUpperCase()) return "fx_exchange";
   if (toType === "pocket") return "pocket_funding";
   if (toType === "loan") return "loan_funding";
@@ -1333,6 +1338,7 @@ export function getMoneyFlowReport(
      WHERE a.hidden = 0
        AND t.is_internal_transfer = 1
        AND t.transfer_pair_id IS NULL
+       AND t.source != 'cash_opening'
        AND t.booking_date >= ?
        AND t.booking_date <= ?
        AND t.amount_base IS NOT NULL${scopeClause}`,

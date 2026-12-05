@@ -25,6 +25,14 @@ import {
   upsertBudget,
 } from "./engine/budgets.js";
 import {
+  addCashPayment,
+  addCashReceived,
+  deleteCashEntry,
+  getCashBalance,
+  linkCashTransfer,
+  reconcileCashBalance,
+} from "./engine/cash.js";
+import {
   assignAccountEntity,
   buildAgentContextSummary,
   buildEntityScope,
@@ -780,6 +788,33 @@ export function createBankMcpServer(
     )
   );
 
+  server.registerTool(
+    "cash_balance",
+    {
+      title: "Cash Wallet Balance & Recent Entries",
+      description:
+        "Returns the user's Cash Wallet balances across currencies (converted to base currency) alongside recent cash payments, receipts, ATM transfers, and count adjustments.",
+      inputSchema: {
+        entity: z.string().optional(),
+        currency: z.string().length(3).optional(),
+        limit: z.number().int().min(1).max(100).optional(),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    audited(
+      "cash_balance",
+      async ({ entity, currency, limit }: { entity?: string; currency?: string; limit?: number }) => {
+        return jsonText(
+          getCashBalance(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+            entity: effectiveEntity(entity),
+            currency,
+            limit,
+          })
+        );
+      }
+    )
+  );
+
   // Stop here for strictly read-only remote agents!
   if (!allowLedgerWrites) {
     return server;
@@ -1328,6 +1363,202 @@ export function createBankMcpServer(
         }
       }
       return jsonText({ deleted: deleteBudget(ctx.db, nameOrId), nameOrId });
+    })
+  );
+
+  server.registerTool(
+    "add_cash_payment",
+    {
+      title: "Record Cash Payment",
+      description:
+        "Records something paid in cash in the Cash Wallet (lowers cash balance and counts in spending everywhere like a card payment).",
+      inputSchema: {
+        amount: z.number().positive().describe("Positive amount paid in cash."),
+        category: z.string().min(1).describe("Spending category (e.g. 'Dining & Coffee', 'Groceries', 'Health')."),
+        note: z.string().nullable().optional().describe("What was paid for."),
+        date: z.string().optional().describe("ISO date YYYY-MM-DD (defaults to today)."),
+        currency: z.string().length(3).optional().describe("3-letter currency (defaults to base currency)."),
+        entity: z.string().optional().describe("Optional entity ID or name (defaults to personal or token scope)."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    audited(
+      "add_cash_payment",
+      async (args: {
+        amount: number;
+        category: string;
+        note?: string | null;
+        date?: string;
+        currency?: string;
+        entity?: string;
+      }) => {
+        try {
+          const entityId = resolveWritableEntityId(args.entity);
+          return jsonText(
+            addCashPayment(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+              amount: args.amount,
+              category: args.category,
+              note: args.note,
+              date: args.date,
+              currency: args.currency,
+              entityId,
+            })
+          );
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    )
+  );
+
+  server.registerTool(
+    "add_cash_received",
+    {
+      title: "Record Cash Received",
+      description:
+        "Records cash received with its origin/source (e.g. client paying in cash, sale, or gift). Counts as income when isIncome is true (default), or excluded from income when isIncome=false.",
+      inputSchema: {
+        amount: z.number().positive().describe("Positive cash amount received."),
+        source: z.string().min(1).describe("Where the cash came from (e.g. 'Client cash payment', 'Used bike sale', 'Birthday gift')."),
+        note: z.string().nullable().optional(),
+        isIncome: z.boolean().optional().describe("True if real income (default true); set false for gifts/reimbursements."),
+        date: z.string().optional().describe("ISO date YYYY-MM-DD (defaults to today)."),
+        currency: z.string().length(3).optional(),
+        entity: z.string().optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    audited(
+      "add_cash_received",
+      async (args: {
+        amount: number;
+        source: string;
+        note?: string | null;
+        isIncome?: boolean;
+        date?: string;
+        currency?: string;
+        entity?: string;
+      }) => {
+        try {
+          const entityId = resolveWritableEntityId(args.entity);
+          return jsonText(
+            addCashReceived(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+              amount: args.amount,
+              source: args.source,
+              note: args.note,
+              isIncome: args.isIncome,
+              date: args.date,
+              currency: args.currency,
+              entityId,
+            })
+          );
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    )
+  );
+
+  server.registerTool(
+    "reconcile_cash_balance",
+    {
+      title: "Reconcile Cash Wallet by Counting Cash in Hand",
+      description:
+        "Sets initial opening cash balance (on fresh wallet or with isOpeningBalance=true, zero phantom income) OR corrects mid-stream balance from physical cash count (shortfall recorded as uncategorized cash spending; overage excluded from income).",
+      inputSchema: {
+        countedBalance: z.number().min(0).describe("Actual cash counted in hand."),
+        currency: z.string().length(3).optional(),
+        entity: z.string().optional(),
+        isOpeningBalance: z.boolean().optional(),
+        date: z.string().optional(),
+        note: z.string().nullable().optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    audited(
+      "reconcile_cash_balance",
+      async (args: {
+        countedBalance: number;
+        currency?: string;
+        entity?: string;
+        isOpeningBalance?: boolean;
+        date?: string;
+        note?: string | null;
+      }) => {
+        try {
+          const entityId = resolveWritableEntityId(args.entity);
+          return jsonText(
+            reconcileCashBalance(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+              countedBalance: args.countedBalance,
+              currency: args.currency,
+              entityId,
+              isOpeningBalance: args.isOpeningBalance,
+              date: args.date,
+              note: args.note,
+            })
+          );
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    )
+  );
+
+  server.registerTool(
+    "link_cash_transfer",
+    {
+      title: "Pair Bank ATM Withdrawal or Cash Deposit With Cash Wallet",
+      description:
+        "Links a bank transaction (including foreign-currency ATM withdrawals) to the Cash Wallet as a zero-sum internal transfer so nothing is double-counted.",
+      inputSchema: {
+        transactionId: z.string().min(1),
+        cashAmount: z.number().positive().optional().describe("Actual cash received/deposited if different currency (e.g. 100 EUR from a -515 RON ATM debit)."),
+        cashCurrency: z.string().length(3).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    audited(
+      "link_cash_transfer",
+      async (args: { transactionId: string; cashAmount?: number; cashCurrency?: string }) => {
+        try {
+          const row = ctx.db.get<{ entity_id: string }>(
+            `SELECT a.entity_id FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?`,
+            [args.transactionId]
+          );
+          if (!row) return errorResult(`Transaction not found: ${args.transactionId}`);
+          assertEntityAccess(row.entity_id, `transaction '${args.transactionId}'`);
+          return jsonText(
+            linkCashTransfer(ctx.db, ctx.fx, ctx.config.baseCurrency, args)
+          );
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    )
+  );
+
+  server.registerTool(
+    "delete_cash_entry",
+    {
+      title: "Delete Mistyped Cash Wallet Entry",
+      description: "Deletes a Cash Wallet entry and atomically reverses its impact on the Cash Wallet balance.",
+      inputSchema: {
+        transactionId: z.string().min(1),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true },
+    },
+    audited("delete_cash_entry", async ({ transactionId }: { transactionId: string }) => {
+      try {
+        const row = ctx.db.get<{ entity_id: string }>(
+          `SELECT a.entity_id FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?`,
+          [transactionId]
+        );
+        if (!row) return errorResult(`Cash entry not found: ${transactionId}`);
+        assertEntityAccess(row.entity_id, `cash entry '${transactionId}'`);
+        return jsonText(deleteCashEntry(ctx.db, transactionId));
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : String(err));
+      }
     })
   );
 

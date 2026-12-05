@@ -11,6 +11,7 @@ export interface AvailableBank {
 
 export const ACCOUNT_TYPES = [
   "checking",
+  "cash",
   "pocket",
   "savings",
   "investment",

@@ -1,6 +1,7 @@
 import type { SQLInputValue } from "node:sqlite";
 import type { AccountRow, BankDatabase, EntityRow } from "../db/database.js";
 import { formatMaskedAccount } from "../security/sanitize.js";
+import { ensureCashWalletAccount } from "./cash.js";
 import { detectInternalTransfers } from "./transfers.js";
 
 export const DEFAULT_ENTITY_ID = "personal";
@@ -518,6 +519,28 @@ export function deleteEntity(
   let reassignedAccounts = 0;
 
   db.transaction(() => {
+    // 1. Merge entity Cash Wallets (`cash:<oldId>:<CCY>`) into `cash:personal:<CCY>` BEFORE general account reassignment
+    const entityCashWallets = db.all<AccountRow>(
+      `SELECT * FROM accounts WHERE entity_id = ? AND account_type = 'cash'`,
+      [existing.id]
+    );
+    for (const cw of entityCashWallets) {
+      const targetPersonalCash = ensureCashWalletAccount(db, DEFAULT_ENTITY_ID, cw.currency);
+      if (targetPersonalCash.id !== cw.id) {
+        db.run(
+          `UPDATE transactions SET account_id = ?, updated_at = ? WHERE account_id = ?`,
+          [targetPersonalCash.id, now, cw.id]
+        );
+        const mergedBal = Number((targetPersonalCash.balance + cw.balance).toFixed(2));
+        db.run(
+          `UPDATE accounts SET balance = ?, available_balance = ?, balance_updated_at = ?, updated_at = ? WHERE id = ?`,
+          [mergedBal, mergedBal, now, now, targetPersonalCash.id]
+        );
+        db.run(`DELETE FROM accounts WHERE id = ?`, [cw.id]);
+      }
+    }
+
+    // 2. Reassign remaining accounts, connections, budgets, and alerts to Personal
     reassignedAccounts = db.run(
       `UPDATE accounts SET entity_id = ?, updated_at = ? WHERE entity_id = ?`,
       [DEFAULT_ENTITY_ID, now, existing.id]
