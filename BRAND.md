@@ -8,23 +8,24 @@ A monochrome, Vercel-inspired private-ledger identity built for a **100% local, 
 - **Zero blue in product chrome:** All navigation, primary CTAs, focus rings, charts, and surfaces stay strictly monochrome. Authentic third-party brand colors are reserved exclusively for real bank logos and AI app logos.
 - **Razor-short copy:** Clear 1 to 3 word labels, zero filler paragraphs, tabular numeric alignment everywhere.
 
-## 2. Logo Mark (Double-Entry Ledger Monogram)
+## 2. Logo Mark (Counterweight `b` Monogram)
 
-A geometric **ledger fold** monogram forming an abstract lowercase `b`: precision interlocking white bars inside an Obsidian (`#0A0A0A`) rounded square with a brushed silver (`#A1A1AA`) corner proof.
+A sculptural geometric lowercase `b` constructed on a `64×64` master grid (outer bowl radius `R=18`, inner counter `r=7.5`, uniform `10.5u` stem and ring thickness) sliced cleanly at `45°` through its optical center (`5.2u` channel) into two counterbalanced halves: banks flowing into a single balanced ledger.
+
+Standalone assets live in `docs/assets/logo-mark.svg` (Obsidian `#0A0A0A`), `docs/assets/logo-mark-light.svg` (White `#FFFFFF`), and `docs/assets/logo-icon.svg` (Obsidian squircle app icon).
 
 ```svg
-<svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="28" height="28" rx="6" fill="#0A0A0A"/>
-  <rect x="7" y="6" width="3.5" height="16" rx="1" fill="#FFFFFF"/>
-  <rect x="10.5" y="13" width="8.5" height="3" rx="1" fill="#FFFFFF"/>
-  <rect x="10.5" y="19" width="8.5" height="3" rx="1" fill="#FFFFFF"/>
-  <rect x="17.5" y="13" width="3.5" height="9" rx="1" fill="#FFFFFF"/>
-  <rect x="19" y="5" width="4" height="4" rx="1" fill="#A1A1AA"/>
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="64" height="64" rx="14" fill="#0A0A0A"/>
+  <g transform="translate(6.4 6.4) scale(0.8)">
+    <path d="M 14 10 Q 14 8 16 8 H 22.5 Q 24.5 8 24.5 10 V 21.64 A 18 18 0 0 1 42.75 23.57 L 35.13 31.19 A 7.5 7.5 0 0 0 25.19 41.13 L 17.57 48.75 A 18 18 0 0 1 14 38 Z" fill="#FFFFFF"/>
+    <path d="M 46.43 27.25 A 18 18 0 0 1 21.25 52.43 L 28.87 44.81 A 7.5 7.5 0 0 0 38.81 34.87 Z" fill="#FFFFFF"/>
+  </g>
 </svg>
 ```
 
 - **Wordmark:** `bilan` set in `Bricolage Grotesque`, weight `700`, tracking `-0.03em`, lowercase.
-- **Clear space:** Minimum 8px around the 28px mark.
+- **Clear space:** Minimum 20% padding inside the squircle container (`translate(6.4 6.4) scale(0.8)` on `64×64`), and minimum `8px` around lockups.
 
 ## 3. Color System (Monochrome Obsidian & Silver)
 

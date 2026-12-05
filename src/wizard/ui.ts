@@ -65,7 +65,7 @@ export function renderWizardHtml(params: {
   }).replace(/</g, "\\u003c");
 
   const faviconSvg = encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28"><rect width="28" height="28" rx="6" fill="#0A0A0A"/><rect x="7" y="6" width="3.5" height="16" rx="1" fill="#FFF"/><rect x="10.5" y="13" width="8.5" height="3" rx="1" fill="#FFF"/><rect x="10.5" y="19" width="8.5" height="3" rx="1" fill="#FFF"/><rect x="17.5" y="13" width="3.5" height="9" rx="1" fill="#FFF"/><rect x="19" y="5" width="4" height="4" rx="1" fill="#A1A1AA"/></svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0A0A0A"/><g transform="translate(6.4 6.4) scale(0.8)"><path d="M 14 10 Q 14 8 16 8 H 22.5 Q 24.5 8 24.5 10 V 21.64 A 18 18 0 0 1 42.75 23.57 L 35.13 31.19 A 7.5 7.5 0 0 0 25.19 41.13 L 17.57 48.75 A 18 18 0 0 1 14 38 Z" fill="#FFFFFF"/><path d="M 46.43 27.25 A 18 18 0 0 1 21.25 52.43 L 28.87 44.81 A 7.5 7.5 0 0 0 38.81 34.87 Z" fill="#FFFFFF"/></g></svg>`
   );
 
   return `<!doctype html>
@@ -2637,13 +2637,12 @@ export function renderWizardHtml(params: {
   <header class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="#" id="brandHomeLink">
-        <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-          <rect width="28" height="28" rx="6" fill="#0A0A0A"/>
-          <rect x="7" y="6" width="3.5" height="16" rx="1" fill="#FFFFFF"/>
-          <rect x="10.5" y="13" width="8.5" height="3" rx="1" fill="#FFFFFF"/>
-          <rect x="10.5" y="19" width="8.5" height="3" rx="1" fill="#FFFFFF"/>
-          <rect x="17.5" y="13" width="3.5" height="9" rx="1" fill="#FFFFFF"/>
-          <rect x="19" y="5" width="4" height="4" rx="1" fill="#A1A1AA"/>
+        <svg width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <rect width="64" height="64" rx="14" fill="#0A0A0A"/>
+          <g transform="translate(6.4 6.4) scale(0.8)">
+            <path d="M 14 10 Q 14 8 16 8 H 22.5 Q 24.5 8 24.5 10 V 21.64 A 18 18 0 0 1 42.75 23.57 L 35.13 31.19 A 7.5 7.5 0 0 0 25.19 41.13 L 17.57 48.75 A 18 18 0 0 1 14 38 Z" fill="#FFFFFF"/>
+            <path d="M 46.43 27.25 A 18 18 0 0 1 21.25 52.43 L 28.87 44.81 A 7.5 7.5 0 0 0 38.81 34.87 Z" fill="#FFFFFF"/>
+          </g>
         </svg>
         <span class="brand-word">bilan</span>
       </a>
