@@ -183,15 +183,51 @@ export const SUPPORTED_CLIENT_IDS: SupportedClientId[] = CLIENT_DEFS.map(
   (d) => d.id
 );
 
-export function resolveServerLaunchSpec(homeDir?: string): ServerLaunchSpec {
-  const entry = path.join(PROJECT_ROOT, "dist", "src", "index.js");
+function isEphemeralPackageCache(dirPath: string): boolean {
+  return /(?:^|[\\/])(?:_npx|dlx|bunx)(?:[\\/]|$)/i.test(dirPath);
+}
+
+function resolveSiblingNpxBinary(): string {
+  const binDir = path.dirname(process.execPath);
+  const candidate = path.join(
+    binDir,
+    process.platform === "win32" ? "npx.cmd" : "npx"
+  );
+  return fs.existsSync(candidate) ? candidate : "npx";
+}
+
+export function resolveServerLaunchSpec(
+  homeDir?: string,
+  projectRootOverride?: string
+): ServerLaunchSpec {
+  const root = projectRootOverride ? path.resolve(projectRootOverride) : PROJECT_ROOT;
   const resolvedHome = resolveHomeDir(homeDir);
+
+  // When launched via ephemeral `npx bilan setup`, never bake a temporary `_npx` cache path
+  // into Claude/Cursor/Antigravity configs; write a durable `npx -y bilan` spec with explicit PATH.
+  if (isEphemeralPackageCache(root)) {
+    const binDir = path.dirname(process.execPath);
+    const defaultPath =
+      process.platform === "win32"
+        ? process.env.PATH || binDir
+        : `${binDir}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`;
+    return {
+      command: resolveSiblingNpxBinary(),
+      args: ["-y", "bilan"],
+      env: {
+        BILAN_HOME: resolvedHome,
+        PATH: defaultPath,
+      },
+    };
+  }
+
+  const entry = path.join(root, "dist", "src", "index.js");
   const spec: ServerLaunchSpec = {
     command: process.execPath,
     args: [entry],
   };
   // Only attach BILAN_HOME when stored outside the package root
-  if (path.resolve(resolvedHome) !== path.resolve(PROJECT_ROOT)) {
+  if (path.resolve(resolvedHome) !== path.resolve(root)) {
     spec.env = { BILAN_HOME: resolvedHome };
   }
   return spec;

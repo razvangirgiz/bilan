@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { parseDotEnv } from "../config.js";
+import { DEFAULT_REDIRECT_URI, parseDotEnv } from "../config.js";
 
 const UUID_IN_FILENAME =
   /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
@@ -127,7 +127,7 @@ export function updateEnvFile(
     BASE_CURRENCY: "RON",
     DB_PATH: "./data/bilan.db",
     ENABLE_BANKING_PRIVATE_KEY_PATH: "./secrets/enable-banking.pem",
-    ENABLE_BANKING_REDIRECT_URI: "https://localhost:8787/callback",
+    ENABLE_BANKING_REDIRECT_URI: DEFAULT_REDIRECT_URI,
     MIN_SYNC_INTERVAL_MINUTES: "60",
     AUTO_SEED_DEMO: "false",
     ...current,

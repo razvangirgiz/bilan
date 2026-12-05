@@ -5,7 +5,7 @@ import https from "node:https";
 import path from "node:path";
 import QRCode from "qrcode";
 import { parseCallbackInput } from "../cli/auth-callback.js";
-import { loadConfig, parseDotEnv, type AppConfig } from "../config.js";
+import { DEFAULT_REDIRECT_URI, loadConfig, parseDotEnv, type AppConfig } from "../config.js";
 import { BankDatabase, type ConnectionRow } from "../db/database.js";
 import {
   detectRecurringExpenses,
@@ -1150,6 +1150,7 @@ export class SetupWizardServer {
         configured: this.ctx.enableBanking.isConfigured(),
         localCallbackUrl: `${this.baseUrl}/callback`,
         httpsCallbackUrl: this.httpsCallbackUrl,
+        autoCallbackActive: this.isAutoCallbackReady(),
       },
       enableBankingApp: appInfo,
       enableBankingError: appError,
@@ -1492,8 +1493,17 @@ export class SetupWizardServer {
       state,
       validUntil,
       redirectUri: this.config.enableBanking.redirectUri,
-      autoCallbackActive: Boolean(this.httpsCallbackUrl),
+      autoCallbackActive: this.isAutoCallbackReady(),
     });
+  }
+
+  private isAutoCallbackReady(): boolean {
+    if (this.httpsCallbackUrl) return true;
+    const uri = this.config.enableBanking.redirectUri.trim();
+    return (
+      uri.startsWith(DEFAULT_REDIRECT_URI) &&
+      (this.actualPort === 8788 || this.actualPort === 8787)
+    );
   }
 
   private async completeExchange(

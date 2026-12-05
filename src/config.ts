@@ -19,6 +19,8 @@ function findProjectRoot(startDir: string): string {
 }
 
 export const PROJECT_ROOT = findProjectRoot(__dirname);
+export const DEFAULT_REDIRECT_URI = "https://razvangirgiz.github.io/bilan/callback.html";
+export const LOCAL_HTTPS_REDIRECT_URI = "https://localhost:8787/callback";
 
 /**
  * Determines where `.env`, `secrets/`, and `data/bilan.db` live:
@@ -112,7 +114,7 @@ export function loadConfig(
     : path.resolve(homeDir, rawKeyPath);
   const redirectUri =
     getVar("ENABLE_BANKING_REDIRECT_URI")?.trim() ||
-    "https://localhost:8787/callback";
+    DEFAULT_REDIRECT_URI;
 
   const configured = Boolean(appId && fs.existsSync(privateKeyPath));
 

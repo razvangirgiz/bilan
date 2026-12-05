@@ -2247,6 +2247,23 @@ export function renderWizardHtml(params: {
           </span>
         </div>
 
+        <!-- First-Run 10-Second Fast-Track Card (hidden once key or bank exists) -->
+        <div class="obsidian-card hidden" id="firstRunCard" style="padding:20px 24px">
+          <div class="row-between" style="flex-wrap:wrap;gap:14px">
+            <div style="min-width:0;max-width:520px">
+              <div class="title-md" style="color:var(--on-obsidian);font-size:15px">Try bilan in 10 seconds</div>
+              <div class="body-sm" style="color:var(--obsidian-muted);margin-top:3px">Load realistic Personal + Business demo accounts (RO, UK, EUR, GBP), test with your AI agent now, and clear demo data anytime.</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+              <button type="button" class="btn btn-sm btn-dark-ghost" id="firstRunRealBtn">Connect real bank</button>
+              <button type="button" class="btn btn-sm" id="firstRunDemoBtn" style="background:#ffffff;color:#0a0a0a;border-color:#ffffff">
+                ${iconSpan("bolt")}
+                <span>Try demo accounts</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- Live Connection Status Strip -->
         <div class="card">
           <div class="row-between">
@@ -2278,12 +2295,12 @@ export function renderWizardHtml(params: {
           <div class="guide-body">
             <ol>
               <li>Open <a href="https://enablebanking.com/" target="_blank" rel="noreferrer">Enable Banking Control Panel</a> and create a Production app.</li>
-              <li>Set the Redirect URL to the local callback below.</li>
+              <li>Set the Redirect URL to the HTTPS callback below (zero certificate warnings).</li>
               <li>Download the <span class="mono">.pem</span> key and click <strong>Activate by linking accounts</strong>.</li>
               <li>Drop the <span class="mono">.pem</span> file below (App ID fills automatically).</li>
             </ol>
             <div class="copy-bar">
-              <code class="mono tabular" id="guideRedirectVal">https://localhost:8787/callback</code>
+              <code class="mono tabular" id="guideRedirectVal">https://razvangirgiz.github.io/bilan/callback.html</code>
               <button class="btn btn-sm" type="button" id="copyGuideRedirectBtn">
                 ${iconSpan("content_copy")}
                 <span>Copy</span>
@@ -2291,12 +2308,12 @@ export function renderWizardHtml(params: {
             </div>
             <div class="copy-bar" style="margin-top:6px">
               <div style="min-width:0">
-                <div class="label-sm" style="margin-bottom:2px">Zero-warning public redirect (GitHub Pages, redirects back to local 127.0.0.1)</div>
-                <code class="mono tabular" id="ghPagesRedirectVal">https://razvangirgiz.github.io/bilan/callback.html</code>
+                <div class="label-sm" id="altRedirectLabel" style="margin-bottom:2px">Offline alternative (self-signed local TLS on 127.0.0.1:8787)</div>
+                <code class="mono tabular" id="altRedirectVal">https://localhost:8787/callback</code>
               </div>
               <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-                <button class="btn btn-sm" type="button" id="useGhPagesRedirectBtn">Use</button>
-                <button class="btn btn-sm" type="button" id="copyGhPagesRedirectBtn">
+                <button class="btn btn-sm" type="button" id="useAltRedirectBtn">Use</button>
+                <button class="btn btn-sm" type="button" id="copyAltRedirectBtn">
                   ${iconSpan("content_copy")}
                   <span>Copy</span>
                 </button>
@@ -2337,7 +2354,7 @@ export function renderWizardHtml(params: {
 
             <label class="field">
               <span class="label-md">Redirect URL</span>
-              <input class="mono tabular" type="url" id="redirectUriInput" placeholder="https://localhost:8787/callback" />
+              <input class="mono tabular" type="url" id="redirectUriInput" placeholder="https://razvangirgiz.github.io/bilan/callback.html" />
             </label>
           </div>
 
@@ -2507,7 +2524,7 @@ export function renderWizardHtml(params: {
                 <details id="manualPasteDetails">
                   <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--swiss-cobalt)">Paste callback URL</summary>
                   <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
-                    <input class="mono" type="url" id="callbackPasteInput" placeholder="https://localhost:8787/callback?code=..." style="flex:1;min-width:180px;height:32px" />
+                    <input class="mono" type="url" id="callbackPasteInput" placeholder="https://razvangirgiz.github.io/bilan/callback.html?code=..." style="flex:1;min-width:180px;height:32px" />
                     <button class="btn btn-sm btn-cobalt" type="button" id="completeCallbackBtn">Verify</button>
                   </div>
                 </details>
@@ -2601,21 +2618,38 @@ export function renderWizardHtml(params: {
         <div class="page-head">
           <div>
             <h1>AI apps</h1>
-            <div class="body-sm" style="margin-top:2px">Connect local coding apps via stdio or any remote/cloud agent (Hark, Grokbot, ChatGPT, Claude web, n8n, custom apps) over HTTPS.</div>
+            <div class="body-sm" style="margin-top:2px">Connect local desktop clients via stdio or any cloud/remote agent (Hark, Grokbot, ChatGPT, Claude web, n8n).</div>
           </div>
-          <span class="label-sm">Universal MCP</span>
+          <div class="segmented" role="tablist" aria-label="AI connection mode">
+            <button type="button" role="tab" aria-selected="true" data-ai-tab="local">Local desktop</button>
+            <button type="button" role="tab" aria-selected="false" data-ai-tab="remote">Cloud &amp; remote</button>
+          </div>
         </div>
 
-        <div class="card-flush">
-          <div class="card-head">
-            <h2>Local desktop apps</h2>
-            <span class="label-sm">Zero-config stdio</span>
+        <div id="aiTabLocal" style="display:flex;flex-direction:column;gap:16px">
+          <div class="card-flush">
+            <div class="card-head">
+              <h2>Local desktop apps</h2>
+              <span class="label-sm">Zero-config stdio</span>
+            </div>
+            <div id="clientsList"></div>
           </div>
-          <div id="clientsList"></div>
+
+          <!-- Dark Obsidian Manual Stdio JSON Card -->
+          <div class="obsidian-card">
+            <div class="row-between">
+              <h2 style="color:var(--on-obsidian)">Local stdio JSON</h2>
+              <button class="btn btn-sm btn-dark-ghost" type="button" id="copySnippetBtn">
+                ${iconSpan("content_copy")}
+                <span>Copy</span>
+              </button>
+            </div>
+            <pre class="json-pre" id="mcpSnippet"></pre>
+          </div>
         </div>
 
         <!-- Remote & Cloud Agents Card (Universal Streamable HTTP + SSE MCP Gateway) -->
-        <div class="card" id="remoteGatewayCard">
+        <div class="card hidden" id="remoteGatewayCard">
           <div class="row-between">
             <div style="display:flex;align-items:center;gap:12px">
               <div class="icon-box">
@@ -2771,18 +2805,6 @@ export function renderWizardHtml(params: {
               </table>
             </div>
           </details>
-        </div>
-
-        <!-- Dark Obsidian Manual Stdio JSON Card -->
-        <div class="obsidian-card">
-          <div class="row-between">
-            <h2 style="color:var(--on-obsidian)">Local stdio JSON</h2>
-            <button class="btn btn-sm btn-dark-ghost" type="button" id="copySnippetBtn">
-              ${iconSpan("content_copy")}
-              <span>Copy</span>
-            </button>
-          </div>
-          <pre class="json-pre" id="mcpSnippet"></pre>
         </div>
       </section>
 
@@ -3720,9 +3742,23 @@ export function renderWizardHtml(params: {
         baseSel.appendChild(opt);
       }
       baseSel.value = base;
+      const defaultGhRedirect = "https://razvangirgiz.github.io/bilan/callback.html";
+      const localTlsRedirect = "https://localhost:8787/callback";
+      const curRedirect = config.redirectUri || defaultGhRedirect;
       $("appIdInput").value = config.appId || "";
-      $("redirectUriInput").value = config.redirectUri || "";
-      $("guideRedirectVal").textContent = config.redirectUri || "https://localhost:8787/callback";
+      $("redirectUriInput").value = curRedirect;
+      $("guideRedirectVal").textContent = curRedirect;
+
+      const usingGhPages = curRedirect.startsWith(defaultGhRedirect);
+      $("altRedirectLabel").textContent = usingGhPages
+        ? "Offline alternative (self-signed local TLS on 127.0.0.1:8787)"
+        : "Zero-warning public redirect (GitHub Pages, relays back to local 127.0.0.1)";
+      $("altRedirectVal").textContent = usingGhPages ? localTlsRedirect : defaultGhRedirect;
+
+      const firstRunCard = $("firstRunCard");
+      if (firstRunCard) {
+        firstRunCard.classList.toggle("hidden", Boolean(config.configured || connections.length > 0));
+      }
 
       const pill = $("keyStatusPill");
       const dot = $("keyStatusDot");
@@ -3735,7 +3771,7 @@ export function renderWizardHtml(params: {
         dot.className = "dot ok";
         text.textContent = "Ready";
         $("stripTitle").textContent = "Ready · " + enableBankingApp.name;
-        $("stripSub").textContent = (enableBankingApp.services || ["AIS"]).join(", ") + " read-only" + (config.httpsCallbackUrl ? " · Auto-callback active" : "");
+        $("stripSub").textContent = (enableBankingApp.services || ["AIS"]).join(", ") + " read-only" + (config.autoCallbackActive ? " · Auto-callback active" : "");
         $("dropzoneTitle").textContent = "enable-banking.pem loaded";
         $("dropzoneSub").textContent = "Drop another .pem to replace";
         actionBtn.href = "https://enablebanking.com/cp/";
@@ -4542,14 +4578,52 @@ export function renderWizardHtml(params: {
       const val = $("guideRedirectVal").textContent;
       copyText(val, "Redirect URL copied", val);
     });
-    $("copyGhPagesRedirectBtn").addEventListener("click", () => {
-      const val = $("ghPagesRedirectVal").textContent;
-      copyText(val, "GitHub Pages URL copied", "Add this to Enable Banking Control Panel");
+    $("copyAltRedirectBtn").addEventListener("click", () => {
+      const val = $("altRedirectVal").textContent;
+      copyText(val, "Redirect URL copied", val);
     });
-    $("useGhPagesRedirectBtn").addEventListener("click", () => {
-      const val = $("ghPagesRedirectVal").textContent;
+    $("useAltRedirectBtn").addEventListener("click", () => {
+      const val = $("altRedirectVal").textContent;
       $("redirectUriInput").value = val;
-      copyText(val, "Redirect URL filled & copied", "Click Save below and register it in Enable Banking");
+      copyText(val, "Redirect URL filled & copied", "Click Save below and update Enable Banking");
+    });
+
+    // First-run 10-second demo fast-track
+    const firstRunDemoBtn = $("firstRunDemoBtn");
+    if (firstRunDemoBtn) {
+      firstRunDemoBtn.addEventListener("click", async () => {
+        firstRunDemoBtn.disabled = true;
+        try {
+          await api("POST", "/api/demo/seed");
+          await refreshStatus();
+          switchStep("overview");
+          showToast("Demo accounts loaded", "Explore Accounts or connect an AI app next", "ok", 4800);
+        } catch (e) {
+          showToast("Demo load failed", e.message, "err");
+        } finally {
+          firstRunDemoBtn.disabled = false;
+        }
+      });
+    }
+    const firstRunRealBtn = $("firstRunRealBtn");
+    if (firstRunRealBtn) {
+      firstRunRealBtn.addEventListener("click", () => {
+        $("ebGuide").open = true;
+        $("ebGuide").scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+
+    // AI apps mode switcher (Local desktop stdio vs Cloud & remote HTTPS)
+    document.querySelectorAll("[data-ai-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.aiTab;
+        document.querySelectorAll("[data-ai-tab]").forEach((b) =>
+          b.setAttribute("aria-selected", b.dataset.aiTab === target ? "true" : "false")
+        );
+        $("aiTabLocal").classList.toggle("hidden", target !== "local");
+        $("remoteGatewayCard").classList.toggle("hidden", target !== "remote");
+        if (target === "remote") refreshGateway();
+      });
     });
 
     $("settingsForm").addEventListener("submit", async (e) => {

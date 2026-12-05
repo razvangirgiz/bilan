@@ -8,14 +8,18 @@
     "bilan": "dist/src/index.js"
   },
   "files": [
-    "dist/src/",
-    "docs/",
+    "dist/src/**/*.js",
+    "dist/src/**/*.d.ts",
+    "docs/callback.html",
     ".env.example",
     "BRAND.md",
     "README.md",
     "LICENSE",
     "SECURITY.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "keywords": [
     "mcp",
     "model-context-protocol",

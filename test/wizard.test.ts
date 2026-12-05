@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { DatabaseSync } from "node:sqlite";
+import { DEFAULT_REDIRECT_URI, loadConfig } from "../src/config.js";
 import { BankDatabase } from "../src/db/database.js";
 import { getCashflowReport, getOverview } from "../src/engine/analytics.js";
 import {
@@ -25,6 +26,7 @@ import {
 import {
   detectMcpClients,
   installMcpClient,
+  resolveServerLaunchSpec,
   uninstallMcpClient,
 } from "../src/setup/clients.js";
 import {
@@ -759,6 +761,43 @@ describe("Transactions, Reports, Budgets, Auto-Sync & Export APIs", () => {
       }
     } finally {
       await wizard.stop();
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("First-Run Zero-Friction Defaults & npx Launcher", () => {
+  it("defaults redirectUri to public GitHub Pages callback and avoids baking ephemeral _npx paths", () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "bilan-first-run-"));
+    const prevRedirect = process.env.ENABLE_BANKING_REDIRECT_URI;
+    try {
+      delete process.env.ENABLE_BANKING_REDIRECT_URI;
+      const cfg = loadConfig({ homeDir: tmpHome }, { preferFileOverEnv: true });
+      assert.equal(cfg.enableBanking.redirectUri, DEFAULT_REDIRECT_URI);
+      assert.equal(
+        cfg.enableBanking.redirectUri,
+        "https://razvangirgiz.github.io/bilan/callback.html"
+      );
+
+      // Ephemeral npx cache path must resolve to durable `npx -y bilan` + BILAN_HOME + PATH
+      const npxSpec = resolveServerLaunchSpec(
+        tmpHome,
+        "/Users/demo/.npm/_npx/deadbeef1234/node_modules/bilan"
+      );
+      assert.ok(npxSpec.command.endsWith("npx") || npxSpec.command.endsWith("npx.cmd"));
+      assert.deepEqual(npxSpec.args, ["-y", "bilan"]);
+      assert.equal(npxSpec.env?.BILAN_HOME, path.resolve(tmpHome));
+      assert.ok(npxSpec.env?.PATH && npxSpec.env.PATH.includes(path.dirname(process.execPath)));
+
+      // Permanent local clone or global install uses direct node + dist/src/index.js
+      const localSpec = resolveServerLaunchSpec(tmpHome, "/Users/demo/code/bilan");
+      assert.equal(localSpec.command, process.execPath);
+      assert.equal(localSpec.args[0], "/Users/demo/code/bilan/dist/src/index.js");
+      assert.equal(localSpec.env?.BILAN_HOME, path.resolve(tmpHome));
+    } finally {
+      if (prevRedirect !== undefined) {
+        process.env.ENABLE_BANKING_REDIRECT_URI = prevRedirect;
+      }
       fs.rmSync(tmpHome, { recursive: true, force: true });
     }
   });
