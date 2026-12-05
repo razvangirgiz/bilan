@@ -38,6 +38,15 @@ import {
 } from "../engine/rules.js";
 import { listImportReviews, resolveImportReview } from "../engine/statement-import.js";
 import {
+  addTrial,
+  getSubscriptionTotal,
+  listRenewals,
+  listSubscriptions,
+  reviewSubscription,
+  setSubscriptionReminder,
+  type SubscriptionStatus,
+} from "../engine/subscriptions.js";
+import {
   createAgentToken,
   listAgentAuditLog,
   listAgentTokens,
@@ -949,6 +958,96 @@ export class SetupWizardServer {
         }
         const resolved = resolveImportReview(this.db, this.ctx.fx, this.config, body.reviewId, body.action);
         sendJson(res, 200, resolved);
+        return;
+      }
+      if (method === "GET" && pathname === "/api/subscriptions") {
+        const entity = url.searchParams.get("entity")?.trim() || undefined;
+        const status = (url.searchParams.get("status")?.trim() || undefined) as
+          | SubscriptionStatus
+          | "all"
+          | undefined;
+        const accountId = url.searchParams.get("accountId")?.trim() || undefined;
+        sendJson(res, 200, {
+          ...listSubscriptions(this.db, this.ctx.fx, this.config.baseCurrency, {
+            entity,
+            status,
+            accountId,
+          }),
+          totals: getSubscriptionTotal(this.db, this.ctx.fx, this.config.baseCurrency, { entity }),
+        });
+        return;
+      }
+      if (method === "GET" && pathname === "/api/renewals") {
+        const entity = url.searchParams.get("entity")?.trim() || undefined;
+        sendJson(res, 200, listRenewals(this.db, this.ctx.fx, this.config.baseCurrency, { entity }));
+        return;
+      }
+      if (method === "POST" && pathname === "/api/subscriptions/review") {
+        const body = await readJsonBody<{
+          id?: string;
+          action?: "confirm" | "ignore" | "retag" | "set_note" | "reactivate" | "delete";
+          entity?: string;
+          category?: string | null;
+          cadence?: "weekly" | "monthly" | "quarterly" | "yearly";
+          note?: string | null;
+        }>(req);
+        if (!body.id || !body.action) {
+          sendJson(res, 400, { error: "id and action are required." });
+          return;
+        }
+        sendJson(res, 200, reviewSubscription(this.db, {
+          id: body.id,
+          action: body.action,
+          entity: body.entity,
+          category: body.category,
+          cadence: body.cadence,
+          note: body.note,
+        }));
+        return;
+      }
+      if (method === "POST" && pathname === "/api/subscriptions/reminder") {
+        const body = await readJsonBody<{ id?: string; daysBefore?: number | null }>(req);
+        if (!body.id || body.daysBefore === undefined) {
+          sendJson(res, 400, { error: "id and daysBefore (number or null) are required." });
+          return;
+        }
+        sendJson(res, 200, setSubscriptionReminder(this.db, body.id, body.daysBefore));
+        return;
+      }
+      if (method === "POST" && pathname === "/api/trials") {
+        const body = await readJsonBody<{
+          service?: string;
+          endDate?: string;
+          priceAfter?: number;
+          currency?: string;
+          cadence?: "weekly" | "monthly" | "quarterly" | "yearly";
+          accountId?: string;
+          entity?: string;
+          reminderDaysBefore?: number | null;
+          note?: string | null;
+          category?: string | null;
+        }>(req);
+        if (!body.service || !body.endDate || !body.priceAfter) {
+          sendJson(res, 400, { error: "service, endDate, and priceAfter are required." });
+          return;
+        }
+        const resolvedEnt = body.entity ? resolveEntity(this.db, body.entity)?.id : undefined;
+        sendJson(
+          res,
+          200,
+          addTrial(this.db, this.ctx.fx, this.config.baseCurrency, {
+            service: body.service,
+            endDate: body.endDate,
+            priceAfter: body.priceAfter,
+            currency: body.currency,
+            cadence: body.cadence,
+            accountId: body.accountId,
+            entityId: resolvedEnt,
+            reminderDaysBefore: body.reminderDaysBefore,
+            note: body.note,
+            category: body.category,
+          })
+        );
         return;
       }
       if (method === "POST" && pathname === "/api/demo/clear") {
@@ -2085,7 +2184,8 @@ export class SetupWizardServer {
       this.db,
       this.config.baseCurrency,
       Math.max(6, months),
-      entity
+      entity,
+      this.ctx.fx
     );
     const budgets = evaluateBudgets(
       this.db,

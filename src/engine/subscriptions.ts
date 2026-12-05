@@ -1,0 +1,2492 @@
+import crypto from "node:crypto";
+import type { SQLInputValue } from "node:sqlite";
+import type {
+  AccountRow,
+  BankDatabase,
+  SubscriptionRow,
+  SubscriptionTransactionRow,
+} from "../db/database.js";
+import { redactSensitivePatterns, sanitizeBankText, UNTRUSTED_BANK_DATA_WARNING } from "../security/sanitize.js";
+import {
+  addDaysIso,
+  addMonthsIso,
+  addYearsIso,
+  calendarDaysBetween,
+  daysInYearMonth,
+  expandOccurrencesInWindow,
+  formatLocalDate,
+  isValidIsoDate,
+  matchesDayOfMonthWithTolerance,
+  stepRecurrenceDate,
+  type RecurrenceCadence,
+} from "../utils/dates.js";
+import {
+  resolveAlertByDedupKey,
+  resolveAlertsByRelated,
+  upsertFinancialAlert,
+} from "./alerts.js";
+import { buildEntityScope, DEFAULT_ENTITY_ID, resolveEntity } from "./entities.js";
+import type { FxRateService } from "../fx/rates.js";
+import { isProcessorPayout, merchantsMatchForDedup, normalizeMerchant } from "./merchants.js";
+
+export type SubscriptionStatus =
+  | "active"
+  | "pending_confirmation"
+  | "possibly_cancelled"
+  | "ignored"
+  | "trial";
+
+export interface RefreshSubscriptionsOptions {
+  asOfDate?: string;
+}
+
+export interface RefreshSubscriptionsResult {
+  newDetected: number;
+  trialsConverted: number;
+  renewalsMatched: number;
+  priceIncreases: number;
+  cardSwitches: number;
+  markedPossiblyCancelled: number;
+  recovered: number;
+  duplicateAlerts: number;
+  remindersSent: number;
+}
+
+interface CandidateTx {
+  id: string;
+  account_id: string;
+  entity_id: string;
+  entity_name: string;
+  entity_kind: string;
+  account_alias: string;
+  bank_name: string;
+  booking_date: string;
+  amount: number;
+  absAmount: number;
+  currency: string;
+  amount_base: number | null;
+  merchant_name: string | null;
+  description: string | null;
+  category: string | null;
+  cleanedMerchant: string;
+  merchantKey: string;
+}
+
+interface DetectedClusterResult {
+  entityId: string;
+  accountId: string;
+  merchantClean: string;
+  merchantKey: string;
+  currency: string;
+  cadence: RecurrenceCadence;
+  amountNative: number;
+  firstSeenDate: string;
+  lastChargeDate: string;
+  nextExpectedDate: string;
+  category: string | null;
+  txs: CandidateTx[];
+  detectionReason: string;
+  initialStatus: "active" | "pending_confirmation" | "possibly_cancelled";
+  priceHike?: {
+    previousMedian: number;
+    newAmount: number;
+    chargeDate: string;
+    txId: string;
+  };
+}
+
+const RETAIL_WEEKLY_GUARD_CATEGORIES = new Set([
+  "groceries",
+  "dining & coffee",
+  "transport",
+  "shopping",
+  "travel",
+]);
+
+const RETAIL_WEEKLY_GUARD_MERCHANTS = new Set([
+  "lidl",
+  "kaufland",
+  "mega image",
+  "carrefour",
+  "auchan",
+  "profi",
+  "penny",
+  "omv",
+  "petrom",
+  "rompetrol",
+  "mol",
+  "lukoil",
+  "socar",
+  "mcdonalds",
+  "kfc",
+  "burger king",
+  "glovo",
+  "bolt food",
+  "bolt",
+  "uber",
+  "uber eats",
+  "tazz",
+  "wolt",
+  "emag",
+  "altex",
+  "dedeman",
+  "ikea",
+  "zara",
+  "h&m",
+  "starbucks",
+  "5 to go",
+  "catena",
+  "dr max",
+]);
+
+const KNOWN_SUBSCRIPTION_MERCHANTS = new Set([
+  "netflix",
+  "spotify",
+  "youtube premium",
+  "google one",
+  "google workspace",
+  "google cloud",
+  "apple.com/bill",
+  "amazon prime",
+  "aws",
+  "openai",
+  "anthropic",
+  "github",
+  "hetzner",
+  "cloudflare",
+  "notion",
+  "figma",
+  "adobe",
+  "dropbox",
+  "vercel",
+  "cursor",
+  "orange yoxo",
+  "vodafone",
+  "digi",
+  "1password",
+  "jetbrains",
+  "proton",
+  "nordvpn",
+  "expressvpn",
+  "microsoft 365",
+  "office 365",
+  "linkedin",
+  "canva",
+  "namecheap",
+  "godaddy",
+  "linear",
+  "slack",
+  "zoom",
+  "disney+",
+  "hbo",
+  "max",
+  "skyshowtime",
+  "audible",
+  "medium",
+  "substack",
+  "tailscale",
+  "digitalocean",
+  "supabase",
+  "sentry",
+  "datadog",
+  "stripe",
+  "xero",
+  "smartbill",
+  "oblio",
+]);
+
+const EXPLICIT_ANNUAL_CUE_RE =
+  /\b(?:annual|yearly|1\s*year|12\s*months?|anual|abonament\s+anual|domain\s+renewal|hosting\s+year|pro\s+plan\s+year|subscription\s+year)\b/i;
+
+const EUR_FALLBACK_RATES: Record<string, number> = {
+  EUR: 1,
+  RON: 4.98,
+  GBP: 0.85,
+  USD: 1.08,
+  CHF: 0.95,
+  HUF: 395,
+  PLN: 4.3,
+  BGN: 1.96,
+  CZK: 25.2,
+  SEK: 11.4,
+  NOK: 11.7,
+  DKK: 7.46,
+};
+
+export function cadenceMonthlyMultiplier(cadence: RecurrenceCadence): number {
+  switch (cadence) {
+    case "weekly":
+      return 52 / 12;
+    case "monthly":
+      return 1;
+    case "quarterly":
+      return 1 / 3;
+    case "yearly":
+      return 1 / 12;
+  }
+}
+
+export function cadenceGraceDays(cadence: RecurrenceCadence): number {
+  switch (cadence) {
+    case "weekly":
+      return 4;
+    case "monthly":
+      return 7;
+    case "quarterly":
+      return 10;
+    case "yearly":
+      return 14;
+  }
+}
+
+export function cadenceMinGapDays(cadence: RecurrenceCadence): number {
+  switch (cadence) {
+    case "weekly":
+      return 4;
+    case "monthly":
+      return 20;
+    case "quarterly":
+      return 70;
+    case "yearly":
+      return 330;
+  }
+}
+
+export function cadenceCycleOverlapDays(cadence: RecurrenceCadence): number {
+  switch (cadence) {
+    case "weekly":
+      return 9;
+    case "monthly":
+      return 35;
+    case "quarterly":
+      return 95;
+    case "yearly":
+      return 370;
+  }
+}
+
+export function defaultReminderDays(cadence: RecurrenceCadence): number {
+  return cadence === "yearly" ? 7 : 3;
+}
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[mid]
+    : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function round2(n: number): number {
+  return Number(n.toFixed(2));
+}
+
+function toEurAmount(
+  fx: FxRateService | null,
+  amount: number,
+  currency: string,
+  dateIso: string
+): number {
+  const ccy = currency.toUpperCase();
+  if (ccy === "EUR") return amount;
+  if (fx) {
+    const conv = fx.tryConvert(amount, ccy, "EUR", dateIso);
+    if (conv.amount !== null) return conv.amount;
+  }
+  const rateFromEur = EUR_FALLBACK_RATES[ccy];
+  if (rateFromEur && rateFromEur > 0) {
+    return amount / rateFromEur;
+  }
+  return amount;
+}
+
+function convertAmount(
+  fx: FxRateService | null,
+  amount: number,
+  fromCurrency: string,
+  toCurrency: string,
+  dateIso: string
+): number | null {
+  const from = fromCurrency.toUpperCase();
+  const to = toCurrency.toUpperCase();
+  if (from === to) return amount;
+  if (fx) {
+    const conv = fx.tryConvert(amount, from, to, dateIso);
+    if (conv.amount !== null) return conv.amount;
+  }
+  const fromRate = EUR_FALLBACK_RATES[from];
+  const toRate = EUR_FALLBACK_RATES[to];
+  if (fromRate && toRate) {
+    return (amount / fromRate) * toRate;
+  }
+  return null;
+}
+
+/**
+ * Infers the billing anchor day-of-month so Feb 28 clamps back to Mar 31 when
+ * an earlier charge fell on day 29/30/31 and shorter months hit month-end.
+ */
+export function computeAnchorDay(dates: string[]): number {
+  if (dates.length === 0) return 1;
+  const parsed = dates.map((iso) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    return { y, m, d, isLastDay: d === daysInYearMonth(y, m) };
+  });
+  const maxDay = Math.max(...parsed.map((p) => p.d));
+  if (maxDay >= 29) {
+    const allMonthEndOrHigh = parsed.every((p) => p.d >= 29 || p.isLastDay);
+    if (allMonthEndOrHigh) return maxDay;
+  }
+  return parsed[parsed.length - 1].d;
+}
+
+function tableExists(db: BankDatabase, name: string): boolean {
+  const row = db.get<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`,
+    [name]
+  );
+  return Boolean(row);
+}
+
+function loadCandidateTransactions(
+  db: BankDatabase,
+  options: { entity?: string; dateFrom?: string } = {}
+): CandidateTx[] {
+  const scope = buildEntityScope(db, options.entity);
+  const conds: string[] = [
+    `a.hidden = 0`,
+    `a.account_type NOT IN ('savings', 'investment')`,
+    `t.status = 'booked'`,
+    `t.amount < 0`,
+    `t.is_internal_transfer = 0`,
+    `t.is_person_transfer = 0`,
+    `t.source != 'cash_opening'`,
+  ];
+  const params: SQLInputValue[] = [];
+
+  if (scope.sql) {
+    conds.push(scope.sql);
+    params.push(...scope.params);
+  }
+  if (options.dateFrom) {
+    conds.push(`t.booking_date >= ?`);
+    params.push(options.dateFrom);
+  }
+  if (tableExists(db, "debt_payments")) {
+    conds.push(`NOT EXISTS (SELECT 1 FROM debt_payments dp WHERE dp.transaction_id = t.id)`);
+  }
+
+  const rows = db.all<{
+    id: string;
+    account_id: string;
+    entity_id: string;
+    entity_name: string;
+    entity_kind: string;
+    account_alias: string;
+    bank_name: string;
+    booking_date: string;
+    amount: number;
+    currency: string;
+    amount_base: number | null;
+    merchant_name: string | null;
+    cleaned_merchant: string | null;
+    merchant_key: string | null;
+    description: string | null;
+    category: string | null;
+  }>(
+    `SELECT t.id, t.account_id, a.entity_id, e.name AS entity_name, e.kind AS entity_kind,
+            a.alias AS account_alias, a.bank_name,
+            t.booking_date, t.amount, t.currency, t.amount_base,
+            t.merchant_name, t.cleaned_merchant, t.merchant_key, t.description, t.category
+     FROM transactions t
+     JOIN accounts a ON a.id = t.account_id
+     JOIN entities e ON e.id = a.entity_id
+     WHERE ${conds.join(" AND ")}
+     ORDER BY t.booking_date ASC, t.id ASC`,
+    params
+  );
+
+  const candidates: CandidateTx[] = [];
+  for (const r of rows) {
+    if (isProcessorPayout(r.merchant_name, r.description)) continue;
+    const norm =
+      r.merchant_key && r.cleaned_merchant
+        ? { cleanedMerchant: r.cleaned_merchant, merchantKey: r.merchant_key }
+        : normalizeMerchant(r.merchant_name, r.description);
+    if (!norm.merchantKey) continue;
+    candidates.push({
+      id: r.id,
+      account_id: r.account_id,
+      entity_id: r.entity_id,
+      entity_name: r.entity_name,
+      entity_kind: r.entity_kind,
+      account_alias: r.account_alias,
+      bank_name: r.bank_name,
+      booking_date: r.booking_date,
+      amount: r.amount,
+      absAmount: Math.abs(r.amount),
+      currency: r.currency.toUpperCase(),
+      amount_base: r.amount_base,
+      merchant_name: r.merchant_name,
+      description: r.description,
+      category: r.category,
+      cleanedMerchant: norm.cleanedMerchant,
+      merchantKey: norm.merchantKey,
+    });
+  }
+  return candidates;
+}
+
+function isRetailWeeklyGuarded(tx: CandidateTx): boolean {
+  if (RETAIL_WEEKLY_GUARD_MERCHANTS.has(tx.merchantKey)) return true;
+  if (tx.category && RETAIL_WEEKLY_GUARD_CATEGORIES.has(tx.category.trim().toLowerCase())) {
+    return true;
+  }
+  return false;
+}
+
+function inferCadenceFromGaps(gaps: number[]): RecurrenceCadence | null {
+  if (gaps.length === 0) return null;
+  const avg = gaps.reduce((s, g) => s + g, 0) / gaps.length;
+
+  if (avg >= 5.5 && avg <= 9.0 && gaps.every((g) => g >= 5 && g <= 10)) {
+    return "weekly";
+  }
+  if (avg >= 25.5 && avg <= 35.5 && gaps.every((g) => g >= 24 && g <= 37)) {
+    return "monthly";
+  }
+  if (avg >= 84 && avg <= 98 && gaps.every((g) => g >= 80 && g <= 102)) {
+    return "quarterly";
+  }
+  if (avg >= 355 && avg <= 375 && gaps.every((g) => g >= 345 && g <= 385)) {
+    return "yearly";
+  }
+  return null;
+}
+
+function bridgeGapCadence(gapDays: number): RecurrenceCadence | null {
+  if (gapDays >= 5 && gapDays <= 10) return "weekly";
+  if (gapDays >= 24 && gapDays <= 37) return "monthly";
+  if (gapDays >= 80 && gapDays <= 102) return "quarterly";
+  if (gapDays >= 345 && gapDays <= 385) return "yearly";
+  return null;
+}
+
+function detectPriceHikeOverHistory(
+  priorFullAmounts: number[],
+  newAmount: number,
+  currency: string,
+  baseCurrency: string
+): { isHike: boolean; prevMedian: number; pctIncrease: number } {
+  if (priorFullAmounts.length === 0) {
+    return { isHike: false, prevMedian: 0, pctIncrease: 0 };
+  }
+  const trailing = priorFullAmounts.slice(-3);
+  const prevMedian = median(trailing);
+  if (prevMedian <= 0) {
+    return { isHike: false, prevMedian: 0, pctIncrease: 0 };
+  }
+  const diff = newAmount - prevMedian;
+  const pctIncrease = diff / prevMedian;
+
+  // Detect FX-billed fluctuation in previous charges or non-base currency
+  const prevSpread =
+    trailing.length >= 2
+      ? (Math.max(...trailing) - Math.min(...trailing)) / prevMedian
+      : 0;
+  const hasFxVariance = prevSpread > 0.015 || currency.toUpperCase() !== baseCurrency.toUpperCase();
+  const minPct = hasFxVariance ? 0.08 : 0.05;
+
+  const isHike = pctIncrease > minPct && diff > 0.5;
+  return { isHike, prevMedian: round2(prevMedian), pctIncrease };
+}
+
+/**
+ * Pure detection helper operating on a list of unlinked candidate transactions
+ * (used both by `refreshSubscriptions` Stage 4 and by read-only fallback in `detectRecurringExpenses`).
+ */
+function detectClustersFromUnlinked(
+  unlinked: CandidateTx[],
+  fx: FxRateService | null,
+  baseCurrency: string,
+  asOfDate: string,
+  isSuppressedByIgnored: (entityId: string, merchantKey: string, currency: string, amount: number) => boolean,
+  existingMerchantsByEntity: Set<string>
+): DetectedClusterResult[] {
+  const byGroup = new Map<string, CandidateTx[]>();
+  for (const tx of unlinked) {
+    const key = `${tx.entity_id}||${tx.account_id}||${tx.merchantKey}||${tx.currency}`;
+    const arr = byGroup.get(key) ?? [];
+    arr.push(tx);
+    byGroup.set(key, arr);
+  }
+
+  const detected: DetectedClusterResult[] = [];
+
+  for (const groupTxs of byGroup.values()) {
+    groupTxs.sort((a, b) => a.booking_date.localeCompare(b.booking_date) || a.id.localeCompare(b.id));
+
+    // Step 1: Greedy price clustering within ±12%
+    interface PriceCluster {
+      txs: CandidateTx[];
+      medianAmt: number;
+      firstDate: string;
+      lastDate: string;
+      priceHike?: {
+        previousMedian: number;
+        newAmount: number;
+        chargeDate: string;
+        txId: string;
+      };
+    }
+
+    const clusters: PriceCluster[] = [];
+    for (const tx of groupTxs) {
+      let bestCluster: PriceCluster | null = null;
+      let bestDiff = Infinity;
+      for (const cl of clusters) {
+        const rel = Math.abs(tx.absAmount - cl.medianAmt) / Math.max(0.01, cl.medianAmt);
+        if (rel <= 0.12 && rel < bestDiff) {
+          bestDiff = rel;
+          bestCluster = cl;
+        }
+      }
+      if (bestCluster) {
+        bestCluster.txs.push(tx);
+        bestCluster.medianAmt = median(bestCluster.txs.map((t) => t.absAmount));
+        bestCluster.lastDate = tx.booking_date;
+      } else {
+        clusters.push({
+          txs: [tx],
+          medianAmt: tx.absAmount,
+          firstDate: tx.booking_date,
+          lastDate: tx.booking_date,
+        });
+      }
+    }
+
+    // Step 2: Temporal-disjoint price-hike merge (e.g. backfill Netflix 49,49 -> 65,65)
+    let mergedAny = true;
+    while (mergedAny && clusters.length >= 2) {
+      mergedAny = false;
+      clusters.sort((a, b) => a.firstDate.localeCompare(b.firstDate));
+
+      outer: for (let i = 0; i < clusters.length; i++) {
+        for (let j = i + 1; j < clusters.length; j++) {
+          const c1 = clusters[i];
+          const c2 = clusters[j];
+          // Must be strictly non-overlapping in time
+          if (c1.lastDate >= c2.firstDate) continue;
+
+          const bridgeGap = calendarDaysBetween(c1.lastDate, c2.firstDate);
+          const bridgeCadence = bridgeGapCadence(bridgeGap);
+          if (!bridgeCadence) continue;
+
+          const ratio = c2.medianAmt / Math.max(0.01, c1.medianAmt);
+          if (ratio < 0.4 || ratio > 2.5) continue;
+
+          // Check billing day consistency for monthly/quarterly/yearly
+          if (bridgeCadence !== "weekly") {
+            const c1Day = computeAnchorDay(c1.txs.map((t) => t.booking_date));
+            if (!matchesDayOfMonthWithTolerance(c2.firstDate, c1Day, 4)) continue;
+          }
+
+          // Check internal cadence compatibility of each sub-cluster if >= 2 dates
+          const unique1 = c1.txs.filter((t, idx, arr) => idx === 0 || t.booking_date !== arr[idx - 1].booking_date);
+          const unique2 = c2.txs.filter((t, idx, arr) => idx === 0 || t.booking_date !== arr[idx - 1].booking_date);
+          if (unique1.length >= 2) {
+            const g1 = unique1.slice(1).map((t, k) => calendarDaysBetween(unique1[k].booking_date, t.booking_date));
+            if (inferCadenceFromGaps(g1) !== bridgeCadence) continue;
+          }
+          if (unique2.length >= 2) {
+            const g2 = unique2.slice(1).map((t, k) => calendarDaysBetween(unique2[k].booking_date, t.booking_date));
+            if (inferCadenceFromGaps(g2) !== bridgeCadence) continue;
+          }
+
+          // Merge c2 into c1
+          const priorAmounts = c1.txs.map((t) => t.absAmount);
+          const hikeCheck = detectPriceHikeOverHistory(
+            priorAmounts,
+            c2.txs[0].absAmount,
+            c2.txs[0].currency,
+            baseCurrency
+          );
+
+          const mergedTxs = [...c1.txs, ...c2.txs].sort(
+            (a, b) => a.booking_date.localeCompare(b.booking_date) || a.id.localeCompare(b.id)
+          );
+          c1.txs = mergedTxs;
+          c1.medianAmt = c2.medianAmt; // latest tier's median
+          c1.lastDate = c2.lastDate;
+          if (hikeCheck.isHike) {
+            c1.priceHike = {
+              previousMedian: hikeCheck.prevMedian,
+              newAmount: c2.txs[0].absAmount,
+              chargeDate: c2.txs[0].booking_date,
+              txId: c2.txs[0].id,
+            };
+          } else if (c2.priceHike) {
+            c1.priceHike = c2.priceHike;
+          }
+          clusters.splice(j, 1);
+          mergedAny = true;
+          break outer;
+        }
+      }
+    }
+
+    // Step 3: Evaluate each resulting cluster
+    for (const cl of clusters) {
+      const uniqueByDate = cl.txs.filter(
+        (t, idx, arr) => idx === 0 || t.booking_date !== arr[idx - 1].booking_date
+      );
+      const latest = uniqueByDate[uniqueByDate.length - 1];
+      const first = uniqueByDate[0];
+
+      if (uniqueByDate.length >= 2) {
+        const gaps = uniqueByDate
+          .slice(1)
+          .map((t, idx) => calendarDaysBetween(uniqueByDate[idx].booking_date, t.booking_date));
+        const cadence = inferCadenceFromGaps(gaps);
+        if (!cadence) continue;
+
+        // Weekly guards: require >= 3 occurrences, and >= 4 occ & <= 2% variance for retail/fuel/groceries/dining
+        if (cadence === "weekly") {
+          const retail = cl.txs.some((t) => isRetailWeeklyGuarded(t));
+          if (retail) {
+            const amts = uniqueByDate.map((t) => t.absAmount);
+            const med = median(amts);
+            const spread = med > 0 ? (Math.max(...amts) - Math.min(...amts)) / med : 1;
+            if (uniqueByDate.length < 4 || spread > 0.02) continue;
+          } else {
+            if (uniqueByDate.length < 3) continue;
+          }
+        }
+
+        if (isSuppressedByIgnored(latest.entity_id, latest.merchantKey, latest.currency, latest.absAmount)) {
+          continue;
+        }
+
+        const anchorDay = computeAnchorDay(uniqueByDate.map((t) => t.booking_date));
+        const nextExpected = stepRecurrenceDate(latest.booking_date, cadence, anchorDay);
+        const daysOverdue = calendarDaysBetween(nextExpected, asOfDate);
+
+        let initialStatus: "active" | "pending_confirmation" | "possibly_cancelled";
+        if (cadence === "yearly") {
+          initialStatus = daysOverdue > cadenceGraceDays("yearly") ? "possibly_cancelled" : "pending_confirmation";
+        } else {
+          initialStatus = daysOverdue > cadenceGraceDays(cadence) ? "possibly_cancelled" : "active";
+        }
+
+        const latestCategory =
+          [...cl.txs].reverse().find((t) => t.category && t.category.trim())?.category ?? null;
+
+        detected.push({
+          entityId: latest.entity_id,
+          accountId: latest.account_id,
+          merchantClean: latest.cleanedMerchant,
+          merchantKey: latest.merchantKey,
+          currency: latest.currency,
+          cadence,
+          amountNative: round2(latest.absAmount),
+          firstSeenDate: first.booking_date,
+          lastChargeDate: latest.booking_date,
+          nextExpectedDate: nextExpected,
+          category: latestCategory,
+          txs: cl.txs,
+          detectionReason: cadence === "yearly" ? "yearly_recurring" : `${cadence}_recurring`,
+          initialStatus,
+          priceHike: cl.priceHike,
+        });
+      } else if (uniqueByDate.length === 1 && groupTxs.length === 1) {
+        // Single-occurrence possible annual candidate
+        const tx = uniqueByDate[0];
+        if (isRetailWeeklyGuarded(tx)) continue;
+        if (existingMerchantsByEntity.has(`${tx.entity_id}||${tx.merchantKey}`)) continue;
+        if (isSuppressedByIgnored(tx.entity_id, tx.merchantKey, tx.currency, tx.absAmount)) continue;
+
+        const daysSince = calendarDaysBetween(tx.booking_date, asOfDate);
+        if (daysSince < 0 || daysSince > 365) continue;
+
+        const eurAmt = toEurAmount(fx, tx.absAmount, tx.currency, tx.booking_date);
+        const rawText = `${tx.merchant_name ?? ""} ${tx.description ?? ""}`;
+        const hasExplicitAnnual = EXPLICIT_ANNUAL_CUE_RE.test(rawText);
+        const isKnownSubMerchant =
+          KNOWN_SUBSCRIPTION_MERCHANTS.has(tx.merchantKey) ||
+          (tx.category?.toLowerCase() === "subscriptions & software");
+
+        const qualifies =
+          (hasExplicitAnnual && eurAmt >= 10) ||
+          (isKnownSubMerchant && eurAmt >= 40);
+
+        if (!qualifies) continue;
+
+        detected.push({
+          entityId: tx.entity_id,
+          accountId: tx.account_id,
+          merchantClean: tx.cleanedMerchant,
+          merchantKey: tx.merchantKey,
+          currency: tx.currency,
+          cadence: "yearly",
+          amountNative: round2(tx.absAmount),
+          firstSeenDate: tx.booking_date,
+          lastChargeDate: tx.booking_date,
+          nextExpectedDate: addYearsIso(tx.booking_date, 1),
+          category: tx.category,
+          txs: [tx],
+          detectionReason: "single_possible_annual",
+          initialStatus: "pending_confirmation",
+        });
+      }
+    }
+  }
+
+  return detected;
+}
+
+/**
+ * Persistently updates detected subscriptions, converts matching trials, tracks price hikes,
+ * handles card switches, flags duplicate services, transitions stale subscriptions to
+ * `possibly_cancelled`, and generates renewal reminders.
+ * Runs exclusively during sync/import/write flows (NEVER inside read-only MCP tool calls).
+ */
+export function refreshSubscriptions(
+  db: BankDatabase,
+  fx: FxRateService,
+  baseCurrency: string,
+  options: RefreshSubscriptionsOptions = {}
+): RefreshSubscriptionsResult {
+  const asOfDate = options.asOfDate && isValidIsoDate(options.asOfDate)
+    ? options.asOfDate
+    : formatLocalDate();
+  const now = db.nowIso();
+
+  const stats: RefreshSubscriptionsResult = {
+    newDetected: 0,
+    trialsConverted: 0,
+    renewalsMatched: 0,
+    priceIncreases: 0,
+    cardSwitches: 0,
+    markedPossiblyCancelled: 0,
+    recovered: 0,
+    duplicateAlerts: 0,
+    remindersSent: 0,
+  };
+
+  const allCandidates = loadCandidateTransactions(db);
+  const candidateById = new Map(allCandidates.map((c) => [c.id, c]));
+
+  db.transaction(() => {
+    const subs = db.all<SubscriptionRow>(`SELECT * FROM subscriptions ORDER BY created_at ASC`);
+    const subLinks = db.all<SubscriptionTransactionRow>(
+      `SELECT * FROM subscription_transactions ORDER BY charge_date ASC`
+    );
+
+    const linkedTxIds = new Set<string>(subLinks.map((l) => l.transaction_id));
+    const linksBySub = new Map<string, SubscriptionTransactionRow[]>();
+    for (const link of subLinks) {
+      const list = linksBySub.get(link.subscription_id) ?? [];
+      list.push(link);
+      linksBySub.set(link.subscription_id, list);
+    }
+
+    const linkTx = (sub: SubscriptionRow, tx: CandidateTx) => {
+      db.run(
+        `INSERT OR IGNORE INTO subscription_transactions (subscription_id, transaction_id, amount_native, charge_date)
+         VALUES (?, ?, ?, ?)`,
+        [sub.id, tx.id, round2(tx.absAmount), tx.booking_date]
+      );
+      linkedTxIds.add(tx.id);
+      const list = linksBySub.get(sub.id) ?? [];
+      list.push({
+        subscription_id: sub.id,
+        transaction_id: tx.id,
+        amount_native: round2(tx.absAmount),
+        charge_date: tx.booking_date,
+      });
+      list.sort((a, b) => a.charge_date.localeCompare(b.charge_date));
+      linksBySub.set(sub.id, list);
+    };
+
+    const isSuppressedByIgnored = (
+      entityId: string,
+      merchantKey: string,
+      currency: string,
+      amount: number
+    ): boolean => {
+      return subs.some((s) => {
+        if (s.status !== "ignored") return false;
+        if (s.entity_id !== entityId || s.merchant_key !== merchantKey) return false;
+        if (s.currency.toUpperCase() !== currency.toUpperCase()) return false;
+        if (s.price_anchor_cents === null) return true;
+        const anchor = s.price_anchor_cents / 100;
+        return Math.abs(amount - anchor) / Math.max(0.01, anchor) <= 0.15;
+      });
+    };
+
+    const getUnlinked = (): CandidateTx[] =>
+      allCandidates.filter((c) => !linkedTxIds.has(c.id));
+
+    // -------------------------------------------------------------------------
+    // STAGE 1: Match active `trial` rows against unlinked debits
+    // -------------------------------------------------------------------------
+    for (const sub of subs) {
+      if (sub.status !== "trial") continue;
+      const minDate = addDaysIso(sub.trial_end_date ?? sub.next_expected_date ?? asOfDate, -3);
+      const unlinked = getUnlinked();
+
+      // Prefer exact account_id match, then fallback to same entity_id
+      const matches = unlinked.filter((tx) => {
+        if (tx.entity_id !== sub.entity_id) return false;
+        const merchantMatched =
+          tx.merchantKey === sub.merchant_key ||
+          merchantsMatchForDedup(tx.cleanedMerchant, tx.description, sub.merchant_clean, sub.merchant_key);
+        if (!merchantMatched) return false;
+        if (tx.booking_date < minDate) return false;
+        const targetPrice = sub.trial_price_after ?? sub.amount_native;
+        if (targetPrice && targetPrice > 0) {
+          const txInSubCcy = convertAmount(fx, tx.absAmount, tx.currency, sub.currency, tx.booking_date);
+          if (txInSubCcy === null) return false;
+          const rel = Math.abs(txInSubCcy - targetPrice) / Math.max(0.01, targetPrice);
+          if (rel > 0.2) return false;
+        }
+        return true;
+      });
+
+      matches.sort((a, b) => {
+        const accA = sub.account_id && a.account_id === sub.account_id ? 0 : 1;
+        const accB = sub.account_id && b.account_id === sub.account_id ? 0 : 1;
+        if (accA !== accB) return accA - accB;
+        return a.booking_date.localeCompare(b.booking_date);
+      });
+
+      const tx = matches[0];
+      if (!tx) continue;
+
+      linkTx(sub, tx);
+      const nextExpected = stepRecurrenceDate(tx.booking_date, sub.cadence);
+      const oldDue = sub.trial_end_date ?? sub.next_expected_date;
+
+      sub.status = "active";
+      sub.account_id = tx.account_id;
+      sub.merchant_key = tx.merchantKey;
+      sub.amount_native = round2(tx.absAmount);
+      sub.currency = tx.currency;
+      sub.price_anchor_cents = Math.round(tx.absAmount * 100);
+      sub.first_seen_date = sub.first_seen_date ?? tx.booking_date;
+      sub.last_charge_date = tx.booking_date;
+      sub.next_expected_date = nextExpected;
+      sub.category = sub.category ?? tx.category;
+      sub.updated_at = now;
+
+      db.run(
+        `UPDATE subscriptions
+         SET status = 'active', account_id = ?, merchant_key = ?, amount_native = ?, currency = ?,
+             price_anchor_cents = ?, first_seen_date = ?, last_charge_date = ?,
+             next_expected_date = ?, category = ?, updated_at = ?
+         WHERE id = ?`,
+        [
+          sub.account_id,
+          sub.merchant_key,
+          sub.amount_native,
+          sub.currency,
+          sub.price_anchor_cents,
+          sub.first_seen_date,
+          sub.last_charge_date,
+          sub.next_expected_date,
+          sub.category,
+          now,
+          sub.id,
+        ]
+      );
+
+      if (oldDue) {
+        resolveAlertByDedupKey(db, `sub:reminder:${sub.id}:${oldDue}`);
+      }
+      upsertFinancialAlert(db, {
+        entityId: sub.entity_id,
+        kind: "trial_converted",
+        severity: "warning",
+        title: `Free trial converted to paid: ${sub.merchant_clean}`,
+        message: `${sub.merchant_clean} charged ${sub.amount_native.toFixed(2)} ${sub.currency} on ${tx.booking_date}. It is now tracked as a ${sub.cadence} subscription (next renewal ${nextExpected}).`,
+        relatedType: "subscription",
+        relatedId: sub.id,
+        dedupKey: `sub:trial_converted:${sub.id}:${tx.id}`,
+        metadata: {
+          subscriptionId: sub.id,
+          transactionId: tx.id,
+          amount: sub.amount_native,
+          currency: sub.currency,
+          chargeDate: tx.booking_date,
+        },
+      });
+      stats.trialsConverted++;
+    }
+
+    // -------------------------------------------------------------------------
+    // STAGE 2: Multi-tier safe renewal matching (Pass 2A -> Pass 2B -> Pass 2C)
+    // -------------------------------------------------------------------------
+    const applyRenewalMatch = (
+      sub: SubscriptionRow,
+      tx: CandidateTx,
+      opts: { isCardSwitch?: boolean } = {}
+    ) => {
+      const priorLinks = linksBySub.get(sub.id) ?? [];
+      // Filter out small trial auth charges (< 35% of current price) from trailing median
+      const priorFullAmounts = priorLinks
+        .map((l) => l.amount_native)
+        .filter((a) => a >= sub.amount_native * 0.35);
+
+      const wasPossiblyCancelled = sub.status === "possibly_cancelled";
+      const oldDue = sub.next_expected_date;
+
+      // Check price hike before mutating sub.amount_native
+      if (!opts.isCardSwitch || tx.currency === sub.currency) {
+        const hike = detectPriceHikeOverHistory(
+          priorFullAmounts.length > 0 ? priorFullAmounts : [sub.amount_native],
+          tx.absAmount,
+          tx.currency,
+          baseCurrency
+        );
+        if (hike.isHike) {
+          upsertFinancialAlert(db, {
+            entityId: sub.entity_id,
+            kind: "price_increase",
+            severity: "warning",
+            title: `Price increase: ${sub.merchant_clean}`,
+            message: `${sub.merchant_clean} increased from ${hike.prevMedian.toFixed(2)} to ${tx.absAmount.toFixed(2)} ${tx.currency} (+${Math.round(hike.pctIncrease * 100)}%) on ${tx.booking_date}.`,
+            relatedType: "subscription",
+            relatedId: sub.id,
+            dedupKey: `sub:price_increase:${sub.id}:${tx.id}`,
+            metadata: {
+              subscriptionId: sub.id,
+              transactionId: tx.id,
+              previousAmount: hike.prevMedian,
+              newAmount: round2(tx.absAmount),
+              currency: tx.currency,
+              pctIncrease: round2(hike.pctIncrease * 100),
+            },
+          });
+          stats.priceIncreases++;
+        }
+      }
+
+      linkTx(sub, tx);
+      const updatedLinks = linksBySub.get(sub.id) ?? [];
+      const allDates = updatedLinks.map((l) => l.charge_date);
+      const anchorDay = computeAnchorDay(allDates);
+      const latestDate = allDates[allDates.length - 1] ?? tx.booking_date;
+      const nextExpected = stepRecurrenceDate(latestDate, sub.cadence, anchorDay);
+
+      if (wasPossiblyCancelled) {
+        sub.status = "active";
+        stats.recovered++;
+      }
+      if (opts.isCardSwitch) {
+        sub.account_id = tx.account_id;
+        sub.currency = tx.currency;
+        stats.cardSwitches++;
+      } else if (!sub.account_id) {
+        sub.account_id = tx.account_id;
+      }
+
+      sub.amount_native = round2(tx.absAmount);
+      sub.price_anchor_cents = Math.round(tx.absAmount * 100);
+      sub.first_seen_date = sub.first_seen_date ?? allDates[0] ?? tx.booking_date;
+      sub.last_charge_date = latestDate;
+      sub.next_expected_date = nextExpected;
+      sub.category = sub.category ?? tx.category;
+      sub.updated_at = now;
+
+      db.run(
+        `UPDATE subscriptions
+         SET status = ?, account_id = ?, amount_native = ?, currency = ?,
+             price_anchor_cents = ?, first_seen_date = ?, last_charge_date = ?,
+             next_expected_date = ?, category = ?, updated_at = ?
+         WHERE id = ?`,
+        [
+          sub.status,
+          sub.account_id,
+          sub.amount_native,
+          sub.currency,
+          sub.price_anchor_cents,
+          sub.first_seen_date,
+          sub.last_charge_date,
+          sub.next_expected_date,
+          sub.category,
+          now,
+          sub.id,
+        ]
+      );
+
+      if (oldDue) {
+        resolveAlertByDedupKey(db, `sub:reminder:${sub.id}:${oldDue}`);
+      }
+      stats.renewalsMatched++;
+    };
+
+    const renewableSubs = () =>
+      subs.filter(
+        (s) =>
+          s.status === "active" ||
+          s.status === "pending_confirmation" ||
+          s.status === "possibly_cancelled"
+      );
+
+    let matchedInIteration = true;
+    let guardIter = 0;
+    while (matchedInIteration && guardIter < 25) {
+      matchedInIteration = false;
+      guardIter++;
+
+      // Pass 2A: Primary tight match (same account, same currency, ±15% price, closest sibling first)
+      for (const tx of getUnlinked()) {
+        const candidates = renewableSubs().filter((s) => {
+          if (s.entity_id !== tx.entity_id) return false;
+          if (s.merchant_key !== tx.merchantKey) return false;
+          if (s.currency.toUpperCase() !== tx.currency) return false;
+          if (s.account_id && s.account_id !== tx.account_id) return false;
+          if (s.last_charge_date) {
+            const sinceLast = calendarDaysBetween(s.last_charge_date, tx.booking_date);
+            if (sinceLast < cadenceMinGapDays(s.cadence)) return false;
+          }
+          const relPrice = Math.abs(tx.absAmount - s.amount_native) / Math.max(0.01, s.amount_native);
+          return relPrice <= 0.15;
+        });
+
+        if (candidates.length === 0) continue;
+
+        candidates.sort((a, b) => {
+          const relA = Math.abs(tx.absAmount - a.amount_native) / Math.max(0.01, a.amount_native);
+          const relB = Math.abs(tx.absAmount - b.amount_native) / Math.max(0.01, b.amount_native);
+          if (Math.abs(relA - relB) > 0.005) return relA - relB;
+          const dateDiffA = a.next_expected_date
+            ? Math.abs(calendarDaysBetween(a.next_expected_date, tx.booking_date))
+            : 999;
+          const dateDiffB = b.next_expected_date
+            ? Math.abs(calendarDaysBetween(b.next_expected_date, tx.booking_date))
+            : 999;
+          return dateDiffA - dateDiffB;
+        });
+
+        applyRenewalMatch(candidates[0], tx);
+        matchedInIteration = true;
+      }
+
+      // Pass 2B: Larger price-hike match (0.35x..2.5x on same account+currency within billing window)
+      for (const tx of getUnlinked()) {
+        const windowSubs = renewableSubs().filter((s) => {
+          if (s.entity_id !== tx.entity_id) return false;
+          if (s.merchant_key !== tx.merchantKey) return false;
+          if (s.currency.toUpperCase() !== tx.currency) return false;
+          if (s.account_id && s.account_id !== tx.account_id) return false;
+          if (!s.last_charge_date || !s.next_expected_date) return false;
+          const sinceLast = calendarDaysBetween(s.last_charge_date, tx.booking_date);
+          if (sinceLast < cadenceMinGapDays(s.cadence)) return false;
+          const diffToExpected = Math.abs(calendarDaysBetween(s.next_expected_date, tx.booking_date));
+          return diffToExpected <= cadenceGraceDays(s.cadence) + 7;
+        });
+
+        // Strict sibling safety: only match a large price shift if there is exactly 1 due sibling sub
+        if (windowSubs.length !== 1) continue;
+        const sub = windowSubs[0];
+        const ratio = tx.absAmount / Math.max(0.01, sub.amount_native);
+        if (ratio < 0.35 || ratio > 2.5) continue;
+
+        applyRenewalMatch(sub, tx);
+        matchedInIteration = true;
+      }
+
+      // Pass 2C: Card-switch match across accounts in same entity_id (only when old account had NO charge in cycle)
+      for (const tx of getUnlinked()) {
+        // Never treat as a card switch if the target account already owns an active sub for this merchant
+        const targetAlreadyHasSub = renewableSubs().some(
+          (s) =>
+            s.entity_id === tx.entity_id &&
+            s.account_id === tx.account_id &&
+            s.merchant_key === tx.merchantKey
+        );
+        if (targetAlreadyHasSub) continue;
+
+        const switchCandidates = renewableSubs().filter((s) => {
+          if (s.entity_id !== tx.entity_id) return false;
+          if (s.merchant_key !== tx.merchantKey) return false;
+          if (!s.account_id || s.account_id === tx.account_id) return false;
+          if (!s.last_charge_date || !s.next_expected_date) return false;
+
+          const sinceLast = calendarDaysBetween(s.last_charge_date, tx.booking_date);
+          if (sinceLast < cadenceMinGapDays(s.cadence)) return false;
+
+          const diffToExpected = calendarDaysBetween(s.next_expected_date, tx.booking_date);
+          if (diffToExpected < -cadenceGraceDays(s.cadence) || diffToExpected > cadenceGraceDays(s.cadence) + 14) {
+            return false;
+          }
+
+          // Check old account has no unlinked charge for this merchant around or after tx.booking_date
+          const oldAccountStillCharged = getUnlinked().some(
+            (other) =>
+              other.id !== tx.id &&
+              other.account_id === s.account_id &&
+              other.merchantKey === s.merchant_key &&
+              Math.abs(calendarDaysBetween(other.booking_date, tx.booking_date)) <= cadenceCycleOverlapDays(s.cadence)
+          );
+          if (oldAccountStillCharged) return false;
+
+          const txInSubCcy = convertAmount(fx, tx.absAmount, tx.currency, s.currency, tx.booking_date);
+          if (txInSubCcy === null) return false;
+          const relPrice = Math.abs(txInSubCcy - s.amount_native) / Math.max(0.01, s.amount_native);
+          return relPrice <= 0.12;
+        });
+
+        if (switchCandidates.length !== 1) continue;
+        applyRenewalMatch(switchCandidates[0], tx, { isCardSwitch: true });
+        matchedInIteration = true;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // STAGE 3: Auth-to-full-charge free trial conversion (<=2 EUR -> 5-35d -> >=3x & >=5 EUR)
+    // -------------------------------------------------------------------------
+    const unlinkedByGroup = new Map<string, CandidateTx[]>();
+    for (const tx of getUnlinked()) {
+      const k = `${tx.entity_id}||${tx.account_id}||${tx.merchantKey}`;
+      const list = unlinkedByGroup.get(k) ?? [];
+      list.push(tx);
+      unlinkedByGroup.set(k, list);
+    }
+
+    for (const group of unlinkedByGroup.values()) {
+      if (group.length < 2) continue;
+      group.sort((a, b) => a.booking_date.localeCompare(b.booking_date) || a.id.localeCompare(b.id));
+
+      for (let i = 0; i < group.length; i++) {
+        const small = group[i];
+        if (linkedTxIds.has(small.id)) continue;
+        const smallEur = toEurAmount(fx, small.absAmount, small.currency, small.booking_date);
+        if (smallEur > 2.05) continue;
+
+        const full = group.find((cand, j) => {
+          if (j <= i || linkedTxIds.has(cand.id)) return false;
+          const gap = calendarDaysBetween(small.booking_date, cand.booking_date);
+          if (gap < 5 || gap > 35) return false;
+          const fullEur = toEurAmount(fx, cand.absAmount, cand.currency, cand.booking_date);
+          if (fullEur < 5.0) return false;
+          return smallEur === 0 ? fullEur >= 5.0 : fullEur >= smallEur * 3;
+        });
+
+        if (!full) continue;
+        if (isSuppressedByIgnored(full.entity_id, full.merchantKey, full.currency, full.absAmount)) {
+          continue;
+        }
+        // Skip if an active subscription already exists for this exact account+merchant+price
+        const alreadyTracked = subs.some(
+          (s) =>
+            s.entity_id === full.entity_id &&
+            s.account_id === full.account_id &&
+            s.merchant_key === full.merchantKey &&
+            s.status !== "ignored" &&
+            Math.abs(s.amount_native - full.absAmount) / Math.max(0.01, full.absAmount) <= 0.15
+        );
+        if (alreadyTracked) continue;
+
+        const subId = `sub_${crypto.randomBytes(6).toString("hex")}`;
+        const nextExpected = addMonthsIso(full.booking_date, 1);
+        const newSub: SubscriptionRow = {
+          id: subId,
+          entity_id: full.entity_id,
+          account_id: full.account_id,
+          merchant_clean: full.cleanedMerchant,
+          merchant_key: full.merchantKey,
+          amount_native: round2(full.absAmount),
+          currency: full.currency,
+          cadence: "monthly",
+          status: "active",
+          source: "detected",
+          detection_reason: "trial_auth_conversion",
+          price_anchor_cents: Math.round(full.absAmount * 100),
+          first_seen_date: small.booking_date,
+          last_charge_date: full.booking_date,
+          next_expected_date: nextExpected,
+          trial_end_date: full.booking_date,
+          trial_price_after: round2(full.absAmount),
+          reminder_days_before: defaultReminderDays("monthly"),
+          category: full.category,
+          priority: null,
+          user_note: null,
+          last_reminded_for_date: null,
+          created_at: now,
+          updated_at: now,
+        };
+
+        db.run(
+          `INSERT INTO subscriptions (
+            id, entity_id, account_id, merchant_clean, merchant_key, amount_native, currency,
+            cadence, status, source, detection_reason, price_anchor_cents,
+            first_seen_date, last_charge_date, next_expected_date, trial_end_date, trial_price_after,
+            reminder_days_before, category, priority, user_note, last_reminded_for_date, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)`,
+          [
+            newSub.id,
+            newSub.entity_id,
+            newSub.account_id,
+            newSub.merchant_clean,
+            newSub.merchant_key,
+            newSub.amount_native,
+            newSub.currency,
+            newSub.cadence,
+            newSub.status,
+            newSub.source,
+            newSub.detection_reason,
+            newSub.price_anchor_cents,
+            newSub.first_seen_date,
+            newSub.last_charge_date,
+            newSub.next_expected_date,
+            newSub.trial_end_date,
+            newSub.trial_price_after,
+            newSub.reminder_days_before,
+            newSub.category,
+            now,
+            now,
+          ]
+        );
+        subs.push(newSub);
+        linkTx(newSub, small);
+        linkTx(newSub, full);
+
+        upsertFinancialAlert(db, {
+          entityId: newSub.entity_id,
+          kind: "trial_converted",
+          severity: "warning",
+          title: `Trial converted to paid plan: ${newSub.merchant_clean}`,
+          message: `Small authorization charge (${small.absAmount.toFixed(2)} ${small.currency} on ${small.booking_date}) was followed by ${full.absAmount.toFixed(2)} ${full.currency} on ${full.booking_date}.`,
+          relatedType: "subscription",
+          relatedId: newSub.id,
+          dedupKey: `sub:trial_converted_auth:${newSub.id}:${full.id}`,
+          metadata: {
+            subscriptionId: newSub.id,
+            authTransactionId: small.id,
+            fullTransactionId: full.id,
+            amount: newSub.amount_native,
+            currency: newSub.currency,
+          },
+        });
+        stats.trialsConverted++;
+        stats.newDetected++;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // STAGE 4: Detect new recurring subscriptions & single-occurrence annual candidates
+    // -------------------------------------------------------------------------
+    const existingMerchantsByEntity = new Set<string>(
+      subs
+        .filter((s) => s.status !== "ignored")
+        .map((s) => `${s.entity_id}||${s.merchant_key}`)
+    );
+
+    const newlyDetected = detectClustersFromUnlinked(
+      getUnlinked(),
+      fx,
+      baseCurrency,
+      asOfDate,
+      isSuppressedByIgnored,
+      existingMerchantsByEntity
+    );
+
+    for (const det of newlyDetected) {
+      const subId = `sub_${crypto.randomBytes(6).toString("hex")}`;
+      const remDays = defaultReminderDays(det.cadence);
+      const newSub: SubscriptionRow = {
+        id: subId,
+        entity_id: det.entityId,
+        account_id: det.accountId,
+        merchant_clean: det.merchantClean,
+        merchant_key: det.merchantKey,
+        amount_native: det.amountNative,
+        currency: det.currency,
+        cadence: det.cadence,
+        status: det.initialStatus,
+        source: "detected",
+        detection_reason: det.detectionReason,
+        price_anchor_cents: Math.round(det.amountNative * 100),
+        first_seen_date: det.firstSeenDate,
+        last_charge_date: det.lastChargeDate,
+        next_expected_date: det.nextExpectedDate,
+        trial_end_date: null,
+        trial_price_after: null,
+        reminder_days_before: remDays,
+        category: det.category,
+        priority: null,
+        user_note: null,
+        last_reminded_for_date: null,
+        created_at: now,
+        updated_at: now,
+      };
+
+      db.run(
+        `INSERT INTO subscriptions (
+          id, entity_id, account_id, merchant_clean, merchant_key, amount_native, currency,
+          cadence, status, source, detection_reason, price_anchor_cents,
+          first_seen_date, last_charge_date, next_expected_date, trial_end_date, trial_price_after,
+          reminder_days_before, category, priority, user_note, last_reminded_for_date, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL, NULL, NULL, ?, ?)`,
+        [
+          newSub.id,
+          newSub.entity_id,
+          newSub.account_id,
+          newSub.merchant_clean,
+          newSub.merchant_key,
+          newSub.amount_native,
+          newSub.currency,
+          newSub.cadence,
+          newSub.status,
+          newSub.source,
+          newSub.detection_reason,
+          newSub.price_anchor_cents,
+          newSub.first_seen_date,
+          newSub.last_charge_date,
+          newSub.next_expected_date,
+          newSub.reminder_days_before,
+          newSub.category,
+          now,
+          now,
+        ]
+      );
+      subs.push(newSub);
+      for (const tx of det.txs) {
+        linkTx(newSub, tx);
+      }
+      stats.newDetected++;
+
+      if (newSub.status === "pending_confirmation") {
+        upsertFinancialAlert(db, {
+          entityId: newSub.entity_id,
+          kind: "new_subscription",
+          severity: "action_required",
+          title: `Confirm yearly subscription: ${newSub.merchant_clean}`,
+          message: `Detected possible yearly subscription ${newSub.merchant_clean} (${newSub.amount_native.toFixed(2)} ${newSub.currency}, last charged ${newSub.last_charge_date}). Call review_subscription('${newSub.id}', 'confirm' | 'ignore').`,
+          relatedType: "subscription",
+          relatedId: newSub.id,
+          dedupKey: `sub:new:${newSub.id}`,
+          metadata: {
+            subscriptionId: newSub.id,
+            cadence: newSub.cadence,
+            amount: newSub.amount_native,
+            currency: newSub.currency,
+            detectionReason: newSub.detection_reason,
+          },
+        });
+      } else if (newSub.status === "active") {
+        upsertFinancialAlert(db, {
+          entityId: newSub.entity_id,
+          kind: "new_subscription",
+          severity: "info",
+          title: `New ${newSub.cadence} subscription detected: ${newSub.merchant_clean}`,
+          message: `${newSub.merchant_clean} (${newSub.amount_native.toFixed(2)} ${newSub.currency} ${newSub.cadence}, next expected ${newSub.next_expected_date}).`,
+          relatedType: "subscription",
+          relatedId: newSub.id,
+          dedupKey: `sub:new:${newSub.id}`,
+          metadata: {
+            subscriptionId: newSub.id,
+            cadence: newSub.cadence,
+            amount: newSub.amount_native,
+            currency: newSub.currency,
+          },
+        });
+      }
+
+      if (det.priceHike) {
+        const pct = Math.round(
+          ((det.priceHike.newAmount - det.priceHike.previousMedian) /
+            Math.max(0.01, det.priceHike.previousMedian)) *
+            100
+        );
+        upsertFinancialAlert(db, {
+          entityId: newSub.entity_id,
+          kind: "price_increase",
+          severity: "warning",
+          title: `Price increase: ${newSub.merchant_clean}`,
+          message: `${newSub.merchant_clean} increased from ${det.priceHike.previousMedian.toFixed(2)} to ${det.priceHike.newAmount.toFixed(2)} ${newSub.currency} (+${pct}%) on ${det.priceHike.chargeDate}.`,
+          relatedType: "subscription",
+          relatedId: newSub.id,
+          dedupKey: `sub:price_increase:${newSub.id}:${det.priceHike.txId}`,
+          metadata: {
+            subscriptionId: newSub.id,
+            transactionId: det.priceHike.txId,
+            previousAmount: det.priceHike.previousMedian,
+            newAmount: round2(det.priceHike.newAmount),
+            currency: newSub.currency,
+            pctIncrease: pct,
+          },
+        });
+        stats.priceIncreases++;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // STAGE 5A: Grace transition to `possibly_cancelled`
+    // -------------------------------------------------------------------------
+    for (const sub of subs) {
+      if (sub.status === "active" && sub.next_expected_date) {
+        const daysOverdue = calendarDaysBetween(sub.next_expected_date, asOfDate);
+        if (daysOverdue > cadenceGraceDays(sub.cadence)) {
+          sub.status = "possibly_cancelled";
+          sub.updated_at = now;
+          db.run(
+            `UPDATE subscriptions SET status = 'possibly_cancelled', updated_at = ? WHERE id = ?`,
+            [now, sub.id]
+          );
+          stats.markedPossiblyCancelled++;
+        }
+      } else if (sub.status === "trial" && sub.trial_end_date) {
+        const daysPastEnd = calendarDaysBetween(sub.trial_end_date, asOfDate);
+        if (daysPastEnd > 14) {
+          sub.status = "possibly_cancelled";
+          sub.updated_at = now;
+          db.run(
+            `UPDATE subscriptions SET status = 'possibly_cancelled', updated_at = ? WHERE id = ?`,
+            [now, sub.id]
+          );
+          stats.markedPossiblyCancelled++;
+        }
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // STAGE 5B: Duplicate service detection (overlapping billing cycle on 2+ accounts)
+    // -------------------------------------------------------------------------
+    const activeSubs = subs.filter(
+      (s) => (s.status === "active" || s.status === "pending_confirmation") && s.account_id
+    );
+    const activeDuplicateKeys = new Set<string>();
+
+    const subsByEntityMerchant = new Map<string, SubscriptionRow[]>();
+    for (const s of activeSubs) {
+      const k = `${s.entity_id}||${s.merchant_key}`;
+      const list = subsByEntityMerchant.get(k) ?? [];
+      list.push(s);
+      subsByEntityMerchant.set(k, list);
+    }
+
+    for (const list of subsByEntityMerchant.values()) {
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const s1 = list[i];
+          const s2 = list[j];
+          if (!s1.account_id || !s2.account_id || s1.account_id === s2.account_id) continue;
+
+          // For multi-tier platform merchants like Apple.com/bill, require similar price (±25%)
+          const s2InS1Ccy = convertAmount(fx, s2.amount_native, s2.currency, s1.currency, asOfDate);
+          const similarPrice =
+            s2InS1Ccy !== null &&
+            Math.abs(s2InS1Ccy - s1.amount_native) / Math.max(0.01, s1.amount_native) <= 0.25;
+          if (s1.merchant_key === "apple.com/bill" && !similarPrice) continue;
+
+          // Strictly verify overlapping billing-cycle charges (not a sequential card switch!)
+          const links1 = linksBySub.get(s1.id) ?? [];
+          const links2 = linksBySub.get(s2.id) ?? [];
+          const overlapWindow = Math.min(
+            cadenceCycleOverlapDays(s1.cadence),
+            cadenceCycleOverlapDays(s2.cadence)
+          );
+          const hasOverlap = links1.some((l1) =>
+            links2.some((l2) => Math.abs(calendarDaysBetween(l1.charge_date, l2.charge_date)) <= overlapWindow)
+          );
+          if (!hasOverlap) continue;
+
+          const accPair = [s1.account_id, s2.account_id].sort().join("+");
+          const dedupKey = `sub:duplicate:${s1.entity_id}:${s1.merchant_key}:${accPair}`;
+          activeDuplicateKeys.add(dedupKey);
+
+          upsertFinancialAlert(db, {
+            entityId: s1.entity_id,
+            kind: "duplicate_service",
+            severity: "warning",
+            title: `Possible duplicate subscription: ${s1.merchant_clean}`,
+            message: `${s1.merchant_clean} is being charged on two different accounts (${s1.amount_native.toFixed(2)} ${s1.currency} and ${s2.amount_native.toFixed(2)} ${s2.currency}) during the same billing cycle.`,
+            relatedType: "subscription",
+            relatedId: s1.id,
+            dedupKey,
+            metadata: {
+              subscriptionIds: [s1.id, s2.id],
+              accountIds: [s1.account_id, s2.account_id],
+              merchantKey: s1.merchant_key,
+            },
+          });
+          stats.duplicateAlerts++;
+        }
+      }
+    }
+
+    // Also check active sub on Account A overlapping an unlinked single charge on Account B in the SAME cycle
+    const remainingUnlinked = getUnlinked();
+    for (const s1 of activeSubs) {
+      if (!s1.account_id) continue;
+      const links1 = linksBySub.get(s1.id) ?? [];
+      if (links1.length === 0) continue;
+      const overlapWindow = cadenceCycleOverlapDays(s1.cadence);
+
+      for (const tx of remainingUnlinked) {
+        if (tx.entity_id !== s1.entity_id) continue;
+        if (tx.merchantKey !== s1.merchant_key) continue;
+        if (tx.account_id === s1.account_id) continue;
+
+        const txInS1Ccy = convertAmount(fx, tx.absAmount, tx.currency, s1.currency, tx.booking_date);
+        if (txInS1Ccy === null) continue;
+        const relDiff = Math.abs(txInS1Ccy - s1.amount_native) / Math.max(0.01, s1.amount_native);
+        if (relDiff > 0.25) continue;
+
+        const overlaps = links1.some(
+          (l) => Math.abs(calendarDaysBetween(l.charge_date, tx.booking_date)) <= overlapWindow
+        );
+        if (!overlaps) continue;
+
+        const accPair = [s1.account_id, tx.account_id].sort().join("+");
+        const dedupKey = `sub:duplicate:${s1.entity_id}:${s1.merchant_key}:${accPair}`;
+        if (activeDuplicateKeys.has(dedupKey)) continue;
+        activeDuplicateKeys.add(dedupKey);
+
+        upsertFinancialAlert(db, {
+          entityId: s1.entity_id,
+          kind: "duplicate_service",
+          severity: "warning",
+          title: `Possible duplicate subscription: ${s1.merchant_clean}`,
+          message: `${s1.merchant_clean} was charged ${tx.absAmount.toFixed(2)} ${tx.currency} on ${tx.account_alias} (${tx.booking_date}) in the same billing cycle as your active subscription on another account.`,
+          relatedType: "subscription",
+          relatedId: s1.id,
+          dedupKey,
+          metadata: {
+            subscriptionIds: [s1.id],
+            transactionId: tx.id,
+            accountIds: [s1.account_id, tx.account_id],
+          },
+        });
+        stats.duplicateAlerts++;
+      }
+    }
+
+    // Auto-resolve stale duplicate_service alerts whose overlap no longer exists
+    const openDupAlerts = db.all<{ dedup_key: string }>(
+      `SELECT dedup_key FROM financial_alerts WHERE kind = 'duplicate_service' AND status = 'open'`
+    );
+    for (const row of openDupAlerts) {
+      if (!activeDuplicateKeys.has(row.dedup_key)) {
+        resolveAlertByDedupKey(db, row.dedup_key);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // STAGE 5C: Renewal & Trial-ending reminders
+    // -------------------------------------------------------------------------
+    for (const sub of subs) {
+      if (sub.status !== "active" && sub.status !== "trial") continue;
+      if (sub.reminder_days_before === null || sub.reminder_days_before === undefined) continue;
+
+      const dueDate =
+        sub.status === "trial"
+          ? (sub.trial_end_date ?? sub.next_expected_date)
+          : sub.next_expected_date;
+      if (!dueDate) continue;
+
+      const daysUntil = calendarDaysBetween(asOfDate, dueDate);
+      if (daysUntil < 0 || daysUntil > sub.reminder_days_before) continue;
+
+      const amt = sub.status === "trial" ? (sub.trial_price_after ?? sub.amount_native) : sub.amount_native;
+      const noteText = sub.user_note ? ` Note: ${sub.user_note}.` : "";
+      const dedupKey = `sub:reminder:${sub.id}:${dueDate}`;
+
+      upsertFinancialAlert(db, {
+        entityId: sub.entity_id,
+        kind: "renewal_reminder",
+        severity: sub.status === "trial" ? "action_required" : "info",
+        title:
+          sub.status === "trial"
+            ? `Free trial ending in ${daysUntil}d: ${sub.merchant_clean}`
+            : `Upcoming renewal in ${daysUntil}d: ${sub.merchant_clean}`,
+        message:
+          sub.status === "trial"
+            ? `${sub.merchant_clean} trial ends on ${dueDate} (${daysUntil} day(s) left) and converts to ${amt.toFixed(2)} ${sub.currency}/${sub.cadence}.${noteText} Decide whether to keep or cancel.`
+            : `${sub.merchant_clean} renews on ${dueDate} (${daysUntil} day(s) left) for ${amt.toFixed(2)} ${sub.currency} (${sub.cadence}).${noteText} Ask whether to keep or cancel.`,
+        relatedType: "subscription",
+        relatedId: sub.id,
+        dedupKey,
+        metadata: {
+          subscriptionId: sub.id,
+          dueDate,
+          daysUntil,
+          amount: amt,
+          currency: sub.currency,
+          isTrial: sub.status === "trial",
+        },
+      });
+
+      if (sub.last_reminded_for_date !== dueDate) {
+        db.run(
+          `UPDATE subscriptions SET last_reminded_for_date = ?, updated_at = ? WHERE id = ?`,
+          [dueDate, now, sub.id]
+        );
+        stats.remindersSent++;
+      }
+    }
+  });
+
+  // Unused map reference check avoidance
+  void candidateById;
+  return stats;
+}
+
+export interface SubscriptionViewItem {
+  id: string;
+  entityId: string;
+  entityName: string;
+  entityKind: "personal" | "business";
+  accountId: string | null;
+  accountAlias: string | null;
+  bankName: string | null;
+  merchant: string;
+  merchantKey: string;
+  amountNative: number;
+  currency: string;
+  amountBase: number | null;
+  cadence: RecurrenceCadence;
+  monthlyEquivalentBase: number;
+  annualEquivalentBase: number;
+  status: SubscriptionStatus;
+  source: string;
+  detectionReason: string | null;
+  category: string | null;
+  priority: "essential" | "important" | "nice_to_have" | null;
+  firstSeenDate: string | null;
+  lastChargeDate: string | null;
+  nextExpectedDate: string | null;
+  daysUntilNext: number | null;
+  trialEndDate: string | null;
+  trialPriceAfter: number | null;
+  reminderDaysBefore: number | null;
+  userNote: string | null;
+  occurrences: number;
+}
+
+/**
+ * Strictly read-only subscription listing with filters for status, account, and entity.
+ * Excludes subscriptions attached to hidden accounts.
+ */
+export function listSubscriptions(
+  db: BankDatabase,
+  fx: FxRateService | null,
+  baseCurrency: string,
+  options: {
+    status?: SubscriptionStatus | "all";
+    accountId?: string;
+    entity?: string;
+    asOfDate?: string;
+  } = {}
+): {
+  securityNotice: string;
+  baseCurrency: string;
+  entityScope: string;
+  count: number;
+  subscriptions: SubscriptionViewItem[];
+} {
+  const scope = buildEntityScope(db, options.entity);
+  const asOfDate = options.asOfDate && isValidIsoDate(options.asOfDate)
+    ? options.asOfDate
+    : formatLocalDate();
+
+  const conds: string[] = [`(s.account_id IS NULL OR a.hidden = 0)`];
+  const params: SQLInputValue[] = [];
+
+  if (scope.sql) {
+    conds.push(scope.sql);
+    params.push(...scope.params);
+  }
+  if (options.accountId) {
+    conds.push(`s.account_id = ?`);
+    params.push(options.accountId);
+  }
+  if (options.status && options.status !== "all") {
+    conds.push(`s.status = ?`);
+    params.push(options.status);
+  } else if (!options.status) {
+    conds.push(`s.status != 'ignored'`);
+  }
+
+  const rows = db.all<
+    SubscriptionRow & {
+      entity_name: string;
+      entity_kind: "personal" | "business";
+      account_alias: string | null;
+      bank_name: string | null;
+      occurrences: number;
+    }
+  >(
+    `SELECT s.*, e.name AS entity_name, e.kind AS entity_kind,
+            a.alias AS account_alias, a.bank_name,
+            (SELECT COUNT(*) FROM subscription_transactions st WHERE st.subscription_id = s.id) AS occurrences
+     FROM subscriptions s
+     JOIN entities e ON e.id = s.entity_id
+     LEFT JOIN accounts a ON a.id = s.account_id
+     WHERE ${conds.join(" AND ")}
+     ORDER BY
+       CASE s.status
+         WHEN 'trial' THEN 0
+         WHEN 'pending_confirmation' THEN 1
+         WHEN 'active' THEN 2
+         WHEN 'possibly_cancelled' THEN 3
+         ELSE 4
+       END ASC,
+       COALESCE(s.trial_end_date, s.next_expected_date, '9999-12-31') ASC`,
+    params
+  );
+
+  const subscriptions: SubscriptionViewItem[] = rows.map((r) => {
+    const effectiveAmt = r.status === "trial" ? (r.trial_price_after ?? r.amount_native) : r.amount_native;
+    const conv = convertAmount(fx, effectiveAmt, r.currency, baseCurrency, asOfDate);
+    const amountBase = conv !== null ? round2(conv) : null;
+    const monthlyEquiv = amountBase !== null ? round2(amountBase * cadenceMonthlyMultiplier(r.cadence)) : 0;
+    const dueDate = r.status === "trial" ? (r.trial_end_date ?? r.next_expected_date) : r.next_expected_date;
+
+    return {
+      id: r.id,
+      entityId: r.entity_id,
+      entityName: r.entity_name,
+      entityKind: r.entity_kind,
+      accountId: r.account_id,
+      accountAlias: r.account_alias,
+      bankName: r.bank_name,
+      merchant: redactSensitivePatterns(r.merchant_clean) ?? r.merchant_clean,
+      merchantKey: r.merchant_key,
+      amountNative: round2(r.amount_native),
+      currency: r.currency,
+      amountBase,
+      cadence: r.cadence,
+      monthlyEquivalentBase: monthlyEquiv,
+      annualEquivalentBase: round2(monthlyEquiv * 12),
+      status: r.status,
+      source: r.source,
+      detectionReason: r.detection_reason,
+      category: r.category,
+      priority: r.priority,
+      firstSeenDate: r.first_seen_date,
+      lastChargeDate: r.last_charge_date,
+      nextExpectedDate: r.next_expected_date,
+      daysUntilNext: dueDate ? calendarDaysBetween(asOfDate, dueDate) : null,
+      trialEndDate: r.trial_end_date,
+      trialPriceAfter: r.trial_price_after !== null ? round2(r.trial_price_after) : null,
+      reminderDaysBefore: r.reminder_days_before,
+      userNote: r.user_note,
+      occurrences: r.occurrences,
+    };
+  });
+
+  return {
+    securityNotice: UNTRUSTED_BANK_DATA_WARNING,
+    baseCurrency,
+    entityScope: scope.label,
+    count: subscriptions.length,
+    subscriptions,
+  };
+}
+
+/**
+ * Total monthly & annual subscription burn in baseCurrency, split by Personal and Business.
+ * Strictly read-only.
+ */
+export function getSubscriptionTotal(
+  db: BankDatabase,
+  fx: FxRateService | null,
+  baseCurrency: string,
+  options: { entity?: string; asOfDate?: string } = {}
+) {
+  const all = listSubscriptions(db, fx, baseCurrency, {
+    status: "all",
+    entity: options.entity,
+    asOfDate: options.asOfDate,
+  });
+
+  const active = all.subscriptions.filter((s) => s.status === "active");
+  const pending = all.subscriptions.filter((s) => s.status === "pending_confirmation");
+  const trials = all.subscriptions.filter((s) => s.status === "trial");
+  const possiblyCancelled = all.subscriptions.filter((s) => s.status === "possibly_cancelled");
+
+  let personalMonthly = 0;
+  let personalCount = 0;
+  let businessMonthly = 0;
+  let businessCount = 0;
+  const byEntityMap = new Map<
+    string,
+    { entityId: string; entityName: string; entityKind: "personal" | "business"; activeCount: number; monthlyBase: number }
+  >();
+
+  for (const sub of active) {
+    if (sub.entityKind === "personal") {
+      personalMonthly += sub.monthlyEquivalentBase;
+      personalCount++;
+    } else {
+      businessMonthly += sub.monthlyEquivalentBase;
+      businessCount++;
+    }
+    const existing = byEntityMap.get(sub.entityId) ?? {
+      entityId: sub.entityId,
+      entityName: sub.entityName,
+      entityKind: sub.entityKind,
+      activeCount: 0,
+      monthlyBase: 0,
+    };
+    existing.activeCount++;
+    existing.monthlyBase += sub.monthlyEquivalentBase;
+    byEntityMap.set(sub.entityId, existing);
+  }
+
+  const totalMonthly = personalMonthly + businessMonthly;
+  const trialsPotentialMonthly = trials.reduce((s, t) => s + t.monthlyEquivalentBase, 0);
+
+  return {
+    securityNotice: UNTRUSTED_BANK_DATA_WARNING,
+    baseCurrency,
+    entityScope: all.entityScope,
+    activeCount: active.length,
+    totalMonthlyBase: round2(totalMonthly),
+    totalAnnualBase: round2(totalMonthly * 12),
+    personal: {
+      count: personalCount,
+      monthlyBase: round2(personalMonthly),
+      annualBase: round2(personalMonthly * 12),
+    },
+    business: {
+      count: businessCount,
+      monthlyBase: round2(businessMonthly),
+      annualBase: round2(businessMonthly * 12),
+    },
+    byEntity: [...byEntityMap.values()]
+      .map((e) => ({
+        ...e,
+        monthlyBase: round2(e.monthlyBase),
+        annualBase: round2(e.monthlyBase * 12),
+      }))
+      .sort((a, b) => b.monthlyBase - a.monthlyBase),
+    pendingConfirmationCount: pending.length,
+    possiblyCancelledCount: possiblyCancelled.length,
+    activeTrialsCount: trials.length,
+    trialsPotentialMonthlyBase: round2(trialsPotentialMonthly),
+  };
+}
+
+export interface UpcomingChargeItem {
+  id: string;
+  kind: "subscription" | "trial" | "debt";
+  name: string;
+  expectedDate: string;
+  daysUntil: number;
+  amountNative: number;
+  currency: string;
+  amountBase: number | null;
+  cadence: RecurrenceCadence | "monthly";
+  accountAlias: string | null;
+  entityId: string;
+  entityName: string;
+  entityKind: "personal" | "business";
+  userNote: string | null;
+}
+
+/**
+ * Expands EVERY scheduled occurrence of active subscriptions, converting trials,
+ * (and in Phase 5, active fixed-schedule debts) inside `[asOfDate, asOfDate + days]`.
+ * Strictly read-only.
+ */
+export function getUpcomingCharges(
+  db: BankDatabase,
+  fx: FxRateService | null,
+  baseCurrency: string,
+  options: { days?: number; entity?: string; asOfDate?: string } = {}
+): {
+  securityNotice: string;
+  baseCurrency: string;
+  entityScope: string;
+  windowStart: string;
+  windowEnd: string;
+  days: number;
+  chargeCount: number;
+  totalExpectedBase: number;
+  charges: UpcomingChargeItem[];
+} {
+  const days = Math.min(Math.max(Math.round(options.days ?? 30), 1), 365);
+  const asOfDate = options.asOfDate && isValidIsoDate(options.asOfDate)
+    ? options.asOfDate
+    : formatLocalDate();
+  const windowEnd = addDaysIso(asOfDate, days);
+
+  const list = listSubscriptions(db, fx, baseCurrency, {
+    status: "all",
+    entity: options.entity,
+    asOfDate,
+  });
+
+  const charges: UpcomingChargeItem[] = [];
+
+  for (const sub of list.subscriptions) {
+    if (sub.status !== "active" && sub.status !== "trial") continue;
+
+    const startDate =
+      sub.status === "trial"
+        ? (sub.trialEndDate ?? sub.nextExpectedDate)
+        : sub.nextExpectedDate;
+    if (!startDate) continue;
+
+    // Fetch historical charge dates for anchor day preservation on Feb 28 -> Mar 31
+    const historyDates = db
+      .all<{ charge_date: string }>(
+        `SELECT charge_date FROM subscription_transactions WHERE subscription_id = ? ORDER BY charge_date ASC`,
+        [sub.id]
+      )
+      .map((r) => r.charge_date);
+    const anchorDay =
+      historyDates.length > 0
+        ? computeAnchorDay(historyDates)
+        : Number(startDate.split("-")[2]);
+
+    const occurrences = expandOccurrencesInWindow({
+      windowStart: asOfDate,
+      windowEnd,
+      cadence: sub.cadence,
+      startDate,
+      dueDay: sub.cadence === "weekly" ? undefined : anchorDay,
+    });
+
+    const amtNative =
+      sub.status === "trial" ? (sub.trialPriceAfter ?? sub.amountNative) : sub.amountNative;
+
+    for (let idx = 0; idx < occurrences.length; idx++) {
+      const occDate = occurrences[idx];
+      const conv = convertAmount(fx, amtNative, sub.currency, baseCurrency, asOfDate);
+      charges.push({
+        id: sub.id,
+        kind: sub.status === "trial" && idx === 0 ? "trial" : "subscription",
+        name: sub.merchant,
+        expectedDate: occDate,
+        daysUntil: calendarDaysBetween(asOfDate, occDate),
+        amountNative: round2(amtNative),
+        currency: sub.currency,
+        amountBase: conv !== null ? round2(conv) : null,
+        cadence: sub.cadence,
+        accountAlias: sub.accountAlias,
+        entityId: sub.entityId,
+        entityName: sub.entityName,
+        entityKind: sub.entityKind,
+        userNote: sub.userNote,
+      });
+    }
+  }
+
+  // Phase 5 plug-in: include fixed-schedule debts if `debts` table exists
+  if (tableExists(db, "debts")) {
+    const scope = buildEntityScope(db, options.entity);
+    const debtConds = [
+      `d.status = 'active'`,
+      `d.balance_left > 0`,
+      `d.monthly_payment IS NOT NULL`,
+      `d.monthly_payment > 0`,
+      `d.due_day IS NOT NULL`,
+    ];
+    const debtParams: SQLInputValue[] = [];
+    if (scope.sql) {
+      debtConds.push(scope.sql);
+      debtParams.push(...scope.params);
+    }
+
+    const debtRows = db.all<{
+      id: string;
+      lender: string;
+      monthly_payment: number;
+      currency: string;
+      due_day: number;
+      entity_id: string;
+      entity_name: string;
+      entity_kind: "personal" | "business";
+      account_alias: string | null;
+      notes: string | null;
+    }>(
+      `SELECT d.id, d.lender, d.monthly_payment, d.currency, d.due_day,
+              d.entity_id, e.name AS entity_name, e.kind AS entity_kind,
+              a.alias AS account_alias, d.notes
+       FROM debts d
+       JOIN entities e ON e.id = d.entity_id
+       LEFT JOIN accounts a ON a.id = d.account_id
+       WHERE ${debtConds.join(" AND ")}`,
+      debtParams
+    );
+
+    for (const d of debtRows) {
+      const occurrences = expandOccurrencesInWindow({
+        windowStart: asOfDate,
+        windowEnd,
+        dueDay: d.due_day,
+      });
+      for (const occDate of occurrences) {
+        // Skip if already paid for this due date within [occDate - 7d, asOfDate]
+        const alreadyPaid = db.get<{ cnt: number }>(
+          `SELECT COUNT(*) AS cnt FROM debt_payments
+           WHERE debt_id = ? AND payment_date >= ? AND payment_date <= ?`,
+          [d.id, addDaysIso(occDate, -7), asOfDate]
+        );
+        if ((alreadyPaid?.cnt ?? 0) > 0) continue;
+
+        const conv = convertAmount(fx, d.monthly_payment, d.currency, baseCurrency, asOfDate);
+        charges.push({
+          id: d.id,
+          kind: "debt",
+          name: redactSensitivePatterns(d.lender) ?? d.lender,
+          expectedDate: occDate,
+          daysUntil: calendarDaysBetween(asOfDate, occDate),
+          amountNative: round2(d.monthly_payment),
+          currency: d.currency,
+          amountBase: conv !== null ? round2(conv) : null,
+          cadence: "monthly",
+          accountAlias: d.account_alias,
+          entityId: d.entity_id,
+          entityName: d.entity_name,
+          entityKind: d.entity_kind,
+          userNote: d.notes,
+        });
+      }
+    }
+  }
+
+  charges.sort((a, b) => a.expectedDate.localeCompare(b.expectedDate) || (b.amountBase ?? 0) - (a.amountBase ?? 0));
+  const totalExpectedBase = round2(charges.reduce((s, c) => s + (c.amountBase ?? 0), 0));
+
+  return {
+    securityNotice: UNTRUSTED_BANK_DATA_WARNING,
+    baseCurrency,
+    entityScope: list.entityScope,
+    windowStart: asOfDate,
+    windowEnd,
+    days,
+    chargeCount: charges.length,
+    totalExpectedBase,
+    charges,
+  };
+}
+
+/**
+ * Combined renewal countdown sorted soonest first across active subscriptions,
+ * free trials, and pending confirmation annual plans. Strictly read-only.
+ */
+export function listRenewals(
+  db: BankDatabase,
+  fx: FxRateService | null,
+  baseCurrency: string,
+  options: { entity?: string; includePending?: boolean; asOfDate?: string } = {}
+) {
+  const asOfDate = options.asOfDate && isValidIsoDate(options.asOfDate)
+    ? options.asOfDate
+    : formatLocalDate();
+  const list = listSubscriptions(db, fx, baseCurrency, {
+    status: "all",
+    entity: options.entity,
+    asOfDate,
+  });
+
+  const allowedStatuses = new Set<SubscriptionStatus>(["active", "trial"]);
+  if (options.includePending !== false) {
+    allowedStatuses.add("pending_confirmation");
+  }
+
+  const items = list.subscriptions
+    .filter((s) => allowedStatuses.has(s.status))
+    .map((s) => {
+      const dueDate = s.status === "trial" ? (s.trialEndDate ?? s.nextExpectedDate) : s.nextExpectedDate;
+      const daysLeft = dueDate ? calendarDaysBetween(asOfDate, dueDate) : null;
+      const reminderDueNow =
+        daysLeft !== null &&
+        s.reminderDaysBefore !== null &&
+        daysLeft >= 0 &&
+        daysLeft <= s.reminderDaysBefore;
+      return {
+        id: s.id,
+        kind: (s.status === "trial" ? "trial" : "subscription") as "trial" | "subscription",
+        merchant: s.merchant,
+        status: s.status,
+        dueDate,
+        daysLeft,
+        amountNative: s.status === "trial" ? (s.trialPriceAfter ?? s.amountNative) : s.amountNative,
+        currency: s.currency,
+        amountBase: s.amountBase,
+        cadence: s.cadence,
+        monthlyEquivalentBase: s.monthlyEquivalentBase,
+        accountId: s.accountId,
+        accountAlias: s.accountAlias,
+        entityId: s.entityId,
+        entityName: s.entityName,
+        entityKind: s.entityKind,
+        reminderDaysBefore: s.reminderDaysBefore,
+        reminderDueNow,
+        userNote: s.userNote,
+      };
+    })
+    .sort((a, b) => {
+      const da = a.daysLeft ?? 99999;
+      const dbv = b.daysLeft ?? 99999;
+      return da - dbv;
+    });
+
+  return {
+    securityNotice: UNTRUSTED_BANK_DATA_WARNING,
+    baseCurrency,
+    entityScope: list.entityScope,
+    asOfDate,
+    count: items.length,
+    dueForReminderCount: items.filter((i) => i.reminderDueNow).length,
+    renewals: items,
+  };
+}
+
+export function reviewSubscription(
+  db: BankDatabase,
+  input: {
+    id: string;
+    action: "confirm" | "ignore" | "retag" | "set_note" | "reactivate" | "delete";
+    entity?: string;
+    category?: string | null;
+    cadence?: RecurrenceCadence;
+    note?: string | null;
+  }
+) {
+  const existing = db.get<SubscriptionRow>(`SELECT * FROM subscriptions WHERE id = ?`, [input.id]);
+  if (!existing) {
+    throw new Error(`Subscription not found: ${input.id}`);
+  }
+  const now = db.nowIso();
+
+  if (input.action === "delete") {
+    db.transaction(() => {
+      resolveAlertsByRelated(db, "subscription", existing.id);
+      db.run(`DELETE FROM subscriptions WHERE id = ?`, [existing.id]);
+    });
+    return { deleted: true, id: existing.id, merchant: existing.merchant_clean };
+  }
+
+  let nextStatus = existing.status;
+  let nextEntityId = existing.entity_id;
+  let nextCategory = existing.category;
+  let nextCadence = existing.cadence;
+  let nextExpected = existing.next_expected_date;
+  let nextNote = existing.user_note;
+
+  if (input.entity !== undefined) {
+    const resolved = resolveEntity(db, input.entity);
+    if (!resolved) {
+      throw new Error(`Entity not found: ${input.entity}`);
+    }
+    nextEntityId = resolved.id;
+  }
+  if (input.category !== undefined) {
+    nextCategory = input.category?.trim() ? input.category.trim().slice(0, 80) : null;
+  }
+  if (input.cadence !== undefined && input.cadence !== existing.cadence) {
+    nextCadence = input.cadence;
+    if (existing.last_charge_date) {
+      nextExpected = stepRecurrenceDate(existing.last_charge_date, nextCadence);
+    }
+  }
+  if (input.note !== undefined) {
+    nextNote = input.note?.trim() ? sanitizeBankText(input.note, 300) : null;
+  }
+
+  if (input.action === "confirm" || input.action === "reactivate") {
+    nextStatus = "active";
+  } else if (input.action === "ignore") {
+    nextStatus = "ignored";
+  }
+
+  db.transaction(() => {
+    db.run(
+      `UPDATE subscriptions
+       SET status = ?, entity_id = ?, category = ?, cadence = ?, next_expected_date = ?,
+           user_note = ?, updated_at = ?
+       WHERE id = ?`,
+      [nextStatus, nextEntityId, nextCategory, nextCadence, nextExpected, nextNote, now, existing.id]
+    );
+
+    if (input.action === "confirm") {
+      resolveAlertsByRelated(db, "subscription", existing.id, "new_subscription");
+    } else if (input.action === "ignore") {
+      resolveAlertsByRelated(db, "subscription", existing.id);
+    }
+  });
+
+  const updated = db.get<SubscriptionRow>(`SELECT * FROM subscriptions WHERE id = ?`, [existing.id])!;
+  return {
+    updated: true,
+    id: updated.id,
+    merchant: updated.merchant_clean,
+    status: updated.status,
+    entityId: updated.entity_id,
+    category: updated.category,
+    cadence: updated.cadence,
+    nextExpectedDate: updated.next_expected_date,
+    userNote: updated.user_note,
+  };
+}
+
+export function addTrial(
+  db: BankDatabase,
+  fx: FxRateService,
+  baseCurrency: string,
+  input: {
+    service: string;
+    endDate: string;
+    priceAfter: number;
+    currency?: string;
+    cadence?: RecurrenceCadence;
+    accountId?: string | null;
+    entityId?: string;
+    reminderDaysBefore?: number | null;
+    note?: string | null;
+    category?: string | null;
+    asOfDate?: string;
+  }
+) {
+  const serviceName = sanitizeBankText(input.service, 120);
+  if (!serviceName) throw new Error("Service name is required.");
+  if (!isValidIsoDate(input.endDate)) {
+    throw new Error("endDate must be a valid YYYY-MM-DD date.");
+  }
+  if (!Number.isFinite(input.priceAfter) || input.priceAfter <= 0) {
+    throw new Error("priceAfter must be a positive number.");
+  }
+
+  let account: AccountRow | undefined;
+  if (input.accountId) {
+    account = db.get<AccountRow>(`SELECT * FROM accounts WHERE id = ?`, [input.accountId]);
+    if (!account) throw new Error(`Account not found: ${input.accountId}`);
+  }
+
+  const entityId = input.entityId ?? account?.entity_id ?? DEFAULT_ENTITY_ID;
+  const currency = (input.currency?.trim() || account?.currency || baseCurrency).toUpperCase();
+  const cadence: RecurrenceCadence = input.cadence ?? "monthly";
+  const reminderDays = input.reminderDaysBefore === undefined ? 3 : input.reminderDaysBefore;
+  if (reminderDays !== null && (!Number.isInteger(reminderDays) || reminderDays < 0 || reminderDays > 60)) {
+    throw new Error("reminderDaysBefore must be an integer between 0 and 60, or null to disable.");
+  }
+
+  const norm = normalizeMerchant(serviceName);
+  const subId = `sub_${crypto.randomBytes(6).toString("hex")}`;
+  const now = db.nowIso();
+  const asOfDate = input.asOfDate && isValidIsoDate(input.asOfDate) ? input.asOfDate : formatLocalDate();
+  const note = input.note?.trim() ? sanitizeBankText(input.note, 300) : null;
+  const category = input.category?.trim() ? input.category.trim().slice(0, 80) : "Subscriptions & Software";
+
+  db.run(
+    `INSERT INTO subscriptions (
+      id, entity_id, account_id, merchant_clean, merchant_key, amount_native, currency,
+      cadence, status, source, detection_reason, price_anchor_cents,
+      first_seen_date, last_charge_date, next_expected_date, trial_end_date, trial_price_after,
+      reminder_days_before, category, priority, user_note, last_reminded_for_date, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'trial', 'trial', 'manual_trial', ?, ?, NULL, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?)`,
+    [
+      subId,
+      entityId,
+      account?.id ?? null,
+      norm.cleanedMerchant || serviceName,
+      norm.merchantKey || serviceName.toLowerCase(),
+      round2(input.priceAfter),
+      currency,
+      cadence,
+      Math.round(input.priceAfter * 100),
+      asOfDate,
+      input.endDate,
+      input.endDate,
+      round2(input.priceAfter),
+      reminderDays,
+      category,
+      note,
+      now,
+      now,
+    ]
+  );
+
+  // Immediately evaluate reminders & possible already-landed conversion charge
+  refreshSubscriptions(db, fx, baseCurrency, { asOfDate });
+
+  const row = db.get<SubscriptionRow>(`SELECT * FROM subscriptions WHERE id = ?`, [subId])!;
+  const daysLeft = calendarDaysBetween(asOfDate, row.trial_end_date ?? input.endDate);
+
+  return {
+    id: row.id,
+    service: row.merchant_clean,
+    status: row.status,
+    entityId: row.entity_id,
+    accountId: row.account_id,
+    trialEndDate: row.trial_end_date,
+    daysLeft,
+    priceAfter: row.trial_price_after,
+    currency: row.currency,
+    cadence: row.cadence,
+    reminderDaysBefore: row.reminder_days_before,
+    userNote: row.user_note,
+  };
+}
+
+export function setSubscriptionReminder(
+  db: BankDatabase,
+  subscriptionId: string,
+  daysBefore: number | null
+) {
+  const existing = db.get<SubscriptionRow>(`SELECT * FROM subscriptions WHERE id = ?`, [subscriptionId]);
+  if (!existing) {
+    throw new Error(`Subscription not found: ${subscriptionId}`);
+  }
+  if (daysBefore !== null && (!Number.isInteger(daysBefore) || daysBefore < 0 || daysBefore > 60)) {
+    throw new Error("daysBefore must be an integer between 0 and 60, or null to disable reminders.");
+  }
+
+  const now = db.nowIso();
+  db.transaction(() => {
+    db.run(
+      `UPDATE subscriptions SET reminder_days_before = ?, updated_at = ? WHERE id = ?`,
+      [daysBefore, now, existing.id]
+    );
+    if (daysBefore === null) {
+      resolveAlertsByRelated(db, "subscription", existing.id, "renewal_reminder");
+    }
+  });
+
+  return {
+    id: existing.id,
+    merchant: existing.merchant_clean,
+    reminderDaysBefore: daysBefore,
+    enabled: daysBefore !== null,
+  };
+}
+
+/**
+ * Removes orphan auto-detected subscriptions whose linked transactions were all deleted
+ * (e.g. after `clearDemoData()` or `deleteConnection()`). Manual trials & manual entries stay intact.
+ */
+export function purgeOrphanDetectedSubscriptions(db: BankDatabase): number {
+  const orphans = db.all<{ id: string }>(
+    `SELECT s.id
+     FROM subscriptions s
+     WHERE s.source = 'detected'
+       AND NOT EXISTS (
+         SELECT 1 FROM subscription_transactions st WHERE st.subscription_id = s.id
+       )`
+  );
+  for (const o of orphans) {
+    resolveAlertsByRelated(db, "subscription", o.id);
+    db.run(`DELETE FROM subscriptions WHERE id = ?`, [o.id]);
+  }
+  return orphans.length;
+}
+
+/**
+ * Pure read-only fallback adapter for legacy `detectRecurringExpenses` when the `subscriptions`
+ * table has not yet been populated (e.g. raw transactions inserted directly in unit tests).
+ */
+export function detectRecurringReadOnlyFallback(
+  db: BankDatabase,
+  baseCurrency: string,
+  monthsBack = 6,
+  entity?: string,
+  fx: FxRateService | null = null
+) {
+  const scope = buildEntityScope(db, entity);
+  const asOfDate = formatLocalDate();
+  const persistedCount = db.get<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM subscriptions`)?.cnt ?? 0;
+
+  if (persistedCount > 0) {
+    const listed = listSubscriptions(db, fx, baseCurrency, {
+      status: "all",
+      entity,
+      asOfDate,
+    });
+    const activeItems = listed.subscriptions
+      .filter((s) => s.status === "active" || s.status === "pending_confirmation")
+      .map((s) => ({
+        id: s.id,
+        merchant: s.merchant,
+        category: s.category,
+        accountAlias: s.accountAlias ?? "Unknown",
+        entityName: s.entityName,
+        currency: s.currency,
+        cadence: s.cadence,
+        status: s.status,
+        occurrences: s.occurrences,
+        avgAmountNative: s.amountNative,
+        avgAmountBase: s.amountBase ?? 0,
+        estimatedMonthlyBase: s.monthlyEquivalentBase,
+        estimatedAnnualBase: s.annualEquivalentBase,
+        lastChargeDate: s.lastChargeDate ?? asOfDate,
+        nextExpectedDate: s.nextExpectedDate ?? asOfDate,
+      }))
+      .sort((a, b) => b.estimatedMonthlyBase - a.estimatedMonthlyBase);
+
+    const totalMonthly = round2(activeItems.reduce((sum, i) => sum + i.estimatedMonthlyBase, 0));
+    return {
+      securityNotice: UNTRUSTED_BANK_DATA_WARNING,
+      baseCurrency,
+      entityScope: scope.label,
+      lookbackMonths: monthsBack,
+      recurringCount: activeItems.length,
+      totalEstimatedMonthlyBase: totalMonthly,
+      totalEstimatedAnnualBase: round2(totalMonthly * 12),
+      items: activeItems,
+    };
+  }
+
+  // Zero persisted subscriptions: run pure in-memory M5 cluster detection (zero DB writes!)
+  const dateFrom = addMonthsIso(asOfDate, -monthsBack);
+  const candidates = loadCandidateTransactions(db, { entity, dateFrom });
+  const detected = detectClustersFromUnlinked(
+    candidates,
+    fx,
+    baseCurrency,
+    asOfDate,
+    () => false,
+    new Set()
+  ).filter((d) => d.initialStatus === "active" || d.initialStatus === "pending_confirmation");
+
+  const items = detected
+    .map((d) => {
+      const latest = d.txs[d.txs.length - 1];
+      const baseVals = d.txs
+        .filter((t) => t.amount_base !== null)
+        .map((t) => Math.abs(t.amount_base!));
+      const avgBase =
+        baseVals.length > 0
+          ? baseVals.reduce((s, v) => s + v, 0) / baseVals.length
+          : (convertAmount(fx, d.amountNative, d.currency, baseCurrency, asOfDate) ?? 0);
+      const estMonthly = round2(avgBase * cadenceMonthlyMultiplier(d.cadence));
+      return {
+        merchant: redactSensitivePatterns(d.merchantClean) ?? d.merchantClean,
+        category: d.category,
+        accountAlias: latest.account_alias,
+        entityName: latest.entity_name,
+        currency: d.currency,
+        cadence: d.cadence,
+        status: d.initialStatus,
+        occurrences: d.txs.length,
+        avgAmountNative: d.amountNative,
+        avgAmountBase: round2(avgBase),
+        estimatedMonthlyBase: estMonthly,
+        estimatedAnnualBase: round2(estMonthly * 12),
+        lastChargeDate: d.lastChargeDate,
+        nextExpectedDate: d.nextExpectedDate,
+      };
+    })
+    .sort((a, b) => b.estimatedMonthlyBase - a.estimatedMonthlyBase);
+
+  const totalMonthly = round2(items.reduce((sum, i) => sum + i.estimatedMonthlyBase, 0));
+  return {
+    securityNotice: UNTRUSTED_BANK_DATA_WARNING,
+    baseCurrency,
+    entityScope: scope.label,
+    lookbackMonths: monthsBack,
+    recurringCount: items.length,
+    totalEstimatedMonthlyBase: totalMonthly,
+    totalEstimatedAnnualBase: round2(totalMonthly * 12),
+    items,
+  };
+}

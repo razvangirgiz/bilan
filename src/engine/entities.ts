@@ -531,6 +531,10 @@ export function deleteEntity(
           `UPDATE transactions SET account_id = ?, updated_at = ? WHERE account_id = ?`,
           [targetPersonalCash.id, now, cw.id]
         );
+        db.run(
+          `UPDATE subscriptions SET account_id = ?, updated_at = ? WHERE account_id = ?`,
+          [targetPersonalCash.id, now, cw.id]
+        );
         const mergedBal = Number((targetPersonalCash.balance + cw.balance).toFixed(2));
         db.run(
           `UPDATE accounts SET balance = ?, available_balance = ?, balance_updated_at = ?, updated_at = ? WHERE id = ?`,
@@ -540,11 +544,16 @@ export function deleteEntity(
       }
     }
 
-    // 2. Reassign remaining accounts, connections, budgets, and alerts to Personal
+    // 2. Reassign remaining accounts, connections, subscriptions, budgets, and alerts to Personal
     reassignedAccounts = db.run(
       `UPDATE accounts SET entity_id = ?, updated_at = ? WHERE entity_id = ?`,
       [DEFAULT_ENTITY_ID, now, existing.id]
     ).changes;
+
+    db.run(
+      `UPDATE subscriptions SET entity_id = ?, updated_at = ? WHERE entity_id = ?`,
+      [DEFAULT_ENTITY_ID, now, existing.id]
+    );
 
     db.run(
       `UPDATE connections SET default_entity_id = ?, updated_at = ? WHERE default_entity_id = ?`,

@@ -158,6 +158,40 @@ export interface AgentAuditRow {
   created_at: string;
 }
 
+export interface SubscriptionRow {
+  id: string;
+  entity_id: string;
+  account_id: string | null;
+  merchant_clean: string;
+  merchant_key: string;
+  amount_native: number;
+  currency: string;
+  cadence: "weekly" | "monthly" | "quarterly" | "yearly";
+  status: "active" | "pending_confirmation" | "possibly_cancelled" | "ignored" | "trial";
+  source: "detected" | "manual" | "trial";
+  detection_reason: string | null;
+  price_anchor_cents: number | null;
+  first_seen_date: string | null;
+  last_charge_date: string | null;
+  next_expected_date: string | null;
+  trial_end_date: string | null;
+  trial_price_after: number | null;
+  reminder_days_before: number | null;
+  category: string | null;
+  priority: "essential" | "important" | "nice_to_have" | null;
+  user_note: string | null;
+  last_reminded_for_date: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SubscriptionTransactionRow {
+  subscription_id: string;
+  transaction_id: string;
+  amount_native: number;
+  charge_date: string;
+}
+
 export class BankDatabase {
   public readonly db: DatabaseSync;
   public readonly dbPath: string;

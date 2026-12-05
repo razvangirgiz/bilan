@@ -37,6 +37,10 @@ import {
   type ImportStatementParams,
   type ImportStatementResult,
 } from "./statement-import.js";
+import {
+  purgeOrphanDetectedSubscriptions,
+  refreshSubscriptions,
+} from "./subscriptions.js";
 import { detectInternalTransfers } from "./transfers.js";
 
 export interface SyncConnectionResult {
@@ -349,6 +353,7 @@ export class SyncService {
       );
       const budgetsRemoved = this.db.run(`DELETE FROM budgets WHERE is_demo = 1`).changes;
       const connectionsRemoved = this.db.run(`DELETE FROM connections WHERE provider = 'mock'`).changes;
+      purgeOrphanDetectedSubscriptions(this.db);
 
       return { connectionsRemoved, budgetsRemoved };
     });
@@ -415,6 +420,7 @@ export class SyncService {
       this.db.run(`DELETE FROM sync_runs WHERE connection_id = ?`, [connectionId]);
       this.db.run(`DELETE FROM sync_locks WHERE connection_id = ?`, [connectionId]);
       this.db.run(`DELETE FROM connections WHERE id = ?`, [connectionId]);
+      purgeOrphanDetectedSubscriptions(this.db);
       return accCount;
     });
 
@@ -604,6 +610,7 @@ export class SyncService {
       transfersDetected = detectInternalTransfers(this.db).pairsMatched;
       syncBankCashMovements(this.db, this.fx, this.config.baseCurrency);
       rulesMatched = applyRules(this.db).matched;
+      refreshSubscriptions(this.db, this.fx, this.config.baseCurrency);
       postProcessed = true;
 
       const finishedIso = this.db.nowIso();
@@ -665,6 +672,7 @@ export class SyncService {
           detectInternalTransfers(this.db);
           syncBankCashMovements(this.db, this.fx, this.config.baseCurrency);
           applyRules(this.db);
+          refreshSubscriptions(this.db, this.fx, this.config.baseCurrency);
         } catch {
           // Best-effort post-processing
         }

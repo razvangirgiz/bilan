@@ -52,6 +52,16 @@ import {
   tagTransactions,
 } from "./engine/rules.js";
 import { listImportReviews, resolveImportReview } from "./engine/statement-import.js";
+import {
+  addTrial,
+  getSubscriptionTotal,
+  getUpcomingCharges,
+  listRenewals,
+  listSubscriptions,
+  reviewSubscription,
+  setSubscriptionReminder,
+  type SubscriptionStatus,
+} from "./engine/subscriptions.js";
 import { SyncService } from "./engine/sync.js";
 import { recordAgentAudit } from "./engine/tokens.js";
 import { FxRateService } from "./fx/rates.js";
@@ -532,7 +542,8 @@ export function createBankMcpServer(
             ctx.db,
             ctx.config.baseCurrency,
             monthsBack ?? 6,
-            effectiveEntity(entity)
+            effectiveEntity(entity),
+            ctx.fx
           )
         );
       }
@@ -809,6 +820,111 @@ export function createBankMcpServer(
             entity: effectiveEntity(entity),
             currency,
             limit,
+          })
+        );
+      }
+    )
+  );
+
+  server.registerTool(
+    "list_subscriptions",
+    {
+      title: "List Subscriptions & Free Trials",
+      description:
+        "Lists tracked recurring subscriptions and free trials across connected accounts with filters for status, accountId, and Personal/Business entity.",
+      inputSchema: {
+        status: z
+          .enum(["active", "pending_confirmation", "possibly_cancelled", "ignored", "trial", "all"])
+          .optional()
+          .describe("Status filter (defaults to all non-ignored subscriptions & trials)."),
+        accountId: z.string().optional().describe("Filter by account ID."),
+        entity: z.string().optional().describe("Optional entity scope ('all', 'personal', 'business', or entity ID/name)."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    audited(
+      "list_subscriptions",
+      async ({
+        status,
+        accountId,
+        entity,
+      }: {
+        status?: SubscriptionStatus | "all";
+        accountId?: string;
+        entity?: string;
+      }) => {
+        return jsonText(
+          listSubscriptions(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+            status,
+            accountId,
+            entity: effectiveEntity(entity),
+          })
+        );
+      }
+    )
+  );
+
+  server.registerTool(
+    "subscription_total",
+    {
+      title: "Total Monthly & Annual Subscription Spend",
+      description:
+        "Returns the total monthly and annual burn on active subscriptions in the base currency, split cleanly by Personal and Business entities.",
+      inputSchema: {
+        entity: z.string().optional().describe("Optional entity scope."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    audited("subscription_total", async ({ entity }: { entity?: string }) => {
+      return jsonText(
+        getSubscriptionTotal(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+          entity: effectiveEntity(entity),
+        })
+      );
+    })
+  );
+
+  server.registerTool(
+    "upcoming_charges",
+    {
+      title: "Upcoming Recurring Charges",
+      description:
+        "Expands every scheduled subscription renewal, ending free trial, and fixed debt repayment due within the next N days (default 30).",
+      inputSchema: {
+        days: z.number().int().min(1).max(365).optional().describe("Lookahead window in days (default 30)."),
+        entity: z.string().optional().describe("Optional entity scope."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    audited("upcoming_charges", async ({ days, entity }: { days?: number; entity?: string }) => {
+      return jsonText(
+        getUpcomingCharges(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+          days,
+          entity: effectiveEntity(entity),
+        })
+      );
+    })
+  );
+
+  server.registerTool(
+    "renewals",
+    {
+      title: "Renewal Countdown (Subscriptions & Trials)",
+      description:
+        "Lists every active subscription, pending yearly plan, and free trial sorted by soonest renewal date, showing days left, amount, monthly equivalent, reminder status, and the user's note on why it is kept.",
+      inputSchema: {
+        entity: z.string().optional().describe("Optional entity scope."),
+        includePending: z.boolean().optional().describe("Include yearly plans awaiting confirmation (default true)."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    audited(
+      "renewals",
+      async ({ entity, includePending }: { entity?: string; includePending?: boolean }) => {
+        return jsonText(
+          listRenewals(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+            entity: effectiveEntity(entity),
+            includePending,
           })
         );
       }
@@ -1594,6 +1710,152 @@ export function createBankMcpServer(
         }
       }
     )
+  );
+
+  server.registerTool(
+    "review_subscription",
+    {
+      title: "Confirm, Ignore, Retag or Annotate Subscription",
+      description:
+        "Updates a detected or manual subscription: 'confirm' (marks pending yearly plan active and resolves alert), 'ignore' (hides false positive permanently), 'retag' (moves Personal/Business entity, category, or cadence), 'set_note' (records why it is kept), 'reactivate', or 'delete'.",
+      inputSchema: {
+        id: z.string().min(1).describe("Subscription ID (e.g. 'sub_...')."),
+        action: z.enum(["confirm", "ignore", "retag", "set_note", "reactivate", "delete"]),
+        entity: z.string().optional().describe("New entity ID/name when retagging."),
+        category: z.string().nullable().optional().describe("Category name when retagging."),
+        cadence: z.enum(["weekly", "monthly", "quarterly", "yearly"]).optional(),
+        note: z.string().max(300).nullable().optional().describe("Short note explaining why this subscription is kept."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    audited(
+      "review_subscription",
+      async (args: {
+        id: string;
+        action: "confirm" | "ignore" | "retag" | "set_note" | "reactivate" | "delete";
+        entity?: string;
+        category?: string | null;
+        cadence?: "weekly" | "monthly" | "quarterly" | "yearly";
+        note?: string | null;
+      }) => {
+        try {
+          const existing = ctx.db.get<{ entity_id: string }>(
+            `SELECT entity_id FROM subscriptions WHERE id = ?`,
+            [args.id]
+          );
+          if (!existing) return errorResult(`Subscription not found: ${args.id}`);
+          assertEntityAccess(existing.entity_id, `subscription '${args.id}'`);
+          if (args.entity !== undefined) {
+            const targetEntityId = resolveWritableEntityId(args.entity);
+            assertEntityAccess(targetEntityId, `target entity '${args.entity}'`);
+          }
+          return jsonText(reviewSubscription(ctx.db, args));
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    )
+  );
+
+  server.registerTool(
+    "add_trial",
+    {
+      title: "Record a Free Trial",
+      description:
+        "Records a free trial manually (since trials leave no initial charge), with end date, price it converts to, account/card, and reminder before expiry (default 3 days). Automatically converts into a normal subscription when the first real charge appears.",
+      inputSchema: {
+        service: z.string().min(1).max(120).describe("Service name (e.g. 'Cursor Pro', 'Adobe Creative Cloud')."),
+        endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Trial end date (YYYY-MM-DD)."),
+        priceAfter: z.number().positive().describe("Price it converts to after the trial ends."),
+        currency: z.string().length(3).optional().describe("3-letter currency code (defaults to account currency or base currency)."),
+        cadence: z.enum(["weekly", "monthly", "quarterly", "yearly"]).optional().describe("Billing cadence after conversion (default 'monthly')."),
+        accountId: z.string().optional().describe("Optional account/card ID that will be charged."),
+        entity: z.string().optional().describe("Entity ID or name (default 'personal', or locked token entity)."),
+        reminderDaysBefore: z.number().int().min(0).max(60).nullable().optional().describe("Days before endDate to remind (default 3; pass null to disable)."),
+        note: z.string().max(300).nullable().optional().describe("Note on why you started the trial."),
+        category: z.string().max(80).nullable().optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    audited(
+      "add_trial",
+      async (args: {
+        service: string;
+        endDate: string;
+        priceAfter: number;
+        currency?: string;
+        cadence?: "weekly" | "monthly" | "quarterly" | "yearly";
+        accountId?: string;
+        entity?: string;
+        reminderDaysBefore?: number | null;
+        note?: string | null;
+        category?: string | null;
+      }) => {
+        try {
+          let targetEntityId: string;
+          if (args.accountId) {
+            const acc = ctx.db.get<{ entity_id: string }>(`SELECT entity_id FROM accounts WHERE id = ?`, [
+              args.accountId,
+            ]);
+            if (!acc) return errorResult(`Account not found: ${args.accountId}`);
+            assertEntityAccess(acc.entity_id, `account '${args.accountId}'`);
+            targetEntityId = args.entity ? resolveWritableEntityId(args.entity) : acc.entity_id;
+          } else {
+            targetEntityId = resolveWritableEntityId(args.entity);
+          }
+          const validCurrency = args.currency ? assertValidCurrencyCode(args.currency) : undefined;
+          return jsonText(
+            addTrial(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+              service: args.service,
+              endDate: args.endDate,
+              priceAfter: args.priceAfter,
+              currency: validCurrency,
+              cadence: args.cadence,
+              accountId: args.accountId,
+              entityId: targetEntityId,
+              reminderDaysBefore: args.reminderDaysBefore,
+              note: args.note,
+              category: args.category,
+            })
+          );
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    )
+  );
+
+  server.registerTool(
+    "set_reminder",
+    {
+      title: "Configure Subscription or Trial Reminder",
+      description:
+        "Changes how many days before renewal a subscription or free trial triggers a reminder (default 3 days, 7 for yearly), or disables the reminder by passing daysBefore=null.",
+      inputSchema: {
+        id: z.string().min(1).describe("Subscription or trial ID (e.g. 'sub_...')."),
+        daysBefore: z
+          .number()
+          .int()
+          .min(0)
+          .max(60)
+          .nullable()
+          .describe("Days before due date to remind (0-60), or null to turn reminders off."),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    audited("set_reminder", async ({ id, daysBefore }: { id: string; daysBefore: number | null }) => {
+      try {
+        const existing = ctx.db.get<{ entity_id: string }>(
+          `SELECT entity_id FROM subscriptions WHERE id = ?`,
+          [id]
+        );
+        if (!existing) return errorResult(`Subscription not found: ${id}`);
+        assertEntityAccess(existing.entity_id, `subscription '${id}'`);
+        return jsonText(setSubscriptionReminder(ctx.db, id, daysBefore));
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : String(err));
+      }
+    })
   );
 
   server.registerTool(

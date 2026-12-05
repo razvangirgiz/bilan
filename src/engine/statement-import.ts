@@ -28,6 +28,7 @@ import {
   normalizeMerchant,
 } from "./merchants.js";
 import { applyRules, seedStarterRulesIfEmpty } from "./rules.js";
+import { refreshSubscriptions } from "./subscriptions.js";
 import { detectInternalTransfers } from "./transfers.js";
 
 export interface StatementImportRow {
@@ -914,6 +915,7 @@ export async function importStatement(
     transfersDetected = detectInternalTransfers(db).pairsMatched;
     syncBankCashMovements(db, fx, config.baseCurrency);
     rulesMatched = applyRules(db).matched;
+    refreshSubscriptions(db, fx, config.baseCurrency);
     reconciliation = reconcileStatementImport(db, importId);
   });
 
@@ -1105,7 +1107,9 @@ export function resolveImportReview(
         [importedTxId, now, reviewId]
       );
       detectInternalTransfers(db);
+      syncBankCashMovements(db, fx, config.baseCurrency);
       applyRules(db);
+      refreshSubscriptions(db, fx, config.baseCurrency);
     } else {
       // Skipped as confirmed duplicate: add candidate_tx_id to matched_tx_ids_json for accurate reconciliation
       if (imp && row.candidate_tx_id) {

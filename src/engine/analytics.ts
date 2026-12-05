@@ -20,6 +20,7 @@ import {
 import { evaluateBudgets } from "./budgets.js";
 import { buildEntityScope, listEntities } from "./entities.js";
 import { getSplitsForTransactions } from "./marking.js";
+import { detectRecurringReadOnlyFallback } from "./subscriptions.js";
 
 export interface TransactionFilter {
   dateFrom?: string;
@@ -906,169 +907,10 @@ export function detectRecurringExpenses(
   db: BankDatabase,
   baseCurrency: string,
   monthsBack = 6,
-  entity?: string
+  entity?: string,
+  fx: FxRateService | null = null
 ) {
-  const scope = buildEntityScope(db, entity);
-  const scopeClause = scope.sql ? ` AND ${scope.sql}` : "";
-  const now = new Date();
-  const dateFrom = formatLocalDate(subtractMonthsClamped(monthsBack, now));
-  const todayIso = formatLocalDate(now);
-  const todayMs = Date.parse(`${todayIso}T00:00:00Z`);
-
-  const txs = db.all<
-    TransactionRow & { account_alias: string; entity_name: string }
-  >(
-    `SELECT t.*, a.alias AS account_alias, e.name AS entity_name
-     FROM transactions t
-     JOIN accounts a ON a.id = t.account_id
-     JOIN entities e ON e.id = a.entity_id
-     WHERE a.hidden = 0
-       AND t.booking_date >= ?
-       AND t.amount < 0
-       AND t.is_internal_transfer = 0${scopeClause}
-     ORDER BY t.booking_date ASC`,
-    [dateFrom, ...scope.params]
-  );
-
-  // Group by (normalized merchant key, currency) so mixed currencies never blend
-  const groups = new Map<
-    string,
-    Array<TransactionRow & { account_alias: string; entity_name: string }>
-  >();
-  for (const tx of txs) {
-    const rawKey = (tx.merchant_name || tx.description || "").trim().toLowerCase();
-    if (!rawKey) continue;
-    // Strip 4+ digit reference/date suffixes, preserving purely numeric merchant names like "365"
-    const stripped = rawKey.replace(/\d{4,}/g, "").replace(/\s+/g, " ").trim();
-    const merchantKey = stripped || rawKey;
-    const groupKey = `${merchantKey}||${tx.currency.toUpperCase()}`;
-    const list = groups.get(groupKey) ?? [];
-    list.push(tx);
-    groups.set(groupKey, list);
-  }
-
-  const recurring: Array<{
-    merchant: string;
-    category: string | null;
-    accountAlias: string;
-    entityName: string;
-    currency: string;
-    cadence: "weekly" | "monthly" | "quarterly";
-    occurrences: number;
-    avgAmountNative: number;
-    avgAmountBase: number;
-    estimatedMonthlyBase: number;
-    estimatedAnnualBase: number;
-    lastChargeDate: string;
-    nextExpectedDate: string;
-  }> = [];
-
-  for (const list of groups.values()) {
-    if (list.length < 2) continue;
-
-    // Require distinct dates
-    const uniqueByDate = list.filter(
-      (t, idx, arr) => idx === 0 || t.booking_date !== arr[idx - 1].booking_date
-    );
-    if (uniqueByDate.length < 2) continue;
-
-    const gaps: number[] = [];
-    for (let i = 1; i < uniqueByDate.length; i++) {
-      const diffDays =
-        (Date.parse(`${uniqueByDate[i].booking_date}T00:00:00Z`) -
-          Date.parse(`${uniqueByDate[i - 1].booking_date}T00:00:00Z`)) /
-        86400000;
-      gaps.push(diffDays);
-    }
-    const avgGap = gaps.reduce((a, b) => a + b, 0) / gaps.length;
-
-    let cadence: "weekly" | "monthly" | "quarterly" | null = null;
-    let monthlyMultiplier = 1;
-    let stepDays = 30;
-    let minGap = 0;
-    let maxGap = 0;
-    if (avgGap >= 5.5 && avgGap <= 9.5) {
-      cadence = "weekly";
-      monthlyMultiplier = 4.33;
-      stepDays = 7;
-      minGap = 4;
-      maxGap = 11;
-    } else if (avgGap >= 22 && avgGap <= 38) {
-      cadence = "monthly";
-      monthlyMultiplier = 1;
-      stepDays = 30;
-      minGap = 18;
-      maxGap = 45;
-    } else if (avgGap >= 80 && avgGap <= 105) {
-      cadence = "quarterly";
-      monthlyMultiplier = 1 / 3;
-      stepDays = 91;
-      minGap = 70;
-      maxGap = 120;
-    }
-    if (!cadence) continue;
-
-    // Require individual gap consistency (reject irregular [5, 55] sequences averaging 30)
-    if (gaps.some((g) => g < minGap || g > maxGap)) continue;
-
-    // Drop stale/cancelled subscriptions whose last charge is well past expected recurrence
-    const latest = uniqueByDate[uniqueByDate.length - 1];
-    const latestMs = Date.parse(`${latest.booking_date}T00:00:00Z`);
-    const daysSinceLast = (todayMs - latestMs) / 86400000;
-    if (daysSinceLast > Math.round(stepDays * 1.6) + 7) continue;
-
-    // Check amount consistency (within ±25% of average — allows slight utility/FX variance)
-    const nativeAmounts = uniqueByDate.map((t) => Math.abs(t.amount));
-    const avgNative = nativeAmounts.reduce((a, b) => a + b, 0) / nativeAmounts.length;
-    const maxDeviation = Math.max(
-      ...nativeAmounts.map((v) => Math.abs(v - avgNative) / Math.max(1, avgNative))
-    );
-    if (maxDeviation > 0.25) continue;
-
-    // Compute avgBase strictly over rows with a valid base conversion
-    const baseValues = uniqueByDate
-      .filter((t) => t.amount_base !== null)
-      .map((t) => Math.abs(t.amount_base!));
-    const avgBase =
-      baseValues.length > 0
-        ? baseValues.reduce((s, v) => s + v, 0) / baseValues.length
-        : 0;
-
-    const nextDate = new Date(latestMs + stepDays * 86400000)
-      .toISOString()
-      .slice(0, 10);
-
-    const estMonthly = avgBase * monthlyMultiplier;
-    recurring.push({
-      merchant: redactSensitivePatterns(latest.merchant_name ?? latest.description) ?? "Unknown",
-      category: latest.category,
-      accountAlias: latest.account_alias,
-      entityName: latest.entity_name,
-      currency: latest.currency,
-      cadence,
-      occurrences: uniqueByDate.length,
-      avgAmountNative: Number(avgNative.toFixed(2)),
-      avgAmountBase: Number(avgBase.toFixed(2)),
-      estimatedMonthlyBase: Number(estMonthly.toFixed(2)),
-      estimatedAnnualBase: Number((estMonthly * 12).toFixed(2)),
-      lastChargeDate: latest.booking_date,
-      nextExpectedDate: nextDate,
-    });
-  }
-
-  recurring.sort((a, b) => b.estimatedMonthlyBase - a.estimatedMonthlyBase);
-
-  const totalMonthly = recurring.reduce((s, r) => s + r.estimatedMonthlyBase, 0);
-  return {
-    securityNotice: UNTRUSTED_BANK_DATA_WARNING,
-    baseCurrency,
-    entityScope: scope.label,
-    lookbackMonths: monthsBack,
-    recurringCount: recurring.length,
-    totalEstimatedMonthlyBase: Number(totalMonthly.toFixed(2)),
-    totalEstimatedAnnualBase: Number((totalMonthly * 12).toFixed(2)),
-    items: recurring,
-  };
+  return detectRecurringReadOnlyFallback(db, baseCurrency, monthsBack, entity, fx);
 }
 
 const DEFAULT_CATEGORIES = [

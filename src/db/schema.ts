@@ -262,6 +262,41 @@ CREATE TABLE IF NOT EXISTS import_review_queue (
   resolved_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id TEXT PRIMARY KEY,
+  entity_id TEXT NOT NULL DEFAULT 'personal' REFERENCES entities(id),
+  account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+  merchant_clean TEXT NOT NULL,
+  merchant_key TEXT NOT NULL,
+  amount_native REAL NOT NULL,
+  currency TEXT NOT NULL,
+  cadence TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  source TEXT NOT NULL DEFAULT 'detected',
+  detection_reason TEXT,
+  price_anchor_cents INTEGER,
+  first_seen_date TEXT,
+  last_charge_date TEXT,
+  next_expected_date TEXT,
+  trial_end_date TEXT,
+  trial_price_after REAL,
+  reminder_days_before INTEGER,
+  category TEXT,
+  priority TEXT,
+  user_note TEXT,
+  last_reminded_for_date TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS subscription_transactions (
+  subscription_id TEXT NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
+  transaction_id TEXT NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+  amount_native REAL NOT NULL,
+  charge_date TEXT NOT NULL,
+  PRIMARY KEY (subscription_id, transaction_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_accounts_connection ON accounts(connection_id);
 CREATE INDEX IF NOT EXISTS idx_tx_booking_date ON transactions(booking_date DESC);
 CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, booking_date DESC);
@@ -277,4 +312,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_stmt_imports_acct_hash_done
   ON statement_imports(account_id, file_hash)
   WHERE status = 'completed';
 CREATE INDEX IF NOT EXISTS idx_import_review_status ON import_review_queue(status, account_id);
+CREATE INDEX IF NOT EXISTS idx_subs_entity_status ON subscriptions(entity_id, status);
+CREATE INDEX IF NOT EXISTS idx_subs_merchant_key ON subscriptions(merchant_key, currency);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sub_tx_unique_tx ON subscription_transactions(transaction_id);
 `;
