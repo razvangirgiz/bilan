@@ -1,6 +1,6 @@
 {
   "name": "bilan-mcp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Local-first, multi-currency Open Banking ledger and MCP server with visual setup wizard, budgets, auto-categorization, and AI client auto-installer",
   "type": "module",
   "main": "dist/src/index.js",

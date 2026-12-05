@@ -174,7 +174,7 @@ export function createBankMcpServer(
   const server = new McpServer(
     {
       name: "bilan",
-      version: "1.0.0",
+      version: "1.1.0",
     },
     {
       // Strictly static instructions: never interpolate dynamic DB or bank strings here.
