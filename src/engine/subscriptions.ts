@@ -438,6 +438,23 @@ function loadCandidateTransactions(
   return candidates;
 }
 
+const NON_SUBSCRIPTION_CATEGORIES = new Set([
+  "groceries",
+  "dining & coffee",
+  "shopping",
+  "travel",
+  "housing",
+  "rent",
+]);
+
+function isNonSubscriptionRetailOrHousing(tx: CandidateTx): boolean {
+  if (RETAIL_WEEKLY_GUARD_MERCHANTS.has(tx.merchantKey)) return true;
+  if (tx.category && NON_SUBSCRIPTION_CATEGORIES.has(tx.category.trim().toLowerCase())) {
+    return true;
+  }
+  return false;
+}
+
 function isRetailWeeklyGuarded(tx: CandidateTx): boolean {
   if (RETAIL_WEEKLY_GUARD_MERCHANTS.has(tx.merchantKey)) return true;
   if (tx.category && RETAIL_WEEKLY_GUARD_CATEGORIES.has(tx.category.trim().toLowerCase())) {
@@ -650,6 +667,11 @@ function detectClustersFromUnlinked(
           .map((t, idx) => calendarDaysBetween(uniqueByDate[idx].booking_date, t.booking_date));
         const cadence = inferCadenceFromGaps(gaps);
         if (!cadence) continue;
+
+        // Exclude retail supermarkets/fuel/restaurants/housing rent from auto-detected subscriptions
+        if (cl.txs.some((t) => isNonSubscriptionRetailOrHousing(t))) {
+          continue;
+        }
 
         // Weekly guards: require >= 3 occurrences, and >= 4 occ & <= 2% variance for retail/fuel/groceries/dining
         if (cadence === "weekly") {

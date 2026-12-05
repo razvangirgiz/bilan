@@ -21,6 +21,7 @@ import { assertValidCurrencyCode } from "../setup/env-writer.js";
 import { addDaysIso, addDaysLocal, calendarDaysBetween } from "../utils/dates.js";
 import { resolveAlertByDedupKey, upsertFinancialAlert } from "./alerts.js";
 import { syncBankCashMovements } from "./cash.js";
+import { matchDebtPayments } from "./debts.js";
 import { buildEntityScope, DEFAULT_ENTITY_ID, resolveEntity } from "./entities.js";
 import {
   isLikelyPersonTransfer,
@@ -915,6 +916,7 @@ export async function importStatement(
     transfersDetected = detectInternalTransfers(db).pairsMatched;
     syncBankCashMovements(db, fx, config.baseCurrency);
     rulesMatched = applyRules(db).matched;
+    matchDebtPayments(db, fx);
     refreshSubscriptions(db, fx, config.baseCurrency);
     reconciliation = reconcileStatementImport(db, importId);
   });
@@ -1109,6 +1111,7 @@ export function resolveImportReview(
       detectInternalTransfers(db);
       syncBankCashMovements(db, fx, config.baseCurrency);
       applyRules(db);
+      matchDebtPayments(db, fx);
       refreshSubscriptions(db, fx, config.baseCurrency);
     } else {
       // Skipped as confirmed duplicate: add candidate_tx_id to matched_tx_ids_json for accurate reconciliation

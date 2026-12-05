@@ -19,6 +19,17 @@ import {
 } from "../engine/analytics.js";
 import { deleteBudget, evaluateBudgets, upsertBudget } from "../engine/budgets.js";
 import {
+  addDebt,
+  deleteDebt,
+  getMonthlyOutgoings,
+  listDebts,
+  updateDebt,
+  updateDebtBalance,
+  type DebtPriority,
+  type DebtRateType,
+  type DebtType,
+} from "../engine/debts.js";
+import {
   assignAccountEntity,
   assignConnectionEntity,
   buildAgentContextSummary,
@@ -1048,6 +1059,112 @@ export class SetupWizardServer {
             category: body.category,
           })
         );
+        return;
+      }
+      if (method === "GET" && pathname === "/api/debts") {
+        const entity = url.searchParams.get("entity")?.trim() || undefined;
+        const includePaidOff = url.searchParams.get("includePaidOff") === "1";
+        sendJson(
+          res,
+          200,
+          listDebts(this.db, this.ctx.fx, this.config.baseCurrency, { entity, includePaidOff })
+        );
+        return;
+      }
+      if (method === "POST" && pathname === "/api/debts/save") {
+        const body = await readJsonBody<{
+          id?: string;
+          lender?: string;
+          debtType?: DebtType;
+          balanceLeft?: number;
+          originalAmount?: number;
+          currency?: string;
+          interestRateApr?: number;
+          rateType?: DebtRateType;
+          monthlyPayment?: number | null;
+          dueDay?: number | null;
+          accountId?: string | null;
+          linkedLiabilityAccountId?: string | null;
+          entity?: string;
+          startDate?: string | null;
+          endDate?: string | null;
+          balanceAsOfDate?: string;
+          priority?: DebtPriority;
+          notes?: string | null;
+        }>(req);
+        if (body.id) {
+          sendJson(
+            res,
+            200,
+            updateDebt(this.db, this.ctx.fx, this.config.baseCurrency, body.id, body)
+          );
+          return;
+        }
+        if (!body.lender || body.balanceLeft === undefined) {
+          sendJson(res, 400, { error: "lender and balanceLeft are required." });
+          return;
+        }
+        const resolvedEnt = body.entity ? resolveEntity(this.db, body.entity)?.id : undefined;
+        sendJson(
+          res,
+          200,
+          addDebt(this.db, this.ctx.fx, this.config.baseCurrency, {
+            lender: body.lender,
+            debtType: body.debtType ?? "loan",
+            balanceLeft: body.balanceLeft,
+            originalAmount: body.originalAmount,
+            currency: body.currency,
+            interestRateApr: body.interestRateApr,
+            rateType: body.rateType,
+            monthlyPayment: body.monthlyPayment,
+            dueDay: body.dueDay,
+            accountId: body.accountId,
+            linkedLiabilityAccountId: body.linkedLiabilityAccountId,
+            entityId: resolvedEnt,
+            startDate: body.startDate,
+            endDate: body.endDate,
+            balanceAsOfDate: body.balanceAsOfDate,
+            priority: body.priority,
+            notes: body.notes,
+          })
+        );
+        return;
+      }
+      if (method === "POST" && pathname === "/api/debts/balance") {
+        const body = await readJsonBody<{
+          id?: string;
+          balanceLeft?: number;
+          asOfDate?: string;
+          notes?: string | null;
+        }>(req);
+        if (!body.id || body.balanceLeft === undefined) {
+          sendJson(res, 400, { error: "id and balanceLeft are required." });
+          return;
+        }
+        sendJson(
+          res,
+          200,
+          updateDebtBalance(this.db, this.ctx.fx, this.config.baseCurrency, {
+            id: body.id,
+            balanceLeft: body.balanceLeft,
+            asOfDate: body.asOfDate,
+            notes: body.notes,
+          })
+        );
+        return;
+      }
+      if (method === "POST" && pathname === "/api/debts/delete") {
+        const body = await readJsonBody<{ id?: string }>(req);
+        if (!body.id) {
+          sendJson(res, 400, { error: "id is required." });
+          return;
+        }
+        sendJson(res, 200, deleteDebt(this.db, body.id));
+        return;
+      }
+      if (method === "GET" && pathname === "/api/outgoings") {
+        const entity = url.searchParams.get("entity")?.trim() || undefined;
+        sendJson(res, 200, getMonthlyOutgoings(this.db, this.ctx.fx, this.config.baseCurrency, { entity }));
         return;
       }
       if (method === "POST" && pathname === "/api/demo/clear") {

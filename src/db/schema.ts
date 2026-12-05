@@ -297,6 +297,46 @@ CREATE TABLE IF NOT EXISTS subscription_transactions (
   PRIMARY KEY (subscription_id, transaction_id)
 );
 
+CREATE TABLE IF NOT EXISTS debts (
+  id TEXT PRIMARY KEY,
+  entity_id TEXT NOT NULL DEFAULT 'personal' REFERENCES entities(id),
+  lender TEXT NOT NULL,
+  lender_key TEXT NOT NULL,
+  debt_type TEXT NOT NULL,
+  original_amount REAL NOT NULL,
+  balance_left REAL NOT NULL,
+  currency TEXT NOT NULL,
+  interest_rate_apr REAL NOT NULL DEFAULT 0,
+  rate_type TEXT NOT NULL DEFAULT 'fixed',
+  monthly_payment REAL,
+  due_day INTEGER,
+  account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+  linked_liability_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+  start_date TEXT,
+  end_date TEXT,
+  balance_as_of_date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  priority TEXT NOT NULL DEFAULT 'essential',
+  notes TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS debt_payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  debt_id TEXT NOT NULL REFERENCES debts(id) ON DELETE CASCADE,
+  transaction_id TEXT NOT NULL UNIQUE REFERENCES transactions(id) ON DELETE CASCADE,
+  payment_date TEXT NOT NULL,
+  amount_tx_native REAL NOT NULL,
+  tx_currency TEXT NOT NULL,
+  amount_debt_currency REAL NOT NULL,
+  fx_rate_used REAL NOT NULL DEFAULT 1,
+  principal_portion REAL NOT NULL,
+  interest_portion REAL NOT NULL,
+  balance_after REAL NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_accounts_connection ON accounts(connection_id);
 CREATE INDEX IF NOT EXISTS idx_tx_booking_date ON transactions(booking_date DESC);
 CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, booking_date DESC);
@@ -315,4 +355,6 @@ CREATE INDEX IF NOT EXISTS idx_import_review_status ON import_review_queue(statu
 CREATE INDEX IF NOT EXISTS idx_subs_entity_status ON subscriptions(entity_id, status);
 CREATE INDEX IF NOT EXISTS idx_subs_merchant_key ON subscriptions(merchant_key, currency);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_sub_tx_unique_tx ON subscription_transactions(transaction_id);
+CREATE INDEX IF NOT EXISTS idx_debts_entity_status ON debts(entity_id, status);
+CREATE INDEX IF NOT EXISTS idx_debt_payments_debt ON debt_payments(debt_id, payment_date DESC);
 `;

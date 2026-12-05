@@ -33,6 +33,17 @@ import {
   reconcileCashBalance,
 } from "./engine/cash.js";
 import {
+  addDebt,
+  deleteDebt,
+  getMonthlyOutgoings,
+  listDebts,
+  updateDebt,
+  updateDebtBalance,
+  type DebtPriority,
+  type DebtRateType,
+  type DebtType,
+} from "./engine/debts.js";
+import {
   assignAccountEntity,
   buildAgentContextSummary,
   buildEntityScope,
@@ -929,6 +940,48 @@ export function createBankMcpServer(
         );
       }
     )
+  );
+
+  server.registerTool(
+    "debts",
+    {
+      title: "List Debts & Amortization Schedule",
+      description:
+        "Returns every tracked debt (loans, leasing, credit cards, BNPL, money owed to people) with balance left, monthly payment, interest rate, payments left, expected payoff date, remaining interest, and totals in base currency.",
+      inputSchema: {
+        entity: z.string().optional().describe("Optional entity scope."),
+        includePaidOff: z.boolean().optional().describe("Include paid-off debts (default false)."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    audited("debts", async ({ entity, includePaidOff }: { entity?: string; includePaidOff?: boolean }) => {
+      return jsonText(
+        listDebts(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+          entity: effectiveEntity(entity),
+          includePaidOff,
+        })
+      );
+    })
+  );
+
+  server.registerTool(
+    "monthly_outgoings",
+    {
+      title: "Total Monthly Outgoings (Zero-Overlap)",
+      description:
+        "Computes current monthly fixed outgoings in base currency combining active subscriptions, incremental debt repayments (never double-counting connected credit card purchases), and other fixed recurring bills (Housing/Utilities).",
+      inputSchema: {
+        entity: z.string().optional().describe("Optional entity scope."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    audited("monthly_outgoings", async ({ entity }: { entity?: string }) => {
+      return jsonText(
+        getMonthlyOutgoings(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+          entity: effectiveEntity(entity),
+        })
+      );
+    })
   );
 
   // Stop here for strictly read-only remote agents!
@@ -1852,6 +1905,246 @@ export function createBankMcpServer(
         if (!existing) return errorResult(`Subscription not found: ${id}`);
         assertEntityAccess(existing.entity_id, `subscription '${id}'`);
         return jsonText(setSubscriptionReminder(ctx.db, id, daysBefore));
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : String(err));
+      }
+    })
+  );
+
+  server.registerTool(
+    "add_debt",
+    {
+      title: "Record a Debt (Loan, Leasing, Credit Card, BNPL or Person)",
+      description:
+        "Records a debt manually so repayments in bank data are matched automatically and the balance decays over time. Use accountId for the checking account or funding pocket (e.g. Revolut Loan Pocket) that pays the lender; use linkedLiabilityAccountId strictly for a true connected liability account ('card' or negative-balance 'loan').",
+      inputSchema: {
+        lender: z.string().min(1).max(120).describe("Lender or person name (e.g. 'BT Leasing', 'ING Credit', 'Andrei Popescu')."),
+        debtType: z.enum(["loan", "leasing", "credit_card", "bnpl", "person"]).optional().describe("Default 'loan'."),
+        balance: z.number().min(0).describe("Current remaining balance left to pay."),
+        originalAmount: z.number().positive().optional().describe("Original borrowed amount (defaults to balance)."),
+        currency: z.string().length(3).optional().describe("Debt currency (e.g. EUR, RON; defaults to base currency)."),
+        rate: z.number().min(0).max(200).optional().describe("Annual interest rate APR in % (e.g. 7.5 for 7.5%; default 0)."),
+        rateType: z.enum(["fixed", "variable"]).optional().describe("Default 'fixed'."),
+        monthlyPayment: z.number().positive().nullable().optional().describe("Scheduled monthly repayment (omit or null for flexible/person debts)."),
+        dueDay: z.number().int().min(1).max(31).nullable().optional().describe("Day of month due (1-31; omit or null for flexible debts)."),
+        accountId: z.string().nullable().optional().describe("Checking account or funding pocket ID that pays this debt."),
+        linkedLiabilityAccountId: z.string().nullable().optional().describe("Strictly for connected liability account ('card' or 'loan' account_type)."),
+        entity: z.string().optional().describe("Entity ID or name (default 'personal' or locked token entity)."),
+        startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+        endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+        balanceAsOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Date the balance applies to (YYYY-MM-DD; defaults to today). Repayments strictly after this date reduce the balance."),
+        priority: z.enum(["essential", "important", "nice_to_have"]).optional().describe("Default 'essential'."),
+        notes: z.string().max(400).nullable().optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    audited(
+      "add_debt",
+      async (args: {
+        lender: string;
+        debtType?: DebtType;
+        balance: number;
+        originalAmount?: number;
+        currency?: string;
+        rate?: number;
+        rateType?: DebtRateType;
+        monthlyPayment?: number | null;
+        dueDay?: number | null;
+        accountId?: string | null;
+        linkedLiabilityAccountId?: string | null;
+        entity?: string;
+        startDate?: string | null;
+        endDate?: string | null;
+        balanceAsOfDate?: string;
+        priority?: DebtPriority;
+        notes?: string | null;
+      }) => {
+        try {
+          if (args.accountId) {
+            const acc = ctx.db.get<{ entity_id: string }>(`SELECT entity_id FROM accounts WHERE id = ?`, [
+              args.accountId,
+            ]);
+            if (!acc) return errorResult(`Account not found: ${args.accountId}`);
+            assertEntityAccess(acc.entity_id, `account '${args.accountId}'`);
+          }
+          if (args.linkedLiabilityAccountId) {
+            const acc = ctx.db.get<{ entity_id: string }>(`SELECT entity_id FROM accounts WHERE id = ?`, [
+              args.linkedLiabilityAccountId,
+            ]);
+            if (!acc) return errorResult(`Linked liability account not found: ${args.linkedLiabilityAccountId}`);
+            assertEntityAccess(acc.entity_id, `linked liability account '${args.linkedLiabilityAccountId}'`);
+          }
+          const targetEntityId = resolveWritableEntityId(args.entity);
+          const validCurrency = args.currency ? assertValidCurrencyCode(args.currency) : undefined;
+          return jsonText(
+            addDebt(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+              lender: args.lender,
+              debtType: args.debtType ?? "loan",
+              originalAmount: args.originalAmount,
+              balanceLeft: args.balance,
+              currency: validCurrency,
+              interestRateApr: args.rate ?? 0,
+              rateType: args.rateType ?? "fixed",
+              monthlyPayment: args.monthlyPayment,
+              dueDay: args.dueDay,
+              accountId: args.accountId,
+              linkedLiabilityAccountId: args.linkedLiabilityAccountId,
+              entityId: targetEntityId,
+              startDate: args.startDate,
+              endDate: args.endDate,
+              balanceAsOfDate: args.balanceAsOfDate,
+              priority: args.priority,
+              notes: args.notes,
+            })
+          );
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    )
+  );
+
+  server.registerTool(
+    "update_debt_balance",
+    {
+      title: "Override Debt Balance From Statement",
+      description:
+        "Replaces the calculated debt balance with the authoritative figure from a lender statement and resets balance_as_of_date.",
+      inputSchema: {
+        id: z.string().min(1).describe("Debt ID (e.g. 'debt_...')."),
+        balance: z.number().min(0).describe("Authoritative remaining balance from the lender statement."),
+        asOfDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Statement date (defaults to today)."),
+        notes: z.string().max(400).nullable().optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    audited(
+      "update_debt_balance",
+      async ({
+        id,
+        balance,
+        asOfDate,
+        notes,
+      }: {
+        id: string;
+        balance: number;
+        asOfDate?: string;
+        notes?: string | null;
+      }) => {
+        try {
+          const existing = ctx.db.get<{ entity_id: string }>(`SELECT entity_id FROM debts WHERE id = ?`, [id]);
+          if (!existing) return errorResult(`Debt not found: ${id}`);
+          assertEntityAccess(existing.entity_id, `debt '${id}'`);
+          return jsonText(
+            updateDebtBalance(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+              id,
+              balanceLeft: balance,
+              asOfDate,
+              notes,
+            })
+          );
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    )
+  );
+
+  server.registerTool(
+    "update_debt",
+    {
+      title: "Update Debt Terms",
+      description: "Updates interest rate, monthly payment, due day, accounts, status, priority, or notes on a tracked debt.",
+      inputSchema: {
+        id: z.string().min(1),
+        lender: z.string().min(1).max(120).optional(),
+        debtType: z.enum(["loan", "leasing", "credit_card", "bnpl", "person"]).optional(),
+        originalAmount: z.number().positive().optional(),
+        rate: z.number().min(0).max(200).optional(),
+        rateType: z.enum(["fixed", "variable"]).optional(),
+        monthlyPayment: z.number().positive().nullable().optional(),
+        dueDay: z.number().int().min(1).max(31).nullable().optional(),
+        accountId: z.string().nullable().optional(),
+        linkedLiabilityAccountId: z.string().nullable().optional(),
+        entity: z.string().optional(),
+        startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+        endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+        status: z.enum(["active", "paid_off"]).optional(),
+        priority: z.enum(["essential", "important", "nice_to_have"]).optional(),
+        notes: z.string().max(400).nullable().optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    },
+    audited(
+      "update_debt",
+      async (args: {
+        id: string;
+        lender?: string;
+        debtType?: DebtType;
+        originalAmount?: number;
+        rate?: number;
+        rateType?: DebtRateType;
+        monthlyPayment?: number | null;
+        dueDay?: number | null;
+        accountId?: string | null;
+        linkedLiabilityAccountId?: string | null;
+        entity?: string;
+        startDate?: string | null;
+        endDate?: string | null;
+        status?: "active" | "paid_off";
+        priority?: DebtPriority;
+        notes?: string | null;
+      }) => {
+        try {
+          const existing = ctx.db.get<{ entity_id: string }>(`SELECT entity_id FROM debts WHERE id = ?`, [args.id]);
+          if (!existing) return errorResult(`Debt not found: ${args.id}`);
+          assertEntityAccess(existing.entity_id, `debt '${args.id}'`);
+          if (args.entity !== undefined) {
+            const targetEntityId = resolveWritableEntityId(args.entity);
+            assertEntityAccess(targetEntityId, `target entity '${args.entity}'`);
+          }
+          return jsonText(
+            updateDebt(ctx.db, ctx.fx, ctx.config.baseCurrency, args.id, {
+              lender: args.lender,
+              debtType: args.debtType,
+              originalAmount: args.originalAmount,
+              interestRateApr: args.rate,
+              rateType: args.rateType,
+              monthlyPayment: args.monthlyPayment,
+              dueDay: args.dueDay,
+              accountId: args.accountId,
+              linkedLiabilityAccountId: args.linkedLiabilityAccountId,
+              entity: args.entity,
+              startDate: args.startDate,
+              endDate: args.endDate,
+              status: args.status,
+              priority: args.priority,
+              notes: args.notes,
+            })
+          );
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
+      }
+    )
+  );
+
+  server.registerTool(
+    "delete_debt",
+    {
+      title: "Delete Tracked Debt",
+      description: "Deletes a debt record and resolves its open alerts.",
+      inputSchema: {
+        id: z.string().min(1),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true },
+    },
+    audited("delete_debt", async ({ id }: { id: string }) => {
+      try {
+        const existing = ctx.db.get<{ entity_id: string }>(`SELECT entity_id FROM debts WHERE id = ?`, [id]);
+        if (!existing) return errorResult(`Debt not found: ${id}`);
+        assertEntityAccess(existing.entity_id, `debt '${id}'`);
+        return jsonText(deleteDebt(ctx.db, id));
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : String(err));
       }

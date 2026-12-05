@@ -192,6 +192,46 @@ export interface SubscriptionTransactionRow {
   charge_date: string;
 }
 
+export interface DebtRow {
+  id: string;
+  entity_id: string;
+  lender: string;
+  lender_key: string;
+  debt_type: "loan" | "leasing" | "credit_card" | "bnpl" | "person";
+  original_amount: number;
+  balance_left: number;
+  currency: string;
+  interest_rate_apr: number;
+  rate_type: "fixed" | "variable";
+  monthly_payment: number | null;
+  due_day: number | null;
+  account_id: string | null;
+  linked_liability_account_id: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  balance_as_of_date: string;
+  status: "active" | "paid_off";
+  priority: "essential" | "important" | "nice_to_have";
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DebtPaymentRow {
+  id: number;
+  debt_id: string;
+  transaction_id: string;
+  payment_date: string;
+  amount_tx_native: number;
+  tx_currency: string;
+  amount_debt_currency: number;
+  fx_rate_used: number;
+  principal_portion: number;
+  interest_portion: number;
+  balance_after: number;
+  created_at: string;
+}
+
 export class BankDatabase {
   public readonly db: DatabaseSync;
   public readonly dbPath: string;

@@ -24,6 +24,7 @@ import { addDaysIso, addDaysLocal, calendarDaysBetween, formatLocalDate } from "
 import { resolveAlertsByRelated } from "./alerts.js";
 import { seedDemoBudgetsIfEmpty } from "./budgets.js";
 import { syncBankCashMovements } from "./cash.js";
+import { matchDebtPayments } from "./debts.js";
 import { DEFAULT_ENTITY_ID, resolveEntity } from "./entities.js";
 import { recomputeSplitBaseAmounts } from "./marking.js";
 import {
@@ -610,6 +611,7 @@ export class SyncService {
       transfersDetected = detectInternalTransfers(this.db).pairsMatched;
       syncBankCashMovements(this.db, this.fx, this.config.baseCurrency);
       rulesMatched = applyRules(this.db).matched;
+      matchDebtPayments(this.db, this.fx);
       refreshSubscriptions(this.db, this.fx, this.config.baseCurrency);
       postProcessed = true;
 
@@ -672,6 +674,7 @@ export class SyncService {
           detectInternalTransfers(this.db);
           syncBankCashMovements(this.db, this.fx, this.config.baseCurrency);
           applyRules(this.db);
+          matchDebtPayments(this.db, this.fx);
           refreshSubscriptions(this.db, this.fx, this.config.baseCurrency);
         } catch {
           // Best-effort post-processing
