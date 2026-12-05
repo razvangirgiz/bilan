@@ -2362,23 +2362,6 @@ export function renderWizardHtml(params: {
           </span>
         </div>
 
-        <!-- First-Run 10-Second Fast-Track Card (hidden once key or bank exists) -->
-        <div class="obsidian-card hidden" id="firstRunCard" style="padding:20px 24px">
-          <div class="row-between" style="flex-wrap:wrap;gap:14px">
-            <div style="min-width:0;max-width:520px">
-              <div class="title-md" style="color:var(--on-obsidian);font-size:15px">Try bilan in 10 seconds</div>
-              <div class="body-sm" style="color:var(--obsidian-muted);margin-top:3px">Load realistic Personal + Business demo accounts (RO, UK, EUR, GBP), test with your AI agent now, and clear demo data anytime.</div>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
-              <button type="button" class="btn btn-sm btn-dark-ghost" id="firstRunRealBtn">Connect real bank</button>
-              <button type="button" class="btn btn-sm btn-obsidian" id="firstRunDemoBtn">
-                ${iconSpan("bolt")}
-                <span>Try demo accounts</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
         <!-- Live Connection Status Strip -->
         <div class="card">
           <div class="row-between">
@@ -2928,7 +2911,7 @@ export function renderWizardHtml(params: {
         <div class="page-head">
           <h1>Overview</h1>
           <div style="display:flex;align-items:center;gap:8px">
-            <button class="btn btn-sm" type="button" id="demoToggleBtn">Load demo</button>
+            <button class="btn btn-sm hidden" type="button" id="demoToggleBtn">Remove demo data</button>
             <button class="btn btn-sm btn-obsidian" type="button" id="refreshOverviewBtn">
               ${iconSpan("sync")}
               <span>Sync</span>
@@ -3929,10 +3912,6 @@ export function renderWizardHtml(params: {
         : "Zero-warning public redirect (GitHub Pages, relays back to local 127.0.0.1)";
       $("altRedirectVal").textContent = usingGhPages ? localTlsRedirect : defaultGhRedirect;
 
-      const firstRunCard = $("firstRunCard");
-      if (firstRunCard) {
-        firstRunCard.classList.toggle("hidden", Boolean(config.configured || connections.length > 0));
-      }
 
       const pill = $("keyStatusPill");
       const dot = $("keyStatusDot");
@@ -4385,10 +4364,10 @@ export function renderWizardHtml(params: {
 
       const hasMock = connections.some((c) => c.provider === "mock");
       const demoBtn = $("demoToggleBtn");
-      demoBtn.dataset.hasDemo = hasMock ? "true" : "false";
+      demoBtn.classList.toggle("hidden", !hasMock);
       demoBtn.dataset.confirmArmed = "";
       demoBtn.classList.remove("btn-confirm");
-      demoBtn.textContent = hasMock ? "Clear demo" : "Load demo";
+      demoBtn.textContent = "Remove demo data";
 
       // Sync shared entity filter bars & dropdowns for Transactions and Reports
       renderSharedEntityBars(entities, businesses, allCount, bizCount);
@@ -4934,30 +4913,6 @@ export function renderWizardHtml(params: {
       copyText(val, "Redirect URL filled & copied", "Click Save below and update Enable Banking");
     });
 
-    // First-run 10-second demo fast-track
-    const firstRunDemoBtn = $("firstRunDemoBtn");
-    if (firstRunDemoBtn) {
-      firstRunDemoBtn.addEventListener("click", async () => {
-        firstRunDemoBtn.disabled = true;
-        try {
-          await api("POST", "/api/demo/seed");
-          await refreshStatus();
-          switchStep("overview");
-          showToast("Demo accounts loaded", "Explore Accounts or connect an AI app next", "ok", 4800);
-        } catch (e) {
-          showToast("Demo load failed", e.message, "err");
-        } finally {
-          firstRunDemoBtn.disabled = false;
-        }
-      });
-    }
-    const firstRunRealBtn = $("firstRunRealBtn");
-    if (firstRunRealBtn) {
-      firstRunRealBtn.addEventListener("click", () => {
-        $("ebGuide").open = true;
-        $("ebGuide").scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-    }
 
     // AI apps mode switcher (Local desktop stdio vs Cloud & remote HTTPS)
     document.querySelectorAll("[data-ai-tab]").forEach((btn) => {
@@ -5372,7 +5327,7 @@ export function renderWizardHtml(params: {
         const ok = list.filter((r) => r.status === "success");
 
         if (list.length === 0) {
-          showToast("Nothing to sync", "Connect a bank or load demo data first", "info");
+          showToast("Nothing to sync", "Connect a bank or import a CSV first", "info");
         } else if (errors.length === list.length) {
           const msg = errors.map((r) => r.bankName + ": " + (r.message || r.status)).join(" · ");
           showToast("Sync failed", msg.slice(0, 180), "err", 5500);
@@ -6463,16 +6418,15 @@ export function renderWizardHtml(params: {
     let demoConfirmTimer = null;
     $("demoToggleBtn").addEventListener("click", async () => {
       const btn = $("demoToggleBtn");
-      const hasDemo = btn.dataset.hasDemo === "true";
-      if (hasDemo && btn.dataset.confirmArmed !== "1") {
+      if (btn.dataset.confirmArmed !== "1") {
         btn.dataset.confirmArmed = "1";
         btn.classList.add("btn-confirm");
-        btn.textContent = "Confirm clear?";
+        btn.textContent = "Confirm remove?";
         if (demoConfirmTimer) clearTimeout(demoConfirmTimer);
         demoConfirmTimer = setTimeout(() => {
           btn.dataset.confirmArmed = "";
           btn.classList.remove("btn-confirm");
-          btn.textContent = btn.dataset.hasDemo === "true" ? "Clear demo" : "Load demo";
+          btn.textContent = "Remove demo data";
         }, 4000);
         return;
       }
@@ -6481,13 +6435,8 @@ export function renderWizardHtml(params: {
       btn.classList.remove("btn-confirm");
       btn.disabled = true;
       try {
-        if (hasDemo) {
-          await api("POST", "/api/demo/clear");
-          showToast("Demo cleared", "Showing live accounts only", "info");
-        } else {
-          await api("POST", "/api/demo/seed");
-          showToast("Demo loaded", "5 demo banks synced", "ok");
-        }
+        await api("POST", "/api/demo/clear");
+        showToast("Demo data removed", "Showing your real accounts only", "info");
         txState.expandedId = null;
         txState.offset = 0;
         repState.data = null;

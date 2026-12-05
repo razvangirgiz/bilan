@@ -37,7 +37,7 @@
    - Every `/mcp`, `/sse`, and `/messages` call requires an explicit `Authorization: Bearer bilan_sk_...` or `X-API-Key` header (query-string tokens are rejected so secrets never enter access logs).
    - API keys are stored strictly as SHA-256 hashes and verified with `crypto.timingSafeEqual`.
    - Remote keys support least-privilege `read_only` (8 read-only tools) or `read_write` (adds tagging, rules, budgets, sync) scopes plus optional `entity_scope` isolation so a remote agent can be locked to a single business or personal workspace.
-   - Admin tools (`import_csv`, `start_bank_connect`, `complete_bank_connect`, `seed_demo_data`, `clear_demo_data`) are strictly unavailable over remote HTTP/SSE transports.
+   - Admin tools (`import_csv`, `start_bank_connect`, `complete_bank_connect`) are strictly unavailable over remote HTTP/SSE transports.
    - Enforces per-token rate limiting (60 req/min), SSE session ownership binding, max 512 KB HTTP body size, and writes every remote tool call and denied attempt to `agent_audit_log`.
 
 ## Reporting a Vulnerability

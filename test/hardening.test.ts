@@ -207,7 +207,6 @@ describe("Batch 1 Security & Privacy Hardening", () => {
         ...process.env,
         BILAN_HOME: tmpHome,
         DB_PATH: dbPath,
-        AUTO_SEED_DEMO: "false",
       },
       stderr: "pipe",
     });

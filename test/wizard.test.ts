@@ -36,6 +36,14 @@ import {
 import { ensureLocalhostTlsCert } from "../src/setup/local-tls.js";
 import { SetupWizardServer } from "../src/wizard/server.js";
 
+/** Test fixture only: the product no longer exposes a way to load demo accounts. */
+async function seedFixture(wizard: SetupWizardServer): Promise<void> {
+  const internals = wizard as unknown as {
+    ctx: { syncService: { seedDemoData(): Promise<unknown> } };
+  };
+  await internals.ctx.syncService.seedDemoData();
+}
+
 describe("PEM Key Validation & UUID Extraction", () => {
   it("extracts Application ID from filename, validates RSA PEM, and rejects invalid keys", () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bank-mcp-pem-"));
@@ -178,7 +186,7 @@ describe("AI MCP Client Auto-Installer", () => {
 });
 
 describe("Local Web Setup Wizard Server", () => {
-  it("enforces CSRF, serves wizard UI, handles PEM upload, demo seed/clear, and CSV import", async () => {
+  it("enforces CSRF, serves wizard UI, handles PEM upload, demo cleanup, and CSV import", async () => {
     const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "bank-mcp-wiz-"));
     const wizard = new SetupWizardServer({
       port: 0,
@@ -197,7 +205,7 @@ describe("Local Web Setup Wizard Server", () => {
       assert.ok(html.includes("bilan"));
 
       // 2. Rejects mutating requests without CSRF token
-      const unauthRes = await fetch(`${url}/api/demo/seed`, { method: "POST" });
+      const unauthRes = await fetch(`${url}/api/demo/clear`, { method: "POST" });
       assert.equal(unauthRes.status, 403);
 
       const authHeaders = {
@@ -229,11 +237,13 @@ describe("Local Web Setup Wizard Server", () => {
       assert.equal(pemData.extractedFromFilename, true);
 
       // 4. Seed demo data + import CSV + clear demo (CSV must remain)
+      // Loading demo data is no longer reachable from the product: the endpoint is gone
       const seedRes = await fetch(`${url}/api/demo/seed`, {
         method: "POST",
         headers: authHeaders,
       });
-      assert.equal(seedRes.status, 200);
+      assert.equal(seedRes.status, 404);
+      await seedFixture(wizard);
 
       const csvRes = await fetch(`${url}/api/import-csv`, {
         method: "POST",
@@ -312,7 +322,7 @@ describe("Local Web Setup Wizard Server", () => {
       };
 
       // Seed demo accounts (all start in Personal)
-      await fetch(`${url}/api/demo/seed`, { method: "POST", headers: authHeaders });
+      await seedFixture(wizard);
 
       const initialStatus = (await (
         await fetch(`${url}/api/status`, { headers: { "X-Bilan-Token": wizard.token } })
@@ -592,7 +602,7 @@ describe("Transactions, Reports, Budgets, Auto-Sync & Export APIs", () => {
       new Function(scriptMatch[1]);
 
       // Seed demo data + add a UK business entity with a CSV formula-injection test row
-      assert.equal((await fetch(`${url}/api/demo/seed`, { method: "POST", headers: authHeaders })).status, 200);
+      await seedFixture(wizard);
 
       const ukEntRes = await fetch(`${url}/api/entities`, {
         method: "POST",

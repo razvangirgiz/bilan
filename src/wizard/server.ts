@@ -393,6 +393,42 @@ export class SetupWizardServer {
     });
   }
 
+  /**
+   * Counts for the terminal summary printed by `bilan setup`.
+   * Deliberately no balances or names: a terminal scrollback is not the ledger.
+   */
+  describeLedger(): {
+    homeDir: string;
+    configured: boolean;
+    banks: number;
+    banksNeedingAttention: number;
+    accounts: number;
+    transactions: number;
+    uncategorized: number;
+  } {
+    const count = (sql: string): number =>
+      this.db.get<{ cnt: number }>(sql)?.cnt ?? 0;
+    return {
+      homeDir: this.config.homeDir,
+      configured: this.ctx.enableBanking.isConfigured(),
+      banks: count(`SELECT COUNT(*) AS cnt FROM connections WHERE provider != 'csv'`),
+      banksNeedingAttention: count(
+        `SELECT COUNT(*) AS cnt FROM connections
+         WHERE provider != 'csv' AND status IN ('expiring_soon', 'expired', 'error')`
+      ),
+      accounts: count(`SELECT COUNT(*) AS cnt FROM accounts WHERE hidden = 0`),
+      transactions: count(
+        `SELECT COUNT(*) AS cnt FROM transactions t
+         JOIN accounts a ON a.id = t.account_id WHERE a.hidden = 0`
+      ),
+      uncategorized: count(
+        `SELECT COUNT(*) AS cnt FROM transactions t
+         JOIN accounts a ON a.id = t.account_id
+         WHERE a.hidden = 0 AND t.category IS NULL AND t.is_internal_transfer = 0`
+      ),
+    };
+  }
+
   get token(): string {
     return this.csrfToken;
   }
@@ -882,11 +918,6 @@ export class SetupWizardServer {
       }
       if (method === "POST" && pathname === "/api/import-csv") {
         await this.handleImportCsv(req, res);
-        return;
-      }
-      if (method === "POST" && pathname === "/api/demo/seed") {
-        const result = await this.ctx.syncService.seedDemoData();
-        sendJson(res, 200, result);
         return;
       }
       if (method === "POST" && pathname === "/api/demo/clear") {

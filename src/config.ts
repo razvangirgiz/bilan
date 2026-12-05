@@ -80,7 +80,6 @@ export interface AppConfig {
     configured: boolean;
   };
   minSyncIntervalMinutes: number;
-  autoSeedDemo: boolean;
 }
 
 export function loadConfig(
@@ -144,8 +143,5 @@ export function loadConfig(
       const parsed = Number.parseInt(rawMin, 10);
       return Number.isFinite(parsed) ? Math.max(0, parsed) : 60;
     })(),
-    autoSeedDemo:
-      overrides.autoSeedDemo ??
-      getVar("AUTO_SEED_DEMO")?.toLowerCase() === "true",
   };
 }

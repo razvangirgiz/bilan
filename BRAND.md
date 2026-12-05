@@ -61,3 +61,4 @@ No green "live" dots: live state is said in text (for example the sidebar sub-li
 - **Landing hero:** the answer to a typed question forms out of dots on a canvas; the loop stops when settled or off-screen. The admin UI has no decorative motion.
 - **Notifications:** Dark Obsidian Sonner-style stacked toasts bottom-right (top on mobile), auto-dismissing with hover pause and `aria-live="polite"`.
 - **Focus:** High-contrast `:focus-visible` outline (`2px solid #FAFAFA`, `offset: 2px`).
+- **Terminal:** `bilan setup` and `bilan gateway` open with the wordmark drawn in braille dots that settle out of scattered dust in under a second, then plain status rows and one `Next` line. Monochrome in the terminal's own foreground, amber only for attention, no balances in scrollback. Motion and colour switch off for pipes, CI, `NO_COLOR` and `BILAN_NO_MOTION`; `sync` and `schedule` print JSON when piped.

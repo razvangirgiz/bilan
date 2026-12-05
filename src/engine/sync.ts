@@ -395,7 +395,13 @@ export class SyncService {
   }
 
   async syncAll(
-    options: { force?: boolean; daysBack?: number } = {}
+    options: {
+      force?: boolean;
+      daysBack?: number;
+      /** Progress hooks for interactive callers (the CLI draws one line per bank). */
+      onConnectionStart?: (bankName: string) => void;
+      onConnectionDone?: (result: SyncConnectionResult) => void;
+    } = {}
   ): Promise<SyncConnectionResult[]> {
     await this.fx.refreshIfNeeded();
     seedStarterRulesIfEmpty(this.db);
@@ -406,8 +412,12 @@ export class SyncService {
       `SELECT * FROM connections WHERE provider != 'csv' ORDER BY bank_name ASC`
     );
     const results: SyncConnectionResult[] = [];
+    const { onConnectionStart, onConnectionDone, ...syncOptions } = options;
     for (const conn of connections) {
-      results.push(await this.syncConnection(conn.id, options));
+      onConnectionStart?.(conn.bank_name);
+      const result = await this.syncConnection(conn.id, syncOptions);
+      onConnectionDone?.(result);
+      results.push(result);
     }
     return results;
   }

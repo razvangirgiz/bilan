@@ -5,6 +5,7 @@ import { loadConfig } from "../config.js";
 import { BankDatabase } from "../db/database.js";
 import { resolveEntity } from "../engine/entities.js";
 import { createBankMcpContext } from "../server.js";
+import { activity, heading, line, mark, paint, plural, table, tildify } from "./term.js";
 
 /**
  * Interactive CLI to connect real banks via Enable Banking PSD2 OAuth:
@@ -18,16 +19,18 @@ export async function runConnectCli(argv: string[] = process.argv.slice(2)): Pro
   const ctx = createBankMcpContext(config, db);
 
   if (!ctx.enableBanking.isConfigured()) {
-    console.error(
-      [
-        "Enable Banking is not configured yet.",
-        "Run `bilan setup` to drop your .pem key visually, or configure manually:",
-        "1. Create a free app at https://enablebanking.com -> Control Panel -> Applications (Production)",
-        `2. Set Redirect URI to: ${config.enableBanking.redirectUri}`,
-        `3. Save your private key to: ${config.enableBanking.privateKeyPath} (chmod 600)`,
-        `4. Set ENABLE_BANKING_APP_ID in ${config.homeDir}/.env`,
-      ].join("\n")
-    );
+    heading("connect");
+    line(`${mark("warn")} Your Enable Banking key is missing.`);
+    line(`${paint.mute("Next")}  Run ${paint.ink("bilan setup")} and drop the .pem file in the browser`);
+    line();
+    line(paint.mute("Or by hand"));
+    for (const row of table([
+      { cells: [paint.dim("1"), "Create a free app at https://enablebanking.com (Applications, Production)"] },
+      { cells: [paint.dim("2"), `Redirect URI  ${config.enableBanking.redirectUri}`] },
+      { cells: [paint.dim("3"), `Private key   ${tildify(config.enableBanking.privateKeyPath)} (chmod 600)`] },
+      { cells: [paint.dim("4"), `ENABLE_BANKING_APP_ID in ${tildify(config.homeDir)}/.env`] },
+    ], 2)) line(row);
+    line();
     ctx.authServer.close();
     db.close();
     process.exit(1);
@@ -54,79 +57,109 @@ export async function runConnectCli(argv: string[] = process.argv.slice(2)): Pro
       : "personal";
 
   const rl = readline.createInterface({ input, output });
+  const ask = (label: string, hint: string) =>
+    rl.question(`  ${paint.ink(label)} ${paint.dim(hint)} `);
+  heading("connect");
   try {
     const country = (
       getFlag("--country") ??
-      (await rl.question(
-        "Bank country code (e.g. RO for BT/ING, GB for Monzo, LT/RO for Revolut, BE for Wise) [RO]: "
-      ))
+      (await ask("Country", "RO, GB, LT for Revolut, BE for Wise [RO]"))
     )
       .trim()
       .toUpperCase() || "RO";
 
     const search = (
       getFlag("--search") ??
-      (await rl.question("Search bank name (e.g. Transilvania, ING, Revolut, Wise, Monzo): "))
+      (await ask("Bank", "part of its name, e.g. Transilvania"))
     ).trim();
 
-    console.log(`\nSearching banks in ${country}${search ? ` matching "${search}"` : ""}...`);
-    const banks = await ctx.enableBanking.listBanks(country, search || undefined);
+    line();
+    const searching = activity(paint.mute(`Searching banks in ${country}`));
+    let banks;
+    try {
+      banks = await ctx.enableBanking.listBanks(country, search || undefined);
+    } finally {
+      searching.stop();
+    }
 
     if (banks.length === 0) {
-      console.log(
-        "No matching banks found. Try another country code (e.g. LT/RO for Revolut, BE/GB for Wise, GB for Monzo)."
-      );
+      line(`${mark("skip")} No bank matches${search ? ` "${search}"` : ""} in ${country}.`);
+      line(`${paint.mute("Next")}  Try another country: LT or RO for Revolut, BE or GB for Wise, GB for Monzo`);
+      line();
       return;
     }
 
     const shown = banks.slice(0, 20);
-    shown.forEach((b, idx) => {
-      const days = Math.round(b.maxConsentSeconds / 86400);
-      console.log(`  [${idx + 1}] ${b.name} (${b.country}) - max consent ~${days} days`);
-    });
+    for (const row of table(
+      shown.map((b, idx) => ({
+        cells: [
+          paint.mute(String(idx + 1).padStart(2)),
+          b.name,
+          paint.dim(b.country),
+          paint.dim(`consent up to ${plural(Math.round(b.maxConsentSeconds / 86400), "day")}`),
+        ],
+      })),
+      2
+    )) {
+      line(row);
+    }
+    line();
 
-    const pickStr = await rl.question(`\nSelect bank [1-${shown.length}]: `);
+    const pickStr = await ask("Pick", `1-${shown.length}`);
     const pickIdx = Number.parseInt(pickStr.trim(), 10) - 1;
     if (!Number.isInteger(pickIdx) || pickIdx < 0 || pickIdx >= shown.length) {
-      console.log("Selection cancelled.");
+      line(paint.dim("Nothing picked."));
+      line();
       return;
     }
 
     const chosen = shown[pickIdx];
-    console.log(
-      `\nStarting PSD2 read-only authorization for ${chosen.name} (${chosen.country}, ${psuType})...`
-    );
-    const started = await ctx.authServer.startBankAuth({
+    line();
+    const starting = activity(paint.mute(`Asking ${chosen.name} for read-only access`));
+    let started;
+    try {
+      started = await ctx.authServer.startBankAuth({
       bankName: chosen.name,
       country: chosen.country,
       psuType,
       defaultEntityId: targetEntity?.id,
-    });
+      });
+    } finally {
+      starting.stop();
+    }
 
-    console.log("\nOpen this link in your browser and approve in your banking app:\n");
-    console.log(`  ${started.authUrl}\n`);
+    line(`Open this link and approve in your banking app ${paint.dim(`(${psuType}, read-only)`)}`);
+    line();
+    line(paint.ink(started.authUrl));
+    line();
 
     let result;
     if (started.mode === "manual_paste") {
-      console.log(
-        `After approval, your browser will redirect to ${started.callbackUrl}?code=...&state=...`
-      );
-      console.log(
-        "(A localhost TLS warning is normal if the local callback server is not active; copy the full URL from the address bar.)\n"
-      );
-      const pasted = await rl.question("Paste full callback URL: ");
+      line(paint.mute(`After approval your browser lands on ${started.callbackUrl}?code=...`));
+      line(paint.dim("A localhost TLS warning there is normal: copy the full address from the address bar."));
+      line();
+      const pasted = await ask("Paste", "the full address");
       result = await ctx.authServer.completeWithCallback(pasted, {
         bankName: chosen.name,
         country: chosen.country,
       });
     } else {
-      console.log(`Waiting for callback on ${started.callbackUrl} (10 min timeout)...`);
-      result = await started.completion;
+      const waiting = activity(
+        `${paint.mute("Waiting for your approval")} ${paint.dim("up to 10 minutes")}`
+      );
+      try {
+        result = await started.completion;
+      } finally {
+        waiting.stop();
+      }
     }
 
-    console.log(
-      `\nConnected! ${result.bankName}: ${result.accountsSynced} account(s), ${result.transactionsAdded} transaction(s) imported.`
+    line();
+    line(
+      `${mark("ok")} ${paint.ink(result.bankName)} connected${paint.dim("   ")}${plural(result.accountsSynced, "account")}   ${plural(result.transactionsAdded, "transaction")}`
     );
+    line(`${paint.mute("Next")}  Ask your AI about your money, or open ${paint.ink("bilan setup")}`);
+    line();
   } finally {
     rl.close();
     ctx.authServer.close();

@@ -254,13 +254,26 @@ describe("Sync, Cross-Currency Transfers, Rules, Budgets & Analytics", () => {
 });
 
 describe("MCP Server End-to-End (Stdio Transport)", () => {
-  it("lists all tools and executes seed -> overview -> budgets -> cashflow over MCP protocol", async () => {
+  it("lists all tools and executes overview -> budgets over MCP protocol on a seeded ledger", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bank-mcp-e2e-"));
     const dbPath = path.join(tmpDir, "e2e.db");
     const serverEntry = path.resolve(
       process.cwd(),
       "dist/src/index.js"
     );
+
+    // Seed the ledger in-process first: the server itself has no demo entry point
+    {
+      const seedDb = new BankDatabase(dbPath);
+      const seedCtx = createBankMcpContext(
+        loadConfig({ dbPath, baseCurrency: "RON" }),
+        seedDb,
+        { allowNetworkFx: false }
+      );
+      await seedCtx.syncService.seedDemoData();
+      seedCtx.authServer.close();
+      seedDb.close();
+    }
 
     const transport = new StdioClientTransport({
       command: process.execPath,
@@ -269,7 +282,6 @@ describe("MCP Server End-to-End (Stdio Transport)", () => {
         ...process.env,
         DB_PATH: dbPath,
         BASE_CURRENCY: "RON",
-        AUTO_SEED_DEMO: "false",
       },
       stderr: "pipe",
     });
@@ -294,13 +306,12 @@ describe("MCP Server End-to-End (Stdio Transport)", () => {
         "sync_status",
         "sync_now",
         "start_bank_connect",
-        "seed_demo_data",
       ]) {
         assert.ok(names.has(expected), `Missing MCP tool: ${expected}`);
       }
-
-      const seedCall = await client.callTool({ name: "seed_demo_data", arguments: {} });
-      assert.equal(seedCall.isError, undefined);
+      // Demo data is not part of the product: no agent can load or clear it
+      assert.equal(names.has("seed_demo_data"), false);
+      assert.equal(names.has("clear_demo_data"), false);
 
       const overviewCall = await client.callTool({ name: "overview", arguments: {} });
       const overviewText = (overviewCall.content as Array<{ text: string }>)[0].text;

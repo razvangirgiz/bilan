@@ -53,7 +53,6 @@
     "connect": "tsx src/cli/connect.ts",
     "sync": "tsx src/cli/sync.ts",
     "schedule": "tsx src/cli/schedule.ts",
-    "seed-demo": "tsx src/cli/sync.ts --demo",
     "test": "npm run build && node --test dist/test/*.test.js"
   },
   "engines": {

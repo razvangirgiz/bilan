@@ -129,9 +129,10 @@ export function updateEnvFile(
     ENABLE_BANKING_PRIVATE_KEY_PATH: "./secrets/enable-banking.pem",
     ENABLE_BANKING_REDIRECT_URI: DEFAULT_REDIRECT_URI,
     MIN_SYNC_INTERVAL_MINUTES: "60",
-    AUTO_SEED_DEMO: "false",
     ...current,
   };
+  // Retired setting: older installs still carry it in ~/.bilan/.env
+  delete merged.AUTO_SEED_DEMO;
 
   for (const [key, value] of Object.entries(updates)) {
     if (value !== undefined) {
@@ -152,7 +153,6 @@ export function updateEnvFile(
     "ENABLE_BANKING_PRIVATE_KEY_PATH",
     "ENABLE_BANKING_REDIRECT_URI",
     "MIN_SYNC_INTERVAL_MINUTES",
-    "AUTO_SEED_DEMO",
   ];
   const extraKeys = Object.keys(merged).filter((k) => !orderedKeys.includes(k));
 

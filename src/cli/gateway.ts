@@ -9,6 +9,7 @@ import {
 import { McpHttpGateway } from "../gateway/mcp-http.js";
 import { CloudflareTunnelManager } from "../gateway/tunnel.js";
 import { createBankMcpContext } from "../server.js";
+import { activity, heading, line, mark, paint, plural, printWordmark, reveal, sep, table, termCaps } from "./term.js";
 
 function readFlag(args: string[], flag: string): string | undefined {
   const idx = args.indexOf(flag);
@@ -20,22 +21,19 @@ function readFlag(args: string[], flag: string): string | undefined {
 
 export async function runGatewayCli(args: string[]): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) {
-    console.log(
-      [
-        "bilan gateway - Universal HTTP/SSE MCP Gateway for local & cloud AI agents",
-        "",
-        "Usage:",
-        "  bilan gateway [options]",
-        "",
-        "Options:",
-        "  --port <num>               Local loopback port (default: 8789)",
-        "  --tunnel                   Expose securely via Cloudflare HTTPS Tunnel",
-        "  --create-key <name>        Mint a new API key on startup (prints secret once)",
-        "  --scope <mode>             Key scope: read_only (default) | read_write",
-        "  --entity <slug|all>        Lock minted key to one entity (default: all)",
-        "",
-      ].join("\n")
-    );
+    heading("gateway");
+    line("HTTP gateway for AI apps that cannot run bilan locally.");
+    line();
+    for (const row of table([
+      { cells: [paint.ink("--port <num>"), "Local port, default 8789"] },
+      { cells: [paint.ink("--tunnel"), "Expose it over a Cloudflare HTTPS tunnel"] },
+      { cells: [paint.ink("--create-key <name>"), "Mint a key on startup, shown once"] },
+      { cells: [paint.ink("--scope <mode>"), "read_only (default) or read_write"] },
+      { cells: [paint.ink("--entity <slug|all>"), "Lock the key to one entity, default all"] },
+    ])) {
+      line(row);
+    }
+    line();
     return;
   }
 
@@ -78,75 +76,115 @@ export async function runGatewayCli(args: string[]): Promise<void> {
   });
   const tunnel = new CloudflareTunnelManager();
 
-  const status = await gateway.start();
+  const starting = gateway.start();
+  starting.catch(() => {});
 
-  console.log("");
-  console.log("  bilan Universal MCP Gateway");
-  console.log(`  Streamable HTTP : ${status.localMcpUrl}`);
-  console.log(`  Legacy SSE      : ${status.localSseUrl}`);
-  console.log(`  Health check    : http://${status.host}:${status.port}/health`);
+  line();
+  await printWordmark();
+  line();
+  let status: Awaited<typeof starting>;
+  try {
+    status = await starting;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === "EADDRINUSE") {
+      line(`${mark("warn")} Port ${port} is busy. The gateway may already be running (bilan setup starts one too).`);
+      line(`${paint.mute("Next")}  Pick another port with --port`);
+      line();
+      ctx.authServer.close();
+      db.close();
+      process.exit(1);
+    }
+    throw err;
+  }
+  line(paint.mute("Gateway for AI apps that connect over HTTP. Every key is scoped."));
+  line();
+
+  const rows: Array<{ mark: "ok"; cells: string[] }> = [
+    { mark: "ok", cells: [paint.mute("MCP"), paint.ink(status.localMcpUrl), paint.dim("streamable HTTP")] },
+    { mark: "ok", cells: [paint.mute("SSE"), status.localSseUrl, paint.dim("older clients")] },
+    { mark: "ok", cells: [paint.mute("Health"), `http://${status.host}:${status.port}/health`, ""] },
+  ];
+  await reveal(table(rows));
 
   let activeMcpUrl = status.localMcpUrl;
 
   if (enableTunnel) {
-    console.log("  Starting Cloudflare HTTPS Tunnel...");
+    const opening = activity(paint.mute("Opening the Cloudflare HTTPS tunnel"));
     const envVars = parseDotEnv(path.join(config.homeDir, ".env"));
-    const tunnelStatus = await tunnel.start(status.port, {
-      namedToken:
-        process.env.CLOUDFLARE_TUNNEL_TOKEN ?? envVars.CLOUDFLARE_TUNNEL_TOKEN,
-      namedPublicUrl:
-        process.env.CLOUDFLARE_TUNNEL_PUBLIC_URL ??
-        envVars.CLOUDFLARE_TUNNEL_PUBLIC_URL,
-    });
+    let tunnelStatus;
+    try {
+      tunnelStatus = await tunnel.start(status.port, {
+        namedToken:
+          process.env.CLOUDFLARE_TUNNEL_TOKEN ?? envVars.CLOUDFLARE_TUNNEL_TOKEN,
+        namedPublicUrl:
+          process.env.CLOUDFLARE_TUNNEL_PUBLIC_URL ??
+          envVars.CLOUDFLARE_TUNNEL_PUBLIC_URL,
+      });
+    } finally {
+      opening.stop();
+    }
     if (tunnelStatus.mcpUrl) {
       activeMcpUrl = tunnelStatus.mcpUrl;
-      console.log(`  Public HTTPS MCP: ${tunnelStatus.mcpUrl}`);
-      console.log(`  Public HTTPS SSE: ${tunnelStatus.sseUrl}`);
+      const tunnelRows: Array<{ mark: "ok"; cells: string[] }> = [
+        { mark: "ok", cells: [paint.mute("Public MCP"), paint.ink(tunnelStatus.mcpUrl)] },
+      ];
+      if (tunnelStatus.sseUrl) {
+        tunnelRows.push({ mark: "ok", cells: [paint.mute("Public SSE"), tunnelStatus.sseUrl] });
+      }
+      for (const row of table(tunnelRows)) line(row);
     } else {
-      console.log("  Cloudflare Named Tunnel connected.");
+      line(`${mark("ok")} Cloudflare named tunnel connected`);
     }
   }
 
+  line();
   if (mintedSecret) {
-    console.log("");
-    console.log(`  New API key created (${mintedSecret.name}, ${mintedSecret.scope}, ${mintedSecret.entityLabel})`);
-    console.log("  Copy now (shown once):");
-    console.log(`  Authorization: Bearer ${mintedSecret.plaintext}`);
-    console.log("");
-    console.log("  Remote MCP config snippet:");
-    console.log(
-      JSON.stringify(
-        {
-          mcpServers: {
-            bilan: {
-              url: activeMcpUrl,
-              headers: {
-                Authorization: `Bearer ${mintedSecret.plaintext}`,
-              },
+    line(
+      `${paint.ink("New key")} ${mintedSecret.name}${paint.dim(sep())}${mintedSecret.scope}${paint.dim(sep())}${mintedSecret.entityLabel}`
+    );
+    line(paint.warn("Shown once. Copy it now."));
+    line();
+    line(`Authorization: Bearer ${paint.ink(mintedSecret.plaintext)}`);
+    line();
+    line(paint.mute("Remote MCP config"));
+    const snippet = JSON.stringify(
+      {
+        mcpServers: {
+          bilan: {
+            url: activeMcpUrl,
+            headers: {
+              Authorization: `Bearer ${mintedSecret.plaintext}`,
             },
           },
         },
-        null,
-        2
-      )
+      },
+      null,
+      2
     );
+    // Unindented on purpose when piped, so the JSON can be captured as is
+    if (termCaps().tty) {
+      for (const row of snippet.split("\n")) line(row);
+    } else {
+      console.log(snippet);
+    }
   } else if (activeTokens.length === 0) {
-    console.log("");
-    console.log("  No active API keys yet.");
-    console.log('  Create one via Web UI (bilan setup -> 3. AI apps) or run:');
-    console.log('  bilan gateway --create-key "Hark" --scope read_only');
+    line("No keys yet, so no AI app can read through the gateway.");
+    line(`${paint.mute("Next")}  ${paint.ink('bilan gateway --create-key "Hark" --scope read_only')}`);
+    line(`      ${paint.dim("or open bilan setup, AI apps")}`);
   } else {
-    console.log(`  Active API keys : ${activeTokens.length}`);
+    line(`${plural(activeTokens.length, "active key")}${paint.dim(sep())}manage them in bilan setup, AI apps`);
   }
 
-  console.log("");
-  console.log("  Press Ctrl+C to stop.");
+  line();
+  line(paint.dim(`Bound to 127.0.0.1${enableTunnel ? " behind the tunnel" : " only"}${sep()}Ctrl+C to stop`));
+  line();
 
   let closing = false;
   const shutdown = async () => {
     if (closing) return;
     closing = true;
-    console.log("\n  Stopping gateway...");
+    if (termCaps().tty) process.stdout.write("\r\x1b[2K");
+    line(paint.dim("Gateway stopped."));
     await tunnel.stop();
     await gateway.stop();
     ctx.authServer.close();

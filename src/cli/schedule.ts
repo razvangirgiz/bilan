@@ -1,11 +1,48 @@
 #!/usr/bin/env node
 import { loadConfig } from "../config.js";
 import {
+  type AutoSyncStatus,
   disableAutoSync,
   enableAutoSync,
   getAutoSyncStatus,
   normalizePreset,
 } from "../setup/autosync.js";
+import { heading, line, paint, table, termCaps, tildify } from "./term.js";
+
+/** Terminal view of the schedule; pipes and --json keep the raw status object. */
+function report(status: AutoSyncStatus, argv: string[]): void {
+  if (!termCaps().tty || argv.includes("--json")) {
+    console.log(JSON.stringify(status, null, 2));
+    return;
+  }
+  heading("auto-sync");
+  if (!status.supported) {
+    line("Background auto-sync needs macOS.");
+    line(`${paint.mute("Next")}  Use cron instead: ${paint.dim(status.cronHint)}`);
+    line();
+    return;
+  }
+  if (!status.enabled) {
+    line("Off. Your banks sync only when you ask.");
+    line(`${paint.mute("Next")}  ${paint.ink("bilan schedule enable 2x")} syncs twice a day`);
+    line();
+    return;
+  }
+  const next = status.nextRunAt
+    ? new Date(status.nextRunAt).toLocaleString("en-GB", {
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "not scheduled";
+  const rows = table([
+    { mark: "ok", cells: [paint.mute("Schedule"), status.scheduleLabel] },
+    { mark: status.loaded ? "ok" : "warn", cells: [paint.mute("Next run"), status.loaded ? next : paint.warn("not loaded: run bilan schedule enable again")] },
+    { mark: "idle", cells: [paint.mute("Log"), paint.dim(tildify(status.logPath))] },
+  ]);
+  for (const row of rows) line(row);
+  line();
+}
 
 function parsePresetFlag(argv: string[]): string | undefined {
   const idx = argv.indexOf("--preset");
@@ -20,7 +57,7 @@ export async function runScheduleCli(argv: string[] = []): Promise<void> {
   const config = loadConfig();
 
   if (action === "status") {
-    console.log(JSON.stringify(getAutoSyncStatus({ homeDir: config.homeDir }), null, 2));
+    report(getAutoSyncStatus({ homeDir: config.homeDir }), argv);
     return;
   }
 
@@ -29,13 +66,13 @@ export async function runScheduleCli(argv: string[] = []): Promise<void> {
     const positionalPreset = argv[1] && !argv[1].startsWith("--") ? argv[1] : undefined;
     const preset = normalizePreset(flagPreset ?? positionalPreset ?? "2x");
     const status = enableAutoSync(preset, { homeDir: config.homeDir });
-    console.log(JSON.stringify(status, null, 2));
+    report(status, argv);
     return;
   }
 
   if (action === "disable" || action === "off") {
     const status = disableAutoSync({ homeDir: config.homeDir });
-    console.log(JSON.stringify(status, null, 2));
+    report(status, argv);
     return;
   }
 

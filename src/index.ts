@@ -4,36 +4,28 @@ import { loadConfig } from "./config.js";
 import { BankDatabase } from "./db/database.js";
 import { createBankMcpContext, createBankMcpServer } from "./server.js";
 
-function printHelp(): void {
-  console.log(
-    [
-      "bilan - Local multi-currency Open Banking ledger & MCP server",
-      "",
-      "Usage:",
-      "  bilan                  Start the MCP stdio server (for local AI clients)",
-      "  bilan setup            Open the visual local Web UI on http://127.0.0.1:8788",
-      "  bilan gateway          Start the HTTP/SSE MCP Gateway on 127.0.0.1:8789 (--tunnel for HTTPS)",
-      "  bilan connect          Connect a bank interactively via Enable Banking PSD2 OAuth",
-      "  bilan install [client] Auto-install into detected AI apps (Antigravity, Claude, Codex, Cursor, etc.)",
-      "  bilan sync [--force]   Sync all connected banks (or --demo / --clear-demo)",
-      "  bilan schedule         Manage background auto-sync (status | enable [--preset 2x] | disable)",
-      "  bilan --help           Show this help",
-      "",
-    ].join("\n")
-  );
+async function printHelp(): Promise<void> {
+  const { heading, line, paint, table } = await import("./cli/term.js");
+  heading("your money, readable by your AI");
+  const rows = table([
+    { cells: [paint.ink("bilan setup"), "Open the admin in your browser: key, banks, AI apps"] },
+    { cells: [paint.ink("bilan sync"), "Pull new transactions from your banks (--force, --json)"] },
+    { cells: [paint.ink("bilan connect"), "Connect a bank from the terminal"] },
+    { cells: [paint.ink("bilan install [app]"), "Add bilan to your AI apps (list to see them)"] },
+    { cells: [paint.ink("bilan schedule"), "Background sync: status, enable 2x, disable"] },
+    { cells: [paint.ink("bilan gateway"), "HTTP gateway for remote AI apps (--tunnel)"] },
+    { cells: [paint.ink("bilan"), "Run the MCP server on stdio, for local AI apps"] },
+  ]);
+  for (const row of rows) line(row);
+  line();
+  line(paint.dim("Local and read-only. Data lives in ~/.bilan"));
+  line();
 }
 
 async function runMcpServer(): Promise<void> {
   const config = loadConfig();
   const db = new BankDatabase(config.dbPath);
   const ctx = createBankMcpContext(config, db);
-
-  if (config.autoSeedDemo) {
-    const existing = db.get<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM accounts`);
-    if ((existing?.cnt ?? 0) === 0) {
-      await ctx.syncService.seedDemoData();
-    }
-  }
 
   // Self-heal any transactions left in an older BASE_CURRENCY
   try {
@@ -72,7 +64,7 @@ async function main(): Promise<void> {
   const rest = process.argv.slice(3);
 
   if (subcommand === "--help" || subcommand === "-h" || subcommand === "help") {
-    printHelp();
+    await printHelp();
     return;
   }
 
@@ -118,7 +110,7 @@ async function main(): Promise<void> {
   }
 
   console.error(`Unknown subcommand: ${subcommand}`);
-  printHelp();
+  await printHelp();
   process.exit(1);
 }
 

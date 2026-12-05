@@ -1022,13 +1022,13 @@ export function createBankMcpServer(
     })
   );
 
-  // Stop here for remote HTTP/SSE agents: onboarding, filesystem CSV import, and demo reset stay local-stdio only!
+  // Stop here for remote HTTP/SSE agents: onboarding and filesystem CSV import stay local-stdio only!
   if (!allowFullLocalAdmin) {
     return server;
   }
 
   // ---------------------------------------------------------------------------
-  // 3. LOCAL-ONLY ONBOARDING, CSV IMPORT & DEMO TOOLS (stdio only)
+  // 3. LOCAL-ONLY ONBOARDING & CSV IMPORT TOOLS (stdio only)
   // ---------------------------------------------------------------------------
 
   server.registerTool(
@@ -1227,35 +1227,6 @@ export function createBankMcpServer(
         },
       });
       return jsonText(res);
-    }
-  );
-
-  server.registerTool(
-    "seed_demo_data",
-    {
-      title: "Seed Realistic Demo Accounts",
-      description:
-        "Populates realistic demo data mirroring BT (RON), ING (RON), Revolut (EUR), Wise (USD), and Monzo (GBP), with starter rules, internal transfers, subscriptions, and monthly budgets so you can test every feature before connecting real banks.",
-      inputSchema: {},
-      annotations: { readOnlyHint: false, destructiveHint: false },
-    },
-    async () => {
-      const res = await ctx.syncService.seedDemoData();
-      return jsonText(res);
-    }
-  );
-
-  server.registerTool(
-    "clear_demo_data",
-    {
-      title: "Remove Demo Accounts",
-      description:
-        "Deletes only mock demo connections, accounts, and transactions while preserving real Enable Banking connections, CSV imports, rules, and budgets.",
-      inputSchema: {},
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
-    },
-    async () => {
-      return jsonText(ctx.syncService.clearDemoData());
     }
   );
 
