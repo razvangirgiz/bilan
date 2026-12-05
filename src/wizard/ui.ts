@@ -1993,10 +1993,10 @@ export function renderWizardHtml(params: {
     table.tx-table td:first-child { padding-left: 14px; }
     table.tx-table th:last-child,
     table.tx-table td:last-child { padding-right: 14px; }
-    table.tx-table .col-tx-date { width: 68px; }
-    table.tx-table .col-tx-acct { width: 142px; }
-    table.tx-table .col-tx-cat { width: 126px; }
-    table.tx-table .col-tx-amt { width: 112px; }
+    table.tx-table .col-tx-date { width: 66px; }
+    table.tx-table .col-tx-acct { width: 136px; }
+    table.tx-table .col-tx-cat { width: 152px; }
+    table.tx-table .col-tx-amt { width: 116px; }
     table.tx-table .bank-logo.xs { width: 18px; height: 18px; border-radius: 5px; flex-shrink: 0; }
     table.tx-table .bank-cell { gap: 8px; width: 100%; min-width: 0; overflow: hidden; }
     table.tx-table .entity-cell { gap: 6px; width: 100%; min-width: 0; overflow: hidden; }
@@ -2020,7 +2020,7 @@ export function renderWizardHtml(params: {
     .tx-main-line {
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
       flex: 1 1 0;
       width: 0;
       min-width: 0;
@@ -2034,6 +2034,7 @@ export function renderWizardHtml(params: {
       overflow: hidden;
       text-overflow: ellipsis;
       flex: 0 1 auto;
+      max-width: 65%;
       min-width: 0;
     }
     .tx-desc-inline {
@@ -2042,14 +2043,16 @@ export function renderWizardHtml(params: {
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      flex: 0 2 auto;
+      flex: 1 1 0;
       min-width: 0;
     }
     .tx-tags {
       display: inline-flex;
       align-items: center;
       gap: 3px;
-      flex-shrink: 0;
+      flex: 0 0 auto;
+      max-width: 110px;
+      overflow: hidden;
     }
     .tx-tag {
       font-size: 10px;
@@ -2061,6 +2064,9 @@ export function renderWizardHtml(params: {
       border: 1px solid var(--hairline);
       color: var(--muted-ink);
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 96px;
     }
     .cat-pill {
       display: inline-flex;
@@ -2084,17 +2090,22 @@ export function renderWizardHtml(params: {
       text-overflow: ellipsis;
       min-width: 0;
     }
+    @media (max-width: 1280px) {
+      .tx-tags { display: none; }
+    }
     @media (max-width: 1120px) {
       table.tx-table .col-tx-acct { display: none; }
+      table.tx-table .col-tx-cat { width: 140px; }
       table.tx-table th { padding: 7px 8px; }
       table.tx-table td { padding: 6px 8px; }
       table.tx-table th:first-child, table.tx-table td:first-child { padding-left: 14px; }
       table.tx-table th:last-child, table.tx-table td:last-child { padding-right: 14px; }
     }
     @media (max-width: 640px) {
-      table.tx-table .col-tx-date { width: 56px; }
-      table.tx-table .col-tx-cat { width: 82px; }
-      table.tx-table .col-tx-amt { width: 108px; }
+      table.tx-table .col-tx-date { width: 54px; }
+      table.tx-table .col-tx-cat { width: 84px; }
+      table.tx-table .col-tx-amt { width: 112px; }
+      .tx-merchant { max-width: 100%; }
       .tx-desc-inline, .tx-tags { display: none; }
     }
     .amt-ccy {
@@ -3782,7 +3793,7 @@ export function renderWizardHtml(params: {
           <div class="tx-filter-grid">
             <div class="search-wrap">
               ${iconSpan("search")}
-              <input type="search" id="txSearchInput" aria-label="Search transactions" placeholder="Search merchant, description, notes..." />
+              <input type="search" id="txSearchInput" aria-label="Search transactions" placeholder="Search merchant, notes..." />
             </div>
 
             <select id="txAccountFilter" aria-label="Filter by account">
@@ -6560,7 +6571,7 @@ export function renderWizardHtml(params: {
             : '<span class="cat-pill uncat" title="Uncategorized"><span class="dot warn" aria-hidden="true"></span><span>Uncat</span></span>';
 
         const tagsHtml = (t.tags && t.tags.length > 0)
-          ? '<span class="tx-tags">' + t.tags.slice(0, 2).map((tg) => '<span class="tx-tag">#' + escapeHtml(tg) + '</span>').join("") + '</span>'
+          ? '<span class="tx-tags"><span class="tx-tag">#' + escapeHtml(t.tags[0]) + (t.tags.length > 1 ? ' +' + (t.tags.length - 1) : '') + '</span></span>'
           : "";
 
         htmlParts.push(
