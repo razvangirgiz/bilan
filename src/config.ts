@@ -26,7 +26,7 @@ export const LOCAL_HTTPS_REDIRECT_URI = "https://localhost:8787/callback";
  * Determines where `.env`, `secrets/`, and `data/bilan.db` live:
  * 1. Explicit `BILAN_HOME` (or legacy `BANK_MCP_HOME`) env var if set
  * 2. `PROJECT_ROOT` if a local `.env` or `data/bilan.db` already exists (local clone mode)
- * 3. `~/.bilan` (portable zero-friction mode for `npx bilan` / global installs)
+ * 3. `~/.bilan` (portable zero-friction mode for `npx bilan-mcp` / global installs)
  */
 export function resolveHomeDir(explicitHome?: string): string {
   if (explicitHome) return path.resolve(explicitHome);

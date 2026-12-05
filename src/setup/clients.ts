@@ -196,6 +196,25 @@ function resolveSiblingNpxBinary(): string {
   return fs.existsSync(candidate) ? candidate : "npx";
 }
 
+function resolvePackageName(root: string): string {
+  for (const dir of [root, PROJECT_ROOT]) {
+    try {
+      const pkgPath = path.join(dir, "package.json");
+      if (fs.existsSync(pkgPath)) {
+        const parsed = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as {
+          name?: unknown;
+        };
+        if (typeof parsed.name === "string" && parsed.name.trim()) {
+          return parsed.name.trim();
+        }
+      }
+    } catch {
+      // Fall through to default package name
+    }
+  }
+  return "bilan-mcp";
+}
+
 export function resolveServerLaunchSpec(
   homeDir?: string,
   projectRootOverride?: string
@@ -203,9 +222,10 @@ export function resolveServerLaunchSpec(
   const root = projectRootOverride ? path.resolve(projectRootOverride) : PROJECT_ROOT;
   const resolvedHome = resolveHomeDir(homeDir);
 
-  // When launched via ephemeral `npx bilan setup`, never bake a temporary `_npx` cache path
-  // into Claude/Cursor/Antigravity configs; write a durable `npx -y bilan` spec with explicit PATH.
+  // When launched via ephemeral `npx bilan-mcp setup`, never bake a temporary `_npx` cache path
+  // into Claude/Cursor/Antigravity configs; write a durable `npx -y <pkg>` spec with explicit PATH.
   if (isEphemeralPackageCache(root)) {
+    const pkgName = resolvePackageName(root);
     const binDir = path.dirname(process.execPath);
     const defaultPath =
       process.platform === "win32"
@@ -213,7 +233,7 @@ export function resolveServerLaunchSpec(
         : `${binDir}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`;
     return {
       command: resolveSiblingNpxBinary(),
-      args: ["-y", "bilan"],
+      args: ["-y", pkgName],
       env: {
         BILAN_HOME: resolvedHome,
         PATH: defaultPath,

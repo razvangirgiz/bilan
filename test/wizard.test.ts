@@ -779,13 +779,13 @@ describe("First-Run Zero-Friction Defaults & npx Launcher", () => {
         "https://razvangirgiz.github.io/bilan/callback.html"
       );
 
-      // Ephemeral npx cache path must resolve to durable `npx -y bilan` + BILAN_HOME + PATH
+      // Ephemeral npx cache path must resolve to durable `npx -y bilan-mcp` + BILAN_HOME + PATH
       const npxSpec = resolveServerLaunchSpec(
         tmpHome,
-        "/Users/demo/.npm/_npx/deadbeef1234/node_modules/bilan"
+        "/Users/demo/.npm/_npx/deadbeef1234/node_modules/bilan-mcp"
       );
       assert.ok(npxSpec.command.endsWith("npx") || npxSpec.command.endsWith("npx.cmd"));
-      assert.deepEqual(npxSpec.args, ["-y", "bilan"]);
+      assert.deepEqual(npxSpec.args, ["-y", "bilan-mcp"]);
       assert.equal(npxSpec.env?.BILAN_HOME, path.resolve(tmpHome));
       assert.ok(npxSpec.env?.PATH && npxSpec.env.PATH.includes(path.dirname(process.execPath)));
 
