@@ -1,7 +1,7 @@
 import type { BankDatabase, TransactionRow } from "../db/database.js";
 
 const TRANSFER_HINTS =
-  /top[\s-]?up|internal\s+transfer|revolut|wise|monzo|banca\s*transilvania|\bbt\b|\bing\b|economii|savings|own\s*account|cont\s*propriu/i;
+  /top[\s-]?up|internal\s+transfer|revolut|wise|monzo|banca\s*transilvania|\bbt\b|\bing\b|economii|savings|own\s*account|cont\s*propriu|pocket|vault|buzunar|exchanged|schimb|imprumut|împrumut|rata|transfer\s+(?:to|from|din|catre|către)/i;
 
 const NON_TRANSFER_CATEGORIES = new Set([
   "groceries",
@@ -32,9 +32,9 @@ export function detectInternalTransfers(db: BankDatabase): {
   pairsMatched: number;
 } {
   const candidates = db.all<
-    TransactionRow & { entity_id: string; provider: string }
+    TransactionRow & { entity_id: string; provider: string; connection_id: string }
   >(
-    `SELECT t.*, a.entity_id, c.provider
+    `SELECT t.*, a.entity_id, a.connection_id, c.provider
      FROM transactions t
      JOIN accounts a ON a.id = t.account_id
      JOIN connections c ON c.id = a.connection_id
@@ -58,7 +58,9 @@ export function detectInternalTransfers(db: BankDatabase): {
   const matches: Array<[TransactionRow, TransactionRow]> = [];
 
   for (const debit of debits) {
-    let bestCredit: (TransactionRow & { entity_id: string; provider: string }) | null = null;
+    let bestCredit:
+      | (TransactionRow & { entity_id: string; provider: string; connection_id: string })
+      | null = null;
     let bestScore = Number.POSITIVE_INFINITY;
 
     for (const credit of credits) {
@@ -101,8 +103,10 @@ export function detectInternalTransfers(db: BankDatabase): {
         const hasTransferHint =
           TRANSFER_HINTS.test(debitText) || TRANSFER_HINTS.test(creditText);
 
-        // Allow up to 3.5% FX spread if explicit transfer wording exists, or 1.5% purely on amount+date
-        const maxAllowedSpread = hasTransferHint ? 0.035 : 0.015;
+        const sameBank = debit.connection_id === credit.connection_id && absDayDiff <= 1;
+        // Allow up to 3.5% FX spread if explicit transfer wording exists, 3.0% for same-bank FX,
+        // or 1.5% purely on amount+date across different banks.
+        const maxAllowedSpread = hasTransferHint ? 0.035 : sameBank ? 0.03 : 0.015;
         if (relativeDiff > maxAllowedSpread) continue;
       }
 

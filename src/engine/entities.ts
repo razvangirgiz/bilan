@@ -43,6 +43,9 @@ export interface EntityAccountRef {
   id: string;
   alias: string;
   bankName: string;
+  accountType: string;
+  isPrimary: boolean;
+  notes: string | null;
   currency: string;
   maskedAccount: string;
 }
@@ -100,7 +103,7 @@ export function listEntities(db: BankDatabase): EntitySummary[] {
   );
 
   const accounts = db.all<AccountRow>(
-    `SELECT * FROM accounts WHERE hidden = 0 ORDER BY bank_name ASC, alias ASC`
+    `SELECT * FROM accounts WHERE hidden = 0 ORDER BY is_primary DESC, bank_name ASC, alias ASC`
   );
   const accByEntity = new Map<string, EntityAccountRef[]>();
   for (const a of accounts) {
@@ -109,6 +112,9 @@ export function listEntities(db: BankDatabase): EntitySummary[] {
       id: a.id,
       alias: a.alias,
       bankName: a.bank_name,
+      accountType: a.account_type,
+      isPrimary: Boolean(a.is_primary),
+      notes: a.notes ?? null,
       currency: a.currency,
       maskedAccount: formatMaskedAccount(a.iban_last4),
     });
@@ -675,7 +681,15 @@ export function buildAgentContextSummary(
       .join(", ");
     const accs =
       e.accounts.length > 0
-        ? e.accounts.map((a) => `${a.alias} (${a.bankName} ${a.currency} ${a.maskedAccount})`).join("; ")
+        ? e.accounts
+            .map((a) => {
+              const roleTag = a.isPrimary
+                ? `PRIMARY ${a.accountType}`
+                : a.accountType;
+              const noteTxt = a.notes ? ` - ${a.notes}` : "";
+              return `${a.alias} [${roleTag}] (${a.bankName} ${a.currency} ${a.maskedAccount}${noteTxt})`;
+            })
+            .join("; ")
         : "no accounts linked yet";
     const notePart = e.notes ? ` | Context: ${e.notes}` : "";
     return `- ${e.name} [id=${e.id}; ${meta}]: ${accs}${notePart}`;

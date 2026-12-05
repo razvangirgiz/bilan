@@ -48,6 +48,8 @@ export interface AccountRow {
   balance: number;
   available_balance: number | null;
   balance_updated_at: string | null;
+  is_primary: number;
+  notes: string | null;
   include_in_net_worth: number;
   hidden: number;
   created_at: string;
@@ -215,6 +217,16 @@ export class BankDatabase {
       this.db.exec(
         `ALTER TABLE accounts ADD COLUMN identification_hash TEXT`
       );
+    }
+
+    if (!this.hasColumn("accounts", "is_primary")) {
+      this.db.exec(
+        `ALTER TABLE accounts ADD COLUMN is_primary INTEGER NOT NULL DEFAULT 0`
+      );
+    }
+
+    if (!this.hasColumn("accounts", "notes")) {
+      this.db.exec(`ALTER TABLE accounts ADD COLUMN notes TEXT`);
     }
 
     if (!this.hasColumn("budgets", "entity_id")) {

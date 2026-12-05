@@ -92,13 +92,37 @@ function base64Url(input: Buffer | string): string {
     .replace(/\//g, "_");
 }
 
-function mapAccountType(cashType?: string): NormalizedAccount["accountType"] {
-  switch ((cashType ?? "").toUpperCase()) {
-    case "SVGS":
-      return "savings";
-    case "CARD":
-    case "CRDT":
-      return "card";
+function mapAccountType(
+  cashType?: string,
+  labelHint?: string | null
+): NormalizedAccount["accountType"] {
+  const code = (cashType ?? "").toUpperCase();
+  const hint = (labelHint ?? "").trim();
+
+  if (code === "CARD" || code === "CRDT") return "card";
+  if (code === "LOAN") return "loan";
+
+  if (hint) {
+    if (/\b(?:invest|trading|etf|crypto|stocks?|broker|portofoli)\b/i.test(hint)) {
+      return "investment";
+    }
+    if (/\b(?:loan|debt|mortgage|credit\s*line|ipotec)\b/i.test(hint)) {
+      return "loan";
+    }
+  }
+
+  if (code === "SVGS") {
+    if (
+      hint &&
+      !/\b(?:economi|savings?|vault|depozit|deposit|rezerv|emergency|fond)\b/i.test(hint)
+    ) {
+      // Named bank pockets (e.g. Revolut Pockets for bills, loans, goals) default to 'pocket'
+      return "pocket";
+    }
+    return "savings";
+  }
+
+  switch (code) {
     case "CACC":
     case "TRAN":
     case "CASH":
@@ -542,7 +566,7 @@ export class EnableBankingProvider implements BankProvider {
         identificationHash: acc.identification_hash ?? null,
         bankName: safeBankName,
         defaultAlias,
-        accountType: mapAccountType(acc.cash_account_type),
+        accountType: mapAccountType(acc.cash_account_type, extraLabel),
         ibanLast4: last4,
         currency,
         balance: bal.balance,

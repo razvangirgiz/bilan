@@ -6,11 +6,12 @@ import path from "node:path";
 import QRCode from "qrcode";
 import { parseCallbackInput } from "../cli/auth-callback.js";
 import { DEFAULT_REDIRECT_URI, loadConfig, parseDotEnv, type AppConfig } from "../config.js";
-import { BankDatabase, type ConnectionRow } from "../db/database.js";
+import { BankDatabase, type AccountRow, type ConnectionRow } from "../db/database.js";
 import {
   detectRecurringExpenses,
   getCashflowReport,
   getEntityPeriodBreakdown,
+  getMoneyFlowReport,
   getOverview,
   listKnownCategories,
   queryTransactions,
@@ -44,6 +45,8 @@ import {
 } from "../engine/tokens.js";
 import { McpHttpGateway } from "../gateway/mcp-http.js";
 import { CloudflareTunnelManager } from "../gateway/tunnel.js";
+import { detectInternalTransfers } from "../engine/transfers.js";
+import { ACCOUNT_TYPES, type AccountType } from "../providers/types.js";
 import type { EnableBankingAppInfo } from "../providers/enable-banking.js";
 import { createBankMcpContext, type BankMcpContext } from "../server.js";
 import {
@@ -1110,6 +1113,10 @@ export class SetupWizardServer {
         sendJson(res, 400, { error: "accountId or connectionId is required." });
         return;
       }
+      if (method === "POST" && pathname === "/api/accounts/update") {
+        await this.handleUpdateAccount(req, res);
+        return;
+      }
     }
 
     sendJson(res, 404, { error: "Not found" });
@@ -1969,6 +1976,16 @@ export class SetupWizardServer {
       dateTo,
       entity,
     });
+    const moneyFlow = getMoneyFlowReport(
+      this.db,
+      this.ctx.fx,
+      this.config.baseCurrency,
+      {
+        dateFrom: cashflow.period.dateFrom,
+        dateTo: cashflow.period.dateTo,
+        entity,
+      }
+    );
     const recurring = detectRecurringExpenses(
       this.db,
       this.config.baseCurrency,
@@ -1996,11 +2013,132 @@ export class SetupWizardServer {
       baseCurrency: this.config.baseCurrency,
       budgetMonth,
       cashflow,
+      moneyFlow,
       recurring,
       budgets,
       entityBreakdown,
       uncategorizedCount,
       categories: listKnownCategories(this.db),
+    });
+  }
+
+  private async handleUpdateAccount(
+    req: http.IncomingMessage,
+    res: http.ServerResponse
+  ): Promise<void> {
+    const body = await readJsonBody<{
+      accountId?: string;
+      alias?: string;
+      entityId?: string;
+      accountType?: string;
+      isPrimary?: boolean;
+      notes?: string | null;
+      includeInNetWorth?: boolean;
+      hidden?: boolean;
+    }>(req);
+
+    const accountId = body.accountId?.trim();
+    if (!accountId) {
+      sendJson(res, 400, { error: "accountId is required." });
+      return;
+    }
+
+    const existing = this.db.get<AccountRow>(
+      `SELECT * FROM accounts WHERE id = ?`,
+      [accountId]
+    );
+    if (!existing) {
+      sendJson(res, 404, { error: `Account not found: ${accountId}` });
+      return;
+    }
+
+    let nextType = existing.account_type;
+    if (body.accountType !== undefined) {
+      const candidate = body.accountType.trim().toLowerCase() as AccountType;
+      if (!ACCOUNT_TYPES.includes(candidate)) {
+        sendJson(res, 400, {
+          error: `Invalid accountType '${body.accountType}'. Use one of: ${ACCOUNT_TYPES.join(", ")}.`,
+        });
+        return;
+      }
+      nextType = candidate;
+    }
+
+    let nextAlias = existing.alias;
+    if (body.alias !== undefined) {
+      const trimmed = body.alias.trim().slice(0, 80);
+      if (!trimmed) {
+        sendJson(res, 400, { error: "Account alias cannot be empty." });
+        return;
+      }
+      nextAlias = trimmed;
+    }
+
+    const nextNotes =
+      body.notes === undefined
+        ? existing.notes
+        : body.notes === null || !body.notes.trim()
+          ? null
+          : body.notes.trim().slice(0, 300);
+
+    const nextIsPrimary =
+      typeof body.isPrimary === "boolean"
+        ? body.isPrimary
+          ? 1
+          : 0
+        : existing.is_primary;
+    const nextInclude =
+      typeof body.includeInNetWorth === "boolean"
+        ? body.includeInNetWorth
+          ? 1
+          : 0
+        : existing.include_in_net_worth;
+    const nextHidden =
+      typeof body.hidden === "boolean" ? (body.hidden ? 1 : 0) : existing.hidden;
+
+    if (body.entityId !== undefined && body.entityId.trim()) {
+      assignAccountEntity(this.db, accountId, body.entityId.trim());
+    }
+
+    const now = this.db.nowIso();
+    this.db.run(
+      `UPDATE accounts
+       SET alias = ?, account_type = ?, is_primary = ?, notes = ?,
+           include_in_net_worth = ?, hidden = ?, updated_at = ?
+       WHERE id = ?`,
+      [
+        nextAlias,
+        nextType,
+        nextIsPrimary,
+        nextNotes,
+        nextInclude,
+        nextHidden,
+        now,
+        accountId,
+      ]
+    );
+
+    if (existing.hidden !== nextHidden && nextHidden === 0) {
+      detectInternalTransfers(this.db);
+    }
+
+    const updated = this.db.get<AccountRow>(`SELECT * FROM accounts WHERE id = ?`, [
+      accountId,
+    ]);
+    sendJson(res, 200, {
+      updated: true,
+      account: updated
+        ? {
+            id: updated.id,
+            alias: updated.alias,
+            accountType: updated.account_type,
+            isPrimary: Boolean(updated.is_primary),
+            notes: updated.notes ?? null,
+            entityId: updated.entity_id,
+            includeInNetWorth: Boolean(updated.include_in_net_worth),
+            hidden: Boolean(updated.hidden),
+          }
+        : null,
     });
   }
 

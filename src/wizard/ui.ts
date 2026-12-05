@@ -1916,6 +1916,318 @@ export function renderWizardHtml(params: {
       text-overflow: ellipsis;
     }
 
+    /* Role Allocation Strip inside Net Worth Card */
+    .role-split {
+      padding-top: 12px;
+      border-top: 1px solid var(--hairline);
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+      gap: 8px;
+    }
+    .role-chip {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 8px 10px;
+      border-radius: var(--r);
+      border: 1px solid var(--hairline);
+      background: var(--surface-subtle);
+      text-align: left;
+      font-family: inherit;
+      color: var(--ink);
+      cursor: pointer;
+      transition: border-color 120ms var(--ease-state), background-color 120ms var(--ease-state);
+    }
+    .role-chip:hover { border-color: var(--hairline-strong); background: var(--obsidian-surface); }
+    .role-chip-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted-ink);
+    }
+    .role-chip-val {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .role-chip-meta {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted-ink);
+    }
+
+    /* Grouped Accounts Panel & Inline Account Role Editor */
+    .acc-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .acc-view-seg {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: var(--r);
+      border: 1px solid var(--hairline);
+      background: var(--surface-subtle);
+      gap: 2px;
+    }
+    .acc-view-seg button {
+      border: 0;
+      background: transparent;
+      color: var(--muted-ink);
+      font-family: var(--font-body);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: var(--r-sm);
+      cursor: pointer;
+      transition: background-color 120ms var(--ease-state), color 120ms var(--ease-state);
+    }
+    .acc-view-seg button:hover { color: var(--ink); }
+    .acc-view-seg button.active {
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+    .acc-group {
+      border-top: 1px solid var(--hairline);
+    }
+    .acc-group:first-child { border-top: 0; }
+    .acc-group-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      padding: 10px 16px;
+      background: var(--surface-head);
+      border-bottom: 1px solid var(--hairline);
+    }
+    .acc-group-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .acc-group-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+      letter-spacing: -0.15px;
+    }
+    .acc-ccy-list {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .acc-ccy-chip {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--hairline-strong);
+      background: var(--surface-subtle);
+      color: var(--ink-soft);
+    }
+    .acc-group-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted-ink);
+    }
+    .acc-group-total {
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .acc-row-wrap {
+      border-top: 1px solid var(--hairline);
+    }
+    .acc-row-wrap:first-child { border-top: 0; }
+    .acc-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 16px;
+      transition: background-color 110ms ease-out;
+    }
+    .acc-row:hover { background: var(--surface-subtle); }
+    .acc-row.is-empty { opacity: 0.65; }
+    .acc-row-main {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
+    .acc-row-info { min-width: 0; flex: 1; }
+    .acc-name-line {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .acc-role-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      line-height: 14px;
+      padding: 2px 7px;
+      border-radius: var(--r-full);
+      border: 1px solid var(--hairline-strong);
+      background: var(--surface-subtle);
+      color: var(--ink-soft);
+      white-space: nowrap;
+    }
+    .acc-role-pill.primary {
+      background: var(--primary);
+      color: var(--on-primary);
+      border-color: var(--primary);
+    }
+    .acc-role-pill.pocket,
+    .acc-role-pill.loan {
+      border-style: dashed;
+      color: var(--ink);
+    }
+    .acc-role-pill.savings,
+    .acc-role-pill.investment {
+      background: var(--obsidian-surface);
+      border-color: #3f3f46;
+      color: var(--ink);
+    }
+    .acc-pin-btn {
+      border: 1px dashed var(--hairline-strong);
+      background: transparent;
+      color: var(--muted-ink);
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: var(--r-full);
+      cursor: pointer;
+      transition: color 120ms ease-out, border-color 120ms ease-out, background-color 120ms ease-out;
+    }
+    .acc-pin-btn:hover {
+      color: var(--ink);
+      border-color: var(--ink);
+      background: var(--surface-subtle);
+    }
+    .acc-note-txt {
+      font-size: 11px;
+      color: var(--ink-soft);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .acc-row-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .acc-bal-col {
+      text-align: right;
+      min-width: 96px;
+    }
+    .acc-bal-native {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+    .acc-bal-base {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted-ink);
+      white-space: nowrap;
+    }
+    .acc-icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: var(--r-sm);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted-ink);
+      cursor: pointer;
+      transition: background-color 110ms ease-out, color 110ms ease-out, border-color 110ms ease-out;
+    }
+    .acc-icon-btn:hover,
+    .acc-icon-btn.active {
+      background: var(--obsidian-surface);
+      border-color: var(--hairline-strong);
+      color: var(--ink);
+    }
+    .acc-icon-btn .ms { font-size: 15px; }
+    .acc-edit-drawer {
+      padding: 14px 16px 16px;
+      background: var(--surface-inset);
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .acc-edit-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .acc-edit-checks {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--ink-soft);
+    }
+    .acc-edit-checks label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+    .acc-edit-checks input[type="checkbox"] {
+      accent-color: var(--primary);
+    }
+    .acc-hidden-bar {
+      border-top: 1px solid var(--hairline);
+      background: var(--surface-head);
+    }
+    .acc-hidden-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 16px;
+      border: 0;
+      background: transparent;
+      color: var(--muted-ink);
+      font-family: var(--font-body);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .acc-hidden-toggle:hover { color: var(--ink); background: var(--surface-subtle); }
+    .acc-hidden-list {
+      border-top: 1px solid var(--hairline);
+    }
+    @media (max-width: 720px) {
+      .acc-edit-grid { grid-template-columns: 1fr; }
+      .acc-row { flex-wrap: wrap; }
+      .acc-row-right { width: 100%; justify-content: space-between; }
+    }
+
     .act-row {
       display: grid;
       grid-template-columns: 52px minmax(0, 1fr) auto;
@@ -2021,6 +2333,177 @@ export function renderWizardHtml(params: {
       white-space: nowrap;
     }
     .kpi-val-lg.muted { color: var(--obsidian-muted); }
+    .kpi-trend {
+      margin-top: 3px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 15px;
+      color: var(--muted-ink);
+      min-height: 15px;
+    }
+    .kpi-trend.good { color: #e4e4e7; }
+    .kpi-trend.warn { color: var(--on-warning-tint); }
+
+    /* Money Flow & Pockets Topology Card */
+    .flow-dedup-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--r-full);
+      border: 1px solid var(--hairline-strong);
+      background: var(--surface-subtle);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-soft);
+      white-space: nowrap;
+    }
+    .flow-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+    .flow-col-wide {
+      grid-column: 1 / -1;
+    }
+    .flow-col {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px;
+      border-radius: var(--r-md);
+      border: 1px solid var(--hairline);
+      background: var(--surface-inset);
+      min-width: 0;
+    }
+    .flow-col-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--hairline);
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted-ink);
+    }
+    .flow-node {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 9px 10px;
+      border-radius: var(--r);
+      border: 1px solid var(--hairline);
+      background: var(--surface);
+      cursor: pointer;
+      transition: border-color 110ms ease-out, background-color 110ms ease-out;
+    }
+    .flow-node:hover { border-color: var(--hairline-strong); background: var(--surface-subtle); }
+    .flow-node-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+    .flow-node-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .flow-node-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted-ink);
+    }
+    .flow-node-stats strong { color: var(--ink); font-weight: 600; }
+    .flow-corridor {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      padding: 8px 12px;
+      border-radius: var(--r);
+      border: 1px solid var(--hairline);
+      background: var(--surface);
+    }
+    .flow-corridor-route {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      min-width: 0;
+      flex: 1 1 240px;
+    }
+    .flow-corridor-end {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .flow-corridor-arrow {
+      color: var(--muted-ink);
+      flex-shrink: 0;
+      font-family: var(--font-mono);
+    }
+    .flow-corridor-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted-ink);
+      flex-shrink: 0;
+    }
+    .flow-kind-tag {
+      padding: 2px 7px;
+      border-radius: 4px;
+      border: 1px solid var(--hairline-strong);
+      background: var(--surface-subtle);
+      color: var(--ink-soft);
+      font-size: 10px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .movers-strip {
+      padding-top: 12px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .mover-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: var(--r);
+      border: 1px solid var(--hairline);
+      background: var(--surface-subtle);
+      font-size: 12px;
+      color: var(--ink-soft);
+      cursor: pointer;
+    }
+    .mover-chip:hover { border-color: var(--hairline-strong); color: var(--ink); }
+    .mover-delta { font-family: var(--font-mono); font-size: 11px; font-weight: 600; }
+    .mover-delta.up { color: var(--on-warning-tint); }
+    .mover-delta.down { color: var(--ink); }
+    @media (max-width: 960px) {
+      .flow-grid { grid-template-columns: 1fr; }
+    }
 
     .chart-legend {
       display: inline-flex;
@@ -3033,6 +3516,8 @@ export function renderWizardHtml(params: {
             <div class="ccy-legend tabular" id="ccyLegend"></div>
           </div>
 
+          <div class="role-split hidden tabular" id="roleSplitSection" aria-label="Net worth by account role"></div>
+
           <div class="entity-split hidden tabular" id="entitySplitBar"></div>
           <div class="ledger-context-note hidden" id="ledgerContextNote">
             ${iconSpan("smart_toy")}
@@ -3052,26 +3537,23 @@ export function renderWizardHtml(params: {
         <!-- Accounts + recent activity -->
         <div class="ov-grid">
           <div class="card-flush">
-            <div class="card-head">
-              <h2>Accounts</h2>
-              <span class="head-note tabular" id="accountsSummary"></span>
+            <div class="card-head" style="flex-wrap:wrap;gap:8px">
+              <div style="display:flex;align-items:baseline;gap:10px;min-width:0">
+                <h2>Accounts</h2>
+                <span class="head-note tabular" id="accountsSummary"></span>
+              </div>
+              <div class="acc-toolbar">
+                <div class="acc-view-seg" id="accViewSeg" role="tablist" aria-label="Group accounts">
+                  <button type="button" role="tab" aria-selected="true" class="active" data-acc-view="bank">By bank</button>
+                  <button type="button" role="tab" aria-selected="false" data-acc-view="role">By role</button>
+                </div>
+                <button type="button" class="btn btn-sm hidden" id="accEmptyToggleBtn">Show empty</button>
+              </div>
             </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Account</th>
-                    <th class="col-hide-sm">Entity</th>
-                    <th class="num">Balance</th>
-                    <th class="num col-hide-sm" id="accBaseTh">In base</th>
-                    <th class="num col-hide-md">Share</th>
-                  </tr>
-                </thead>
-                <tbody id="accountsTbody">
-                  <tr><td colspan="5" class="body-sm">No accounts yet.</td></tr>
-                </tbody>
-              </table>
+            <div id="accountsGroupedList">
+              <div class="act-empty">No accounts yet.</div>
             </div>
+            <div class="acc-hidden-bar hidden" id="accountsHiddenWrap"></div>
           </div>
 
           <div class="card-flush">
@@ -3298,18 +3780,22 @@ export function renderWizardHtml(params: {
             <div>
               <div class="ledger-lbl">Total inflow</div>
               <div class="kpi-val-lg" id="repKpiInflow">+0.00 RON</div>
+              <div class="kpi-trend" id="repTrendInflow"></div>
             </div>
             <div>
               <div class="ledger-lbl">Total outflow</div>
               <div class="kpi-val-lg muted" id="repKpiOutflow">-0.00 RON</div>
+              <div class="kpi-trend" id="repTrendOutflow"></div>
             </div>
             <div>
               <div class="ledger-lbl">Net cashflow</div>
               <div class="kpi-val-lg" id="repKpiNet">0.00 RON</div>
+              <div class="kpi-trend" id="repTrendNet"></div>
             </div>
             <div>
               <div class="ledger-lbl">Savings / margin</div>
               <div class="kpi-val-lg" id="repKpiRate">-</div>
+              <div class="kpi-trend" id="repTrendRate"></div>
             </div>
           </div>
 
@@ -3366,6 +3852,19 @@ export function renderWizardHtml(params: {
             <div class="chart-readout-pill tabular" id="repChartReadout">Hover a month · click to inspect</div>
           </div>
           <div class="chart-wrap" id="repChartWrap"></div>
+        </div>
+
+        <!-- Money Flow, Hubs & Pockets Topology (Deduplicated Internal Transfers) -->
+        <div class="card" id="repMoneyFlowCard">
+          <div class="row-between" style="flex-wrap:wrap;gap:10px">
+            <div>
+              <h2>Money flow &amp; pockets</h2>
+              <span class="body-sm">Primary hubs, deduplicated FX &amp; pocket corridors, and savings/loan allocations</span>
+            </div>
+            <span class="flow-dedup-pill tabular" id="repDedupBadge">0 internal movements deduplicated</span>
+          </div>
+          <div class="flow-grid" id="repMoneyFlowGrid"></div>
+          <div class="movers-strip hidden" id="repMoversStrip"></div>
         </div>
 
         <!-- Spending by Category & Top Merchants (Stitch Ranked Style) -->
@@ -3495,6 +3994,10 @@ export function renderWizardHtml(params: {
     let selectedEntityFilter = "all";
     let selectedNewEntityColor = "#27272A";
     let editingEntityId = null;
+    let accViewMode = "bank";
+    let showEmptyAccounts = false;
+    let showHiddenAccounts = false;
+    let editingAccountId = null;
     let activeStep = "key";
     let selectedAutoSyncPreset = "2x";
     let latestMintedSecret = null;
@@ -4315,52 +4818,39 @@ export function renderWizardHtml(params: {
         splitEl.classList.add("hidden");
       }
 
-      const accCurrencies = new Set(overview.accounts.map((a) => a.currency)).size;
-      $("accountsSummary").textContent = overview.accounts.length === 0
-        ? ""
-        : overview.accounts.length + (overview.accounts.length === 1 ? " account · " : " accounts · ") + accCurrencies + (accCurrencies === 1 ? " currency" : " currencies");
-      $("accBaseTh").textContent = "In " + base;
-      $("activityScope").textContent = scopeLabel === "All" ? "" : scopeLabel;
-      const accBody = $("accountsTbody");
-      if (overview.accounts.length === 0) {
-        const emptyMsg = selectedEntityFilter === "all"
-          ? "No accounts yet."
-          : "No accounts linked to " + escapeHtml(scopeLabel) + " yet. Link accounts from All or connect a bank.";
-        accBody.innerHTML = '<tr><td colspan="5" class="body-sm">' + emptyMsg + '</td></tr>';
-      } else {
-        const nwAbs = Math.abs(Number(overview.netWorthBase || 0));
-        accBody.innerHTML = overview.accounts.map((a) => {
-          const share = nwAbs > 0 && a.balanceBase !== null && a.balanceBase !== undefined
-            ? ((Number(a.balanceBase) / nwAbs) * 100).toFixed(1) + "%"
-            : "—";
-          return '<tr>' +
-            '<td><div class="bank-cell">' + renderBankLogo(a.bankName, "", null, "sm") +
-              '<div style="min-width:0"><div class="title-md">' + escapeHtml(a.alias) + '</div>' +
-              '<div class="acc-sub">' + escapeHtml(a.maskedAccount) + ' · ' + escapeHtml(a.bankName) + '</div></div></div></td>' +
-            '<td class="col-hide-sm">' + buildEntitySelect("data-assign-account", a.id, a.entityId || "personal", a.entityColor) + '</td>' +
-            '<td class="num tabular" style="font-weight:600">' + fmtNumSafe(a.balance, a.currency) + '</td>' +
-            '<td class="num tabular col-hide-sm" style="color:var(--muted-ink)">' + fmtNumSafe(a.balanceBase, "").trim() + '</td>' +
-            '<td class="num mono tabular col-hide-md" style="color:var(--muted-ink)">' + share + '</td>' +
-          '</tr>';
-        }).join("");
-
-        accBody.querySelectorAll("[data-assign-account]").forEach((sel) => {
-          sel.addEventListener("change", async () => {
-            sel.disabled = true;
-            try {
-              const res = await api("POST", "/api/accounts/assign", {
-                accountId: sel.dataset.assignAccount,
-                entityId: sel.value,
-              });
-              showToast("Account linked", "Assigned to " + res.entityName, "ok");
-              await refreshStatus();
-            } catch (e) {
-              showToast("Link failed", e.message, "err");
-              await refreshStatus();
+      const roleSec = $("roleSplitSection");
+      const roleRows = (overview.byRole || []).filter((r) => r.accountCount > 0);
+      if (roleRows.length > 0 && (roleRows.length > 1 || Math.abs(Number(overview.netWorthBase || 0)) > 0.01)) {
+        roleSec.classList.remove("hidden");
+        roleSec.innerHTML = roleRows.map((r) =>
+          '<button type="button" class="role-chip" data-jump-role="' + escapeHtml(r.role) + '">' +
+            '<span class="role-chip-top"><span>' + escapeHtml(r.label) + '</span><span class="mono">' + r.sharePct + '%</span></span>' +
+            '<span class="role-chip-val">' + fmtNumSafe(r.balanceBase, base) + '</span>' +
+            '<span class="role-chip-meta">' + r.accountCount + (r.accountCount === 1 ? ' account' : ' accounts') + '</span>' +
+          '</button>'
+        ).join("");
+        roleSec.querySelectorAll("[data-jump-role]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            accViewMode = "role";
+            syncAccViewButtons();
+            if (appState?.overview) {
+              renderAccountsPanel(appState.overview, base, appState.entities || [], scopeLabel);
             }
           });
         });
+      } else {
+        roleSec.classList.add("hidden");
       }
+
+      const accCurrencies = new Set(overview.accounts.map((a) => a.currency)).size;
+      const bankCount = new Set(overview.accounts.map((a) => a.bankName)).size;
+      $("accountsSummary").textContent = overview.accounts.length === 0
+        ? ""
+        : overview.accounts.length + (overview.accounts.length === 1 ? " account" : " accounts") +
+          " · " + bankCount + (bankCount === 1 ? " bank" : " banks") +
+          " · " + accCurrencies + (accCurrencies === 1 ? " ccy" : " ccys");
+      $("activityScope").textContent = scopeLabel === "All" ? "" : scopeLabel;
+      renderAccountsPanel(overview, base, entities, scopeLabel);
 
       const hasMock = connections.some((c) => c.provider === "mock");
       const demoBtn = $("demoToggleBtn");
@@ -4373,6 +4863,363 @@ export function renderWizardHtml(params: {
       renderSharedEntityBars(entities, businesses, allCount, bizCount);
       syncTxAccountOptions(overview.accounts || []);
       syncBudgetEntityOptions(entities);
+    }
+
+    const ACC_ROLE_CFG = {
+      checking:   { short: "Checking",  group: "Checking & flow",      order: 1 },
+      pocket:     { short: "Pocket",    group: "Pockets & bills",      order: 2 },
+      savings:    { short: "Savings",   group: "Savings & vaults",     order: 3 },
+      investment: { short: "Portfolio", group: "Portfolios & invest",  order: 4 },
+      card:       { short: "Card",      group: "Cards",                order: 5 },
+      loan:       { short: "Loan",      group: "Loans & debt",         order: 6 },
+      other:      { short: "Other",     group: "Other",                order: 7 },
+    };
+
+    function syncAccViewButtons() {
+      document.querySelectorAll("#accViewSeg [data-acc-view]").forEach((btn) => {
+        const active = btn.dataset.accView === accViewMode;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-selected", active ? "true" : "false");
+      });
+    }
+
+    function renderAccountRowHtml(a, base, nwAbs, entities, showBankLogo) {
+      const roleInfo = ACC_ROLE_CFG[a.accountType] || ACC_ROLE_CFG.other;
+      const isEditing = editingAccountId === a.id;
+      const share = nwAbs > 0 && a.includeInNetWorth && a.balanceBase !== null && a.balanceBase !== undefined
+        ? ((Number(a.balanceBase) / nwAbs) * 100).toFixed(1) + "%"
+        : "-";
+      const sameCcy = String(a.currency || "").toUpperCase() === String(base || "").toUpperCase();
+      const subParts = [
+        a.maskedAccount,
+        a.currency,
+        (a.txCount || 0) + " tx",
+        showBankLogo ? a.bankName : null,
+        !a.includeInNetWorth ? "excl. net worth" : null,
+      ].filter(Boolean);
+
+      const primaryBadge = a.isPrimary
+        ? '<span class="acc-role-pill primary">Primary hub</span>'
+        : (a.isSuggestedPrimary && a.accountType === "checking"
+            ? '<button type="button" class="acc-pin-btn" data-pin-primary="' + escapeHtml(a.id) + '" title="Pin as main cashflow hub">Set primary</button>'
+            : "");
+
+      const rolePill = '<span class="acc-role-pill ' + escapeHtml(a.accountType) + '">' + escapeHtml(roleInfo.short) + '</span>';
+      const entityPill = entities.length > 1
+        ? '<span class="acc-role-pill" title="Entity"><span class="entity-dot" style="background:' + escapeHtml(a.entityColor || "#71717A") + '"></span>' + escapeHtml(a.entityName || "Personal") + '</span>'
+        : "";
+
+      const baseLine = !sameCcy && a.balanceBase !== null && a.balanceBase !== undefined
+        ? fmtNumSafe(a.balanceBase, base) + (share !== "-" ? " · " + share : "")
+        : (share !== "-" ? share + " of net worth" : (a.isEmpty ? "idle" : ""));
+
+      let drawerHtml = "";
+      if (isEditing) {
+        const roleOpts = [
+          ["checking", "Checking (main flow)"],
+          ["pocket", "Pocket / Bills"],
+          ["savings", "Savings / Vault"],
+          ["investment", "Portfolio / Invest"],
+          ["card", "Credit / Card"],
+          ["loan", "Loan / Debt"],
+          ["other", "Other"],
+        ].map(([val, lbl]) =>
+          '<option value="' + val + '"' + (a.accountType === val ? " selected" : "") + '>' + lbl + '</option>'
+        ).join("");
+        const entOpts = entities.map((e) =>
+          '<option value="' + escapeHtml(e.id) + '"' + (a.entityId === e.id ? " selected" : "") + '>' + escapeHtml(e.name) + '</option>'
+        ).join("");
+
+        drawerHtml =
+          '<form class="acc-edit-drawer" data-acc-edit-form="' + escapeHtml(a.id) + '">' +
+            '<div class="acc-edit-grid">' +
+              '<label class="field">' +
+                '<span class="label-sm">Display name</span>' +
+                '<input type="text" name="alias" maxlength="80" required value="' + escapeHtml(a.alias) + '" />' +
+              '</label>' +
+              '<label class="field">' +
+                '<span class="label-sm">Account role</span>' +
+                '<select name="accountType">' + roleOpts + '</select>' +
+              '</label>' +
+              '<label class="field">' +
+                '<span class="label-sm">Entity</span>' +
+                '<select name="entityId">' + entOpts + '</select>' +
+              '</label>' +
+            '</div>' +
+            '<label class="field">' +
+              '<span class="label-sm">Purpose note (visible to you &amp; AI agents)</span>' +
+              '<input type="text" name="notes" maxlength="300" placeholder="e.g. Main salary & daily flow, or Pocket for monthly bank loan..." value="' + escapeHtml(a.notes || "") + '" />' +
+            '</label>' +
+            '<div class="acc-edit-checks">' +
+              '<label><input type="checkbox" name="isPrimary"' + (a.isPrimary ? " checked" : "") + ' /><span>Primary cashflow hub</span></label>' +
+              '<label><input type="checkbox" name="includeInNetWorth"' + (a.includeInNetWorth ? " checked" : "") + ' /><span>Count in Net Worth</span></label>' +
+              '<label><input type="checkbox" name="hidden" /><span>Hide account</span></label>' +
+            '</div>' +
+            '<div class="row-between" style="flex-wrap:wrap;gap:8px">' +
+              '<button type="button" class="btn btn-sm" data-acc-view-tx="' + escapeHtml(a.id) + '">' + uiIcon("receipt_long", "", "font-size:14px") + '<span>View transactions</span></button>' +
+              '<div style="display:flex;align-items:center;gap:8px">' +
+                '<button type="button" class="btn btn-sm" data-acc-edit-cancel>Cancel</button>' +
+                '<button type="submit" class="btn btn-sm btn-obsidian">Save changes</button>' +
+              '</div>' +
+            '</div>' +
+          '</form>';
+      }
+
+      return '<div class="acc-row-wrap">' +
+        '<div class="acc-row' + (a.isEmpty ? " is-empty" : "") + '">' +
+          '<div class="acc-row-main">' +
+            (showBankLogo ? renderBankLogo(a.bankName, "", null, "sm") : "") +
+            '<div class="acc-row-info">' +
+              '<div class="acc-name-line">' +
+                '<span class="title-md">' + escapeHtml(a.alias) + '</span>' +
+                primaryBadge +
+                rolePill +
+                entityPill +
+              '</div>' +
+              '<div class="acc-sub">' + escapeHtml(subParts.join(" · ")) + '</div>' +
+              (a.notes ? '<div class="acc-note-txt">' + escapeHtml(a.notes) + '</div>' : "") +
+            '</div>' +
+          '</div>' +
+          '<div class="acc-row-right">' +
+            '<div class="acc-bal-col tabular">' +
+              '<div class="acc-bal-native">' + fmtNumSafe(a.balance, a.currency) + '</div>' +
+              (baseLine ? '<div class="acc-bal-base">' + escapeHtml(baseLine) + '</div>' : "") +
+            '</div>' +
+            '<button type="button" class="acc-icon-btn' + (isEditing ? " active" : "") + '" data-acc-edit-toggle="' + escapeHtml(a.id) + '" aria-label="Edit account settings" title="Configure role, hub & notes">' +
+              uiIcon("edit") +
+            '</button>' +
+          '</div>' +
+        '</div>' +
+        drawerHtml +
+      '</div>';
+    }
+
+    function renderAccountsPanel(overview, base, entities, scopeLabel) {
+      syncAccViewButtons();
+      const wrap = $("accountsGroupedList");
+      const hiddenWrap = $("accountsHiddenWrap");
+      const emptyBtn = $("accEmptyToggleBtn");
+      const allVisible = overview.accounts || [];
+      const hiddenAccounts = overview.hiddenAccounts || [];
+      const nwAbs = Math.abs(Number(overview.netWorthBase || 0));
+
+      const emptyCount = allVisible.filter((a) => a.isEmpty).length;
+      const activeCount = allVisible.length - emptyCount;
+      if (emptyCount > 0 && activeCount > 0) {
+        emptyBtn.classList.remove("hidden");
+        emptyBtn.textContent = showEmptyAccounts
+          ? "Hide " + emptyCount + " empty"
+          : "Show " + emptyCount + " empty";
+      } else {
+        emptyBtn.classList.add("hidden");
+      }
+
+      const list = (emptyCount > 0 && activeCount > 0 && !showEmptyAccounts)
+        ? allVisible.filter((a) => !a.isEmpty)
+        : allVisible;
+
+      const sortAccounts = (arr) => arr.slice().sort((a, b) => {
+        if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+        if (a.isSuggestedPrimary !== b.isSuggestedPrimary) return a.isSuggestedPrimary ? -1 : 1;
+        const oa = (ACC_ROLE_CFG[a.accountType] || ACC_ROLE_CFG.other).order;
+        const ob = (ACC_ROLE_CFG[b.accountType] || ACC_ROLE_CFG.other).order;
+        if (oa !== ob) return oa - ob;
+        const txDiff = (b.txCount || 0) - (a.txCount || 0);
+        if (txDiff !== 0) return txDiff;
+        return Math.abs(b.balanceBase || 0) - Math.abs(a.balanceBase || 0);
+      });
+
+      if (allVisible.length === 0) {
+        const emptyMsg = selectedEntityFilter === "all"
+          ? "No accounts yet."
+          : "No accounts linked to " + escapeHtml(scopeLabel) + " yet. Link accounts from All or connect a bank.";
+        wrap.innerHTML = '<div class="act-empty">' + emptyMsg + '</div>';
+      } else if (accViewMode === "role") {
+        const byRoleMap = new Map();
+        for (const a of list) {
+          const key = ACC_ROLE_CFG[a.accountType] ? a.accountType : "other";
+          const g = byRoleMap.get(key) || [];
+          g.push(a);
+          byRoleMap.set(key, g);
+        }
+        const groups = Array.from(byRoleMap.entries()).sort((a, b) =>
+          (ACC_ROLE_CFG[a[0]]?.order || 99) - (ACC_ROLE_CFG[b[0]]?.order || 99)
+        );
+        wrap.innerHTML = groups.map(([roleKey, items]) => {
+          const meta = ACC_ROLE_CFG[roleKey] || ACC_ROLE_CFG.other;
+          const subtotal = items.reduce((s, x) => s + (x.includeInNetWorth && x.balanceBase !== null ? Number(x.balanceBase) : 0), 0);
+          const ccys = Array.from(new Set(items.map((x) => x.currency))).sort();
+          const share = nwAbs > 0 ? ((subtotal / nwAbs) * 100).toFixed(1) + "%" : "-";
+          return '<div class="acc-group">' +
+            '<div class="acc-group-head">' +
+              '<div class="acc-group-left">' +
+                '<span class="acc-group-title">' + escapeHtml(meta.group) + '</span>' +
+                '<span class="acc-ccy-list">' + ccys.map((c) => '<span class="acc-ccy-chip">' + escapeHtml(c) + '</span>').join("") + '</span>' +
+              '</div>' +
+              '<div class="acc-group-right tabular">' +
+                '<span>' + items.length + (items.length === 1 ? ' acct' : ' accts') + '</span>' +
+                '<span class="acc-group-total">' + fmtNumSafe(subtotal, base) + '</span>' +
+                '<span class="mono">' + share + '</span>' +
+              '</div>' +
+            '</div>' +
+            sortAccounts(items).map((a) => renderAccountRowHtml(a, base, nwAbs, entities, true)).join("") +
+          '</div>';
+        }).join("");
+      } else {
+        // Grouped by Bank (clear separation across Revolut, BT, ING, Wise, etc.)
+        const byBankMap = new Map();
+        for (const a of list) {
+          const g = byBankMap.get(a.bankName) || [];
+          g.push(a);
+          byBankMap.set(a.bankName, g);
+        }
+        const groups = Array.from(byBankMap.entries()).sort((a, b) => {
+          const ap = a[1].some((x) => x.isPrimary || x.isSuggestedPrimary);
+          const bp = b[1].some((x) => x.isPrimary || x.isSuggestedPrimary);
+          if (ap !== bp) return ap ? -1 : 1;
+          const at = a[1].reduce((s, x) => s + Math.abs(x.balanceBase || 0), 0);
+          const bt = b[1].reduce((s, x) => s + Math.abs(x.balanceBase || 0), 0);
+          return bt - at;
+        });
+
+        wrap.innerHTML = groups.map(([bankName, items]) => {
+          const subtotal = items.reduce((s, x) => s + (x.includeInNetWorth && x.balanceBase !== null ? Number(x.balanceBase) : 0), 0);
+          const ccys = Array.from(new Set(items.map((x) => x.currency))).sort();
+          const bucketCnt = items.filter((x) => x.accountType === "pocket" || x.accountType === "savings" || x.accountType === "loan" || x.accountType === "investment").length;
+          const metaNote = items.length + (items.length === 1 ? " acct" : " accts") + (bucketCnt > 0 ? " · " + bucketCnt + " pockets/vaults" : "");
+          return '<div class="acc-group">' +
+            '<div class="acc-group-head">' +
+              '<div class="acc-group-left">' +
+                renderBankLogo(bankName, "", null, "sm") +
+                '<span class="acc-group-title">' + escapeHtml(bankName) + '</span>' +
+                '<span class="acc-ccy-list">' + ccys.map((c) => '<span class="acc-ccy-chip">' + escapeHtml(c) + '</span>').join("") + '</span>' +
+              '</div>' +
+              '<div class="acc-group-right tabular">' +
+                '<span class="col-hide-sm">' + escapeHtml(metaNote) + '</span>' +
+                '<span class="acc-group-total">' + fmtNumSafe(subtotal, base) + '</span>' +
+              '</div>' +
+            '</div>' +
+            sortAccounts(items).map((a) => renderAccountRowHtml(a, base, nwAbs, entities, false)).join("") +
+          '</div>';
+        }).join("");
+      }
+
+      // Bind inline account actions
+      wrap.querySelectorAll("[data-pin-primary]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          btn.disabled = true;
+          try {
+            await api("POST", "/api/accounts/update", {
+              accountId: btn.dataset.pinPrimary,
+              isPrimary: true,
+            });
+            showToast("Primary hub pinned", "Main cashflow account marked", "ok");
+            await refreshStatus();
+          } catch (e) {
+            showToast("Update failed", e.message, "err");
+            btn.disabled = false;
+          }
+        });
+      });
+
+      wrap.querySelectorAll("[data-acc-edit-toggle]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.accEditToggle;
+          editingAccountId = editingAccountId === id ? null : id;
+          renderAccountsPanel(overview, base, entities, scopeLabel);
+        });
+      });
+
+      wrap.querySelectorAll("[data-acc-edit-cancel]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          editingAccountId = null;
+          renderAccountsPanel(overview, base, entities, scopeLabel);
+        });
+      });
+
+      wrap.querySelectorAll("[data-acc-view-tx]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          jumpToTransactions({ accountId: btn.dataset.accViewTx, includeTransfers: true });
+        });
+      });
+
+      wrap.querySelectorAll("[data-acc-edit-form]").forEach((form) => {
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const accountId = form.dataset.accEditForm;
+          const submitBtn = form.querySelector('button[type="submit"]');
+          if (submitBtn) submitBtn.disabled = true;
+          try {
+            const fd = new FormData(form);
+            await api("POST", "/api/accounts/update", {
+              accountId,
+              alias: String(fd.get("alias") || "").trim(),
+              accountType: String(fd.get("accountType") || "checking"),
+              entityId: String(fd.get("entityId") || "personal"),
+              notes: String(fd.get("notes") || "").trim() || null,
+              isPrimary: form.querySelector('input[name="isPrimary"]')?.checked ?? false,
+              includeInNetWorth: form.querySelector('input[name="includeInNetWorth"]')?.checked ?? true,
+              hidden: form.querySelector('input[name="hidden"]')?.checked ?? false,
+            });
+            editingAccountId = null;
+            showToast("Account saved", "Role, balance sheet & AI context updated", "ok");
+            await refreshStatus();
+          } catch (err) {
+            showToast("Save failed", err.message, "err");
+            if (submitBtn) submitBtn.disabled = false;
+          }
+        });
+      });
+
+      // Hidden accounts footer bar
+      if (hiddenAccounts.length > 0) {
+        hiddenWrap.classList.remove("hidden");
+        hiddenWrap.innerHTML =
+          '<button type="button" class="acc-hidden-toggle" id="toggleHiddenAccBtn">' +
+            '<span>' + hiddenAccounts.length + (hiddenAccounts.length === 1 ? ' hidden account' : ' hidden accounts') + '</span>' +
+            '<span>' + (showHiddenAccounts ? 'Hide list' : 'Show') + '</span>' +
+          '</button>' +
+          (showHiddenAccounts
+            ? '<div class="acc-hidden-list">' + hiddenAccounts.map((h) =>
+                '<div class="acc-row is-empty">' +
+                  '<div class="acc-row-main">' +
+                    renderBankLogo(h.bankName, "", null, "sm") +
+                    '<div class="acc-row-info">' +
+                      '<div class="acc-name-line"><span class="title-md">' + escapeHtml(h.alias) + '</span><span class="acc-role-pill">' + escapeHtml((ACC_ROLE_CFG[h.accountType] || ACC_ROLE_CFG.other).short) + '</span></div>' +
+                      '<div class="acc-sub">' + escapeHtml(h.bankName + ' · ' + h.currency + ' · ' + (h.txCount || 0) + ' tx') + '</div>' +
+                    '</div>' +
+                  '</div>' +
+                  '<div class="acc-row-right">' +
+                    '<span class="acc-bal-base tabular">' + fmtNumSafe(h.balance, h.currency) + '</span>' +
+                    '<button type="button" class="btn btn-sm" data-restore-account="' + escapeHtml(h.id) + '">Restore</button>' +
+                  '</div>' +
+                '</div>'
+              ).join("") + '</div>'
+            : "");
+        $("toggleHiddenAccBtn")?.addEventListener("click", () => {
+          showHiddenAccounts = !showHiddenAccounts;
+          renderAccountsPanel(overview, base, entities, scopeLabel);
+        });
+        hiddenWrap.querySelectorAll("[data-restore-account]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            btn.disabled = true;
+            try {
+              await api("POST", "/api/accounts/update", {
+                accountId: btn.dataset.restoreAccount,
+                hidden: false,
+              });
+              showToast("Account restored", "Visible in balance sheet & flows again", "ok");
+              await refreshStatus();
+            } catch (err) {
+              showToast("Restore failed", err.message, "err");
+              btn.disabled = false;
+            }
+          });
+        });
+      } else {
+        hiddenWrap.classList.add("hidden");
+        hiddenWrap.innerHTML = "";
+      }
     }
 
     function renderSharedEntityBars(entities, businesses, allCount, bizCount) {
@@ -5978,9 +6825,9 @@ export function renderWizardHtml(params: {
 
     function jumpToTransactions(opts) {
       $("txSearchInput").value = opts.search || "";
-      $("txAccountFilter").value = "";
+      $("txAccountFilter").value = opts.accountId || "";
       $("txDirectionFilter").value = opts.direction || "";
-      $("txHideTransfersCheck").checked = true;
+      $("txHideTransfersCheck").checked = opts.includeTransfers ? false : true;
       txState.onlyUncategorized = Boolean(opts.onlyUncategorized);
       $("txCategoryFilter").value = opts.onlyUncategorized ? "__uncat__" : (opts.category || "");
       if (opts.dateFrom || opts.dateTo) {
@@ -6155,6 +7002,31 @@ export function renderWizardHtml(params: {
       $("repKpiNet").innerHTML = fmtNumHtml(Math.abs(net), base, net > 0 ? "+" : net < 0 ? "-" : "");
       $("repKpiRate").textContent = cf.totals.savingsRatePct !== null ? cf.totals.savingsRatePct + "%" : "-";
 
+      // MoM Trend lines right under the 4 KPIs
+      const tr = cf.trends || {};
+      const fmtPct = (v) => (v === null || v === undefined ? null : (v > 0 ? "+" : "") + v + "%");
+      const prevShort = tr.previousMonth ? fmtShortMonth(tr.previousMonth) : "";
+      const setTrend = (id, text, cls) => {
+        const el = $(id);
+        if (!el) return;
+        el.textContent = text || "";
+        el.className = "kpi-trend" + (cls ? " " + cls : "");
+      };
+      if (tr.hasComparison) {
+        const inP = fmtPct(tr.incomeChangePct);
+        const outP = fmtPct(tr.expensesChangePct);
+        setTrend("repTrendInflow", inP ? inP + " vs " + prevShort : "avg " + fmtNumSafe(tr.avgMonthlyIncomeBase, base) + "/mo", tr.incomeChangePct > 0 ? "good" : "");
+        setTrend("repTrendOutflow", outP ? outP + " vs " + prevShort : "avg " + fmtNumSafe(tr.avgMonthlyExpensesBase, base) + "/mo", tr.expensesChangePct > 10 ? "warn" : "");
+        const netSign = (tr.netDeltaBase || 0) >= 0 ? "+" : "";
+        setTrend("repTrendNet", netSign + fmtNumSafe(tr.netDeltaBase || 0, base) + " vs " + prevShort, (tr.netDeltaBase || 0) >= 0 ? "good" : "warn");
+        setTrend("repTrendRate", tr.savingsRateDeltaPts !== null && tr.savingsRateDeltaPts !== undefined ? ((tr.savingsRateDeltaPts >= 0 ? "+" : "") + tr.savingsRateDeltaPts + " pts vs " + prevShort) : ("trend: " + (tr.spendingDirection || "stable")), "");
+      } else {
+        setTrend("repTrendInflow", "avg " + fmtNumSafe(tr.avgMonthlyIncomeBase || totalIn, base) + "/mo", "");
+        setTrend("repTrendOutflow", "avg " + fmtNumSafe(tr.avgMonthlyExpensesBase || totalOut, base) + "/mo", "");
+        setTrend("repTrendNet", "", "");
+        setTrend("repTrendRate", "", "");
+      }
+
       // Inflow vs Outflow Monochrome Ratio Bar (Stitch)
       const totalFlow = totalIn + totalOut;
       const ratioSec = $("repRatioSection");
@@ -6210,6 +7082,9 @@ export function renderWizardHtml(params: {
 
       // Monthly Cashflow Chart
       renderCashflowChart(cf.monthly || [], base);
+
+      // Money Flow, Primary Hubs, Corridors & Pockets Topology
+      renderMoneyFlow(data.moneyFlow, cf.trends, cf.period, base);
 
       // Spending by category
       $("repCatTotalLabel").textContent = totalOut > 0 ? "-" + fmtNum(totalOut, base) : "No spend";
@@ -6369,6 +7244,167 @@ export function renderWizardHtml(params: {
       q.set("format", "markdown");
       triggerDownload("/api/export?" + q.toString(), "bilan-report.md", "Exporting Markdown", "Accounting report downloaded");
     });
+
+    const CORRIDOR_KIND_LBL = {
+      fx_exchange: "FX exchange",
+      pocket_funding: "To pocket",
+      loan_funding: "Loan pocket",
+      savings_allocation: "To savings",
+      investment_funding: "To portfolio",
+      pocket_return: "Returned",
+      bank_transfer: "Internal",
+    };
+
+    function renderMoneyFlow(mf, trends, period, base) {
+      const card = $("repMoneyFlowCard");
+      const grid = $("repMoneyFlowGrid");
+      const badge = $("repDedupBadge");
+      const moversEl = $("repMoversStrip");
+      if (!card || !grid) return;
+
+      if (!mf) {
+        card.classList.add("hidden");
+        return;
+      }
+      card.classList.remove("hidden");
+
+      const dedup = mf.deduplication || {};
+      const paired = dedup.pairedMovements || 0;
+      const manualLegs = dedup.manualInternalLegs || 0;
+      const excludedVol = Number((dedup.pairedVolumeBase || 0) + (dedup.manualInternalVolumeBase || 0));
+      if (paired > 0 || manualLegs > 0) {
+        badge.textContent = (paired > 0 ? paired + " internal flows" : manualLegs + " internal legs") +
+          " (" + fmtNumSafe(excludedVol, base) + ") deduplicated · 0 double-counted";
+      } else {
+        badge.textContent = "0 internal transfers in period · clean external cashflow";
+      }
+
+      const hubs = mf.hubs || [];
+      const corridors = mf.corridors || [];
+      const buckets = mf.buckets || [];
+
+      const hubsHtml = hubs.length === 0
+        ? '<div class="body-sm">Pin a primary checking account in Accounts to track your main cashflow hub.</div>'
+        : hubs.slice(0, 6).map((h) => {
+            const routedOut = Number(h.internalOutBase || 0);
+            const routedIn = Number(h.internalInBase || 0);
+            return '<div class="flow-node" data-flow-acc="' + escapeHtml(h.id) + '">' +
+              '<div class="flow-node-top">' +
+                '<div style="display:flex;align-items:center;gap:6px;min-width:0">' +
+                  renderBankLogo(h.bankName, "", null, "sm") +
+                  '<span class="flow-node-name">' + escapeHtml(h.alias) + '</span>' +
+                '</div>' +
+                (h.isPrimary ? '<span class="acc-role-pill primary">Primary</span>' : '<span class="acc-role-pill">' + escapeHtml(h.currency) + '</span>') +
+              '</div>' +
+              '<div class="flow-node-stats tabular">' +
+                '<span>In <strong>+' + fmtNumSafe(h.externalInflowBase, base) + '</strong></span>' +
+                '<span>Out <strong>-' + fmtNumSafe(h.externalOutflowBase, base) + '</strong></span>' +
+              '</div>' +
+              (routedOut > 0 || routedIn > 0
+                ? '<div class="flow-node-stats tabular"><span>Routed internally: +' + fmtNumSafe(routedIn, base) + ' / -' + fmtNumSafe(routedOut, base) + '</span></div>'
+                : '') +
+            '</div>';
+          }).join("");
+
+      const corridorsHtml = corridors.length === 0
+        ? '<div class="body-sm">No paired transfers between accounts in this period. Transfers between your currencies, banks, and pockets are matched automatically.</div>'
+        : corridors.slice(0, 8).map((c) => {
+            const kindLbl = CORRIDOR_KIND_LBL[c.kind] || "Internal";
+            const fxDetail = c.fromCurrency !== c.toCurrency
+              ? fmtNumSafe(c.nativeOut, c.fromCurrency) + " -> " + fmtNumSafe(c.nativeIn, c.toCurrency)
+              : fmtNumSafe(c.amountBase, base);
+            return '<div class="flow-corridor">' +
+              '<div class="flow-corridor-route">' +
+                '<span class="flow-corridor-end" title="' + escapeHtml(c.fromAlias) + '">' + escapeHtml(c.fromAlias) + '</span>' +
+                '<span class="flow-corridor-arrow">-&gt;</span>' +
+                '<span class="flow-corridor-end" title="' + escapeHtml(c.toAlias) + '">' + escapeHtml(c.toAlias) + '</span>' +
+              '</div>' +
+              '<div class="flow-corridor-meta tabular">' +
+                '<span class="flow-kind-tag">' + escapeHtml(kindLbl) + ' · ' + c.count + 'x</span>' +
+                '<strong style="color:var(--ink)">' + escapeHtml(fxDetail) + '</strong>' +
+              '</div>' +
+            '</div>';
+          }).join("");
+
+      const bucketsHtml = buckets.length === 0
+        ? '<div class="body-sm">Tag accounts as Pocket, Savings, Portfolio, or Loan in Accounts to track where your money is parked.</div>'
+        : buckets.slice(0, 8).map((b) => {
+            const roleLbl = (ACC_ROLE_CFG[b.accountType] || ACC_ROLE_CFG.other).short;
+            const stats = [];
+            if (b.fundedFromHubBase > 0) stats.push('Funded <strong>+' + fmtNumSafe(b.fundedFromHubBase, base) + '</strong>');
+            if (b.returnedToHubBase > 0) stats.push('Returned <strong>-' + fmtNumSafe(b.returnedToHubBase, base) + '</strong>');
+            if (b.spentDirectlyBase > 0) stats.push('Paid out <strong>-' + fmtNumSafe(b.spentDirectlyBase, base) + '</strong>');
+            return '<div class="flow-node" data-flow-acc="' + escapeHtml(b.id) + '">' +
+              '<div class="flow-node-top">' +
+                '<div style="display:flex;align-items:center;gap:6px;min-width:0">' +
+                  renderBankLogo(b.bankName, "", null, "sm") +
+                  '<span class="flow-node-name">' + escapeHtml(b.alias) + '</span>' +
+                '</div>' +
+                '<span class="acc-role-pill ' + escapeHtml(b.accountType) + '">' + escapeHtml(roleLbl) + '</span>' +
+              '</div>' +
+              (stats.length > 0 ? '<div class="flow-node-stats tabular">' + stats.join("") + '</div>' : '') +
+              '<div class="flow-node-stats tabular"><span>Current: <strong>' + fmtNumSafe(b.balance, b.currency) + '</strong></span>' + (b.notes ? '<span>· ' + escapeHtml(b.notes) + '</span>' : '') + '</div>' +
+            '</div>';
+          }).join("");
+
+      grid.innerHTML =
+        '<div class="flow-col">' +
+          '<div class="flow-col-head"><span>1. Flow hubs</span><span class="mono">' + hubs.length + '</span></div>' +
+          hubsHtml +
+        '</div>' +
+        '<div class="flow-col">' +
+          '<div class="flow-col-head"><span>2. Pockets, savings &amp; loans</span><span class="mono">' + buckets.length + '</span></div>' +
+          bucketsHtml +
+        '</div>' +
+        '<div class="flow-col flow-col-wide">' +
+          '<div class="flow-col-head"><span>3. Internal corridors (deduplicated)</span><span class="mono">' + corridors.length + '</span></div>' +
+          corridorsHtml +
+        '</div>';
+
+      grid.querySelectorAll("[data-flow-acc]").forEach((el) => {
+        const openAcc = () => {
+          jumpToTransactions({
+            accountId: el.dataset.flowAcc,
+            includeTransfers: true,
+            dateFrom: period?.dateFrom,
+            dateTo: period?.dateTo,
+          });
+        };
+        el.addEventListener("click", openAcc);
+        bindKeyboardClick(el, openAcc);
+      });
+
+      const movers = trends?.topCategoryMovers || [];
+      if (movers.length > 0 && trends?.previousMonth) {
+        moversEl.classList.remove("hidden");
+        moversEl.innerHTML =
+          '<span class="label-sm" style="margin-right:4px">MoM shifts vs ' + escapeHtml(fmtShortMonth(trends.previousMonth)) + ':</span>' +
+          movers.slice(0, 5).map((m) => {
+            const up = m.deltaBase > 0;
+            const sign = up ? "+" : "";
+            const pctStr = m.changePct !== null ? " (" + sign + m.changePct + "%)" : "";
+            return '<button type="button" class="mover-chip" data-mover-cat="' + escapeHtml(m.category) + '">' +
+              '<span>' + escapeHtml(m.category) + '</span>' +
+              '<span class="mover-delta ' + (up ? "up" : "down") + '">' + sign + fmtNumSafe(m.deltaBase, base) + pctStr + '</span>' +
+            '</button>';
+          }).join("");
+        moversEl.querySelectorAll("[data-mover-cat]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const cName = btn.dataset.moverCat;
+            jumpToTransactions({
+              category: cName === "Uncategorized" ? "" : cName,
+              onlyUncategorized: cName === "Uncategorized",
+              direction: "debit",
+              dateFrom: period?.dateFrom,
+              dateTo: period?.dateTo,
+            });
+          });
+        });
+      } else {
+        moversEl.classList.add("hidden");
+        moversEl.innerHTML = "";
+      }
+    }
 
     // Inline Budget Composer
     $("openBudgetComposerBtn").addEventListener("click", () => {
@@ -6569,6 +7605,25 @@ export function renderWizardHtml(params: {
       btn.addEventListener("click", () => {
         copyText(btn.dataset.prompt, "Prompt copied", btn.dataset.prompt);
       });
+    });
+
+    document.querySelectorAll("#accViewSeg [data-acc-view]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        accViewMode = btn.dataset.accView || "bank";
+        syncAccViewButtons();
+        if (appState?.overview) {
+          const base = appState.config?.baseCurrency || "RON";
+          renderAccountsPanel(appState.overview, base, appState.entities || [], appState.overview.entityScope?.label || "All");
+        }
+      });
+    });
+
+    $("accEmptyToggleBtn")?.addEventListener("click", () => {
+      showEmptyAccounts = !showEmptyAccounts;
+      if (appState?.overview) {
+        const base = appState.config?.baseCurrency || "RON";
+        renderAccountsPanel(appState.overview, base, appState.entities || [], appState.overview.entityScope?.label || "All");
+      }
     });
 
     // Boot

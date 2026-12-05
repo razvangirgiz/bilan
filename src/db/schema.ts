@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   balance REAL NOT NULL DEFAULT 0,
   available_balance REAL,
   balance_updated_at TEXT,
+  is_primary INTEGER NOT NULL DEFAULT 0,
+  notes TEXT,
   include_in_net_worth INTEGER NOT NULL DEFAULT 1,
   hidden INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,

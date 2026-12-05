@@ -46,6 +46,16 @@ type AccountWithEntityRow = AccountRow & {
   entity_country: string | null;
 };
 
+const ACCOUNT_ROLE_META: Record<string, { label: string; order: number }> = {
+  checking: { label: "Checking & flow", order: 1 },
+  pocket: { label: "Pockets & bills", order: 2 },
+  savings: { label: "Savings & vaults", order: 3 },
+  investment: { label: "Portfolios & invest", order: 4 },
+  card: { label: "Cards", order: 5 },
+  loan: { label: "Loans & debt", order: 6 },
+  other: { label: "Other", order: 7 },
+};
+
 export function getOverview(
   db: BankDatabase,
   fx: FxRateService,
@@ -53,14 +63,48 @@ export function getOverview(
   options: { entity?: string } = {}
 ) {
   const scope = buildEntityScope(db, options.entity);
-  const allAccounts = db.all<AccountWithEntityRow>(
+  const allAccountsWithHidden = db.all<AccountWithEntityRow>(
     `SELECT a.*, e.name AS entity_name, e.kind AS entity_kind,
             e.color AS entity_color, e.country AS entity_country
      FROM accounts a
      JOIN entities e ON e.id = a.entity_id
-     WHERE a.hidden = 0
-     ORDER BY a.bank_name ASC, a.alias ASC`
+     ORDER BY a.is_primary DESC, a.bank_name ASC, a.alias ASC`
   );
+  const allAccounts = allAccountsWithHidden.filter((a) => a.hidden === 0);
+  const allHiddenAccounts = allAccountsWithHidden.filter((a) => a.hidden !== 0);
+
+  const txCountRows = db.all<{ account_id: string; tx_count: number; last_tx_date: string | null }>(
+    `SELECT account_id, COUNT(*) AS tx_count, MAX(booking_date) AS last_tx_date
+     FROM transactions
+     GROUP BY account_id`
+  );
+  const txMetaByAccount = new Map(
+    txCountRows.map((r) => [r.account_id, { txCount: r.tx_count, lastTxDate: r.last_tx_date }])
+  );
+
+  // Suggest one primary flow hub per entity when the user has not pinned one manually yet
+  const entitiesWithExplicitPrimary = new Set(
+    allAccounts.filter((a) => a.is_primary === 1).map((a) => a.entity_id)
+  );
+  const suggestedPrimaryIds = new Set<string>();
+  const checkingByEntity = new Map<string, AccountWithEntityRow[]>();
+  for (const acc of allAccounts) {
+    if (acc.account_type !== "checking" || entitiesWithExplicitPrimary.has(acc.entity_id)) continue;
+    const list = checkingByEntity.get(acc.entity_id) ?? [];
+    list.push(acc);
+    checkingByEntity.set(acc.entity_id, list);
+  }
+  for (const list of checkingByEntity.values()) {
+    list.sort((a, b) => {
+      const txDiff =
+        (txMetaByAccount.get(b.id)?.txCount ?? 0) - (txMetaByAccount.get(a.id)?.txCount ?? 0);
+      if (txDiff !== 0) return txDiff;
+      return Math.abs(b.balance) - Math.abs(a.balance);
+    });
+    if (list[0] && ((txMetaByAccount.get(list[0].id)?.txCount ?? 0) > 0 || Math.abs(list[0].balance) > 0.005)) {
+      suggestedPrimaryIds.add(list[0].id);
+    }
+  }
 
   const fxWarnings = new Set<string>();
 
@@ -95,13 +139,16 @@ export function getOverview(
     };
   });
 
-  const accounts = allAccounts.filter((acc) => {
+  const matchesScope = (acc: AccountWithEntityRow): boolean => {
     if (!scope.sql) return true;
     if (scope.entityId) return acc.entity_id === scope.entityId;
     if (scope.entityKind) return acc.entity_kind === scope.entityKind;
     if (scope.country) return (acc.entity_country ?? "").toUpperCase() === scope.country;
     return true;
-  });
+  };
+
+  const accounts = allAccounts.filter(matchesScope);
+  const hiddenAccountsRaw = allHiddenAccounts.filter(matchesScope);
 
   const connections = db.all<ConnectionRow>(
     `SELECT * FROM connections ORDER BY bank_name ASC`
@@ -112,13 +159,66 @@ export function getOverview(
     string,
     { nativeTotal: number; baseTotal: number | null; rate: number | null }
   >();
+  const roleBuckets = new Map<
+    string,
+    { role: string; label: string; order: number; accountCount: number; balanceBase: number }
+  >();
+  const bankBuckets = new Map<
+    string,
+    {
+      bankName: string;
+      accountCount: number;
+      activeAccountCount: number;
+      emptyAccountCount: number;
+      currencies: Set<string>;
+      balanceBase: number;
+      hasPrimary: boolean;
+      roleCounts: Record<string, number>;
+    }
+  >();
 
   const accountSummaries = accounts.map((acc) => {
     const conv = fx.tryConvert(acc.balance, acc.currency, baseCurrency);
     if (conv.warning) fxWarnings.add(conv.warning);
+    const txMeta = txMetaByAccount.get(acc.id);
+    const txCount = txMeta?.txCount ?? 0;
+    const isPrimary = Boolean(acc.is_primary);
+    const isSuggestedPrimary = suggestedPrimaryIds.has(acc.id);
+    const isEmpty = txCount === 0 && Math.abs(acc.balance) < 0.005 && !isPrimary;
+    const roleKey = ACCOUNT_ROLE_META[acc.account_type] ? acc.account_type : "other";
+    const roleMeta = ACCOUNT_ROLE_META[roleKey];
+
+    const roleEntry = roleBuckets.get(roleKey) ?? {
+      role: roleKey,
+      label: roleMeta.label,
+      order: roleMeta.order,
+      accountCount: 0,
+      balanceBase: 0,
+    };
+    roleEntry.accountCount += 1;
+
+    const bankEntry = bankBuckets.get(acc.bank_name) ?? {
+      bankName: acc.bank_name,
+      accountCount: 0,
+      activeAccountCount: 0,
+      emptyAccountCount: 0,
+      currencies: new Set<string>(),
+      balanceBase: 0,
+      hasPrimary: false,
+      roleCounts: {},
+    };
+    bankEntry.accountCount += 1;
+    if (isEmpty) bankEntry.emptyAccountCount += 1;
+    else bankEntry.activeAccountCount += 1;
+    bankEntry.currencies.add(acc.currency);
+    if (isPrimary) bankEntry.hasPrimary = true;
+    bankEntry.roleCounts[roleKey] = (bankEntry.roleCounts[roleKey] ?? 0) + 1;
+
     if (acc.include_in_net_worth) {
       if (conv.amount !== null) {
         netWorthBase += conv.amount;
+        roleEntry.balanceBase = Number((roleEntry.balanceBase + conv.amount).toFixed(2));
+        bankEntry.balanceBase = Number((bankEntry.balanceBase + conv.amount).toFixed(2));
       }
       const prev = byCurrency.get(acc.currency) ?? {
         nativeTotal: 0,
@@ -132,6 +232,9 @@ export function getOverview(
       byCurrency.set(acc.currency, prev);
     }
 
+    roleBuckets.set(roleKey, roleEntry);
+    bankBuckets.set(acc.bank_name, bankEntry);
+
     return {
       id: acc.id,
       connectionId: acc.connection_id,
@@ -142,7 +245,13 @@ export function getOverview(
       entityCountry: acc.entity_country,
       alias: acc.alias,
       bankName: acc.bank_name,
-      accountType: acc.account_type,
+      accountType: roleKey,
+      isPrimary,
+      isSuggestedPrimary,
+      isEmpty,
+      notes: acc.notes ?? null,
+      txCount,
+      lastTxDate: txMeta?.lastTxDate ?? null,
       maskedAccount: formatMaskedAccount(acc.iban_last4),
       currency: acc.currency,
       balance: Number(acc.balance.toFixed(2)),
@@ -153,7 +262,61 @@ export function getOverview(
       balanceBase: conv.amount,
       fxRateToBase: conv.rate,
       includeInNetWorth: Boolean(acc.include_in_net_worth),
+      hidden: false,
       balanceUpdatedAt: acc.balance_updated_at,
+    };
+  });
+
+  const absNetWorth = Math.abs(netWorthBase);
+  const byRole = Array.from(roleBuckets.values())
+    .sort((a, b) => a.order - b.order)
+    .map((r) => ({
+      role: r.role,
+      label: r.label,
+      accountCount: r.accountCount,
+      balanceBase: r.balanceBase,
+      sharePct: absNetWorth > 0 ? Number(((r.balanceBase / absNetWorth) * 100).toFixed(1)) : 0,
+    }));
+
+  const byBank = Array.from(bankBuckets.values())
+    .sort((a, b) => {
+      if (a.hasPrimary !== b.hasPrimary) return a.hasPrimary ? -1 : 1;
+      return Math.abs(b.balanceBase) - Math.abs(a.balanceBase);
+    })
+    .map((b) => ({
+      bankName: b.bankName,
+      accountCount: b.accountCount,
+      activeAccountCount: b.activeAccountCount,
+      emptyAccountCount: b.emptyAccountCount,
+      currencies: Array.from(b.currencies).sort(),
+      balanceBase: b.balanceBase,
+      sharePct: absNetWorth > 0 ? Number(((b.balanceBase / absNetWorth) * 100).toFixed(1)) : 0,
+      hasPrimary: b.hasPrimary,
+      roleCounts: b.roleCounts,
+    }));
+
+  const hiddenAccounts = hiddenAccountsRaw.map((acc) => {
+    const conv = fx.tryConvert(acc.balance, acc.currency, baseCurrency);
+    const txMeta = txMetaByAccount.get(acc.id);
+    return {
+      id: acc.id,
+      connectionId: acc.connection_id,
+      entityId: acc.entity_id,
+      entityName: acc.entity_name,
+      entityKind: acc.entity_kind,
+      entityColor: acc.entity_color,
+      alias: acc.alias,
+      bankName: acc.bank_name,
+      accountType: ACCOUNT_ROLE_META[acc.account_type] ? acc.account_type : "other",
+      isPrimary: Boolean(acc.is_primary),
+      notes: acc.notes ?? null,
+      txCount: txMeta?.txCount ?? 0,
+      maskedAccount: formatMaskedAccount(acc.iban_last4),
+      currency: acc.currency,
+      balance: Number(acc.balance.toFixed(2)),
+      balanceBase: conv.amount,
+      includeInNetWorth: Boolean(acc.include_in_net_worth),
+      hidden: true,
     };
   });
 
@@ -262,6 +425,8 @@ export function getOverview(
     },
     netWorthBase: Number(netWorthBase.toFixed(2)),
     byCurrency: Object.fromEntries(byCurrency.entries()),
+    byRole,
+    byBank,
     byEntity,
     currentMonth: {
       month: currentMonth,
@@ -272,6 +437,7 @@ export function getOverview(
       transactionCount: monthStats?.tx_count ?? 0,
     },
     accounts: accountSummaries,
+    hiddenAccounts,
     budgets,
     alerts,
     connectionsCount: connections.length,
@@ -520,6 +686,128 @@ export function getCashflowReport(
   const totalIncome = monthly.reduce((s, m) => s + m.income, 0);
   const totalExpenses = monthly.reduce((s, m) => s + m.expenses, 0);
   const totalNet = totalIncome - totalExpenses;
+  const activeMonthCount = Math.max(1, monthly.length);
+
+  // Month-over-Month (MoM) trend metrics & category movers
+  let trends: {
+    hasComparison: boolean;
+    latestMonth: string | null;
+    previousMonth: string | null;
+    incomeDeltaBase: number | null;
+    incomeChangePct: number | null;
+    expensesDeltaBase: number | null;
+    expensesChangePct: number | null;
+    netDeltaBase: number | null;
+    savingsRateDeltaPts: number | null;
+    spendingDirection: "rising" | "falling" | "stable";
+    avgMonthlyIncomeBase: number;
+    avgMonthlyExpensesBase: number;
+    avgMonthlyNetBase: number;
+    topCategoryMovers: Array<{
+      category: string;
+      latestBase: number;
+      previousBase: number;
+      deltaBase: number;
+      changePct: number | null;
+    }>;
+  } = {
+    hasComparison: false,
+    latestMonth: monthly.length > 0 ? monthly[monthly.length - 1].month : null,
+    previousMonth: null,
+    incomeDeltaBase: null,
+    incomeChangePct: null,
+    expensesDeltaBase: null,
+    expensesChangePct: null,
+    netDeltaBase: null,
+    savingsRateDeltaPts: null,
+    spendingDirection: "stable",
+    avgMonthlyIncomeBase: Number((totalIncome / activeMonthCount).toFixed(2)),
+    avgMonthlyExpensesBase: Number((totalExpenses / activeMonthCount).toFixed(2)),
+    avgMonthlyNetBase: Number((totalNet / activeMonthCount).toFixed(2)),
+    topCategoryMovers: [],
+  };
+
+  if (monthly.length >= 2) {
+    const latest = monthly[monthly.length - 1];
+    const prev = monthly[monthly.length - 2];
+    const incDelta = Number((latest.income - prev.income).toFixed(2));
+    const expDelta = Number((latest.expenses - prev.expenses).toFixed(2));
+    const incPct =
+      prev.income > 0 ? Number(((incDelta / prev.income) * 100).toFixed(1)) : null;
+    const expPct =
+      prev.expenses > 0 ? Number(((expDelta / prev.expenses) * 100).toFixed(1)) : null;
+    const latestNet = latest.income - latest.expenses;
+    const prevNet = prev.income - prev.expenses;
+    const latestRate = latest.income > 0 ? (latestNet / latest.income) * 100 : null;
+    const prevRate = prev.income > 0 ? (prevNet / prev.income) * 100 : null;
+    const rateDelta =
+      latestRate !== null && prevRate !== null
+        ? Number((latestRate - prevRate).toFixed(1))
+        : null;
+    const spendingDirection: "rising" | "falling" | "stable" =
+      expPct !== null && expPct > 8
+        ? "rising"
+        : expPct !== null && expPct < -8
+          ? "falling"
+          : "stable";
+
+    const catMonthRows = db.all<{ category: string; month: string; spent: number }>(
+      `SELECT
+         COALESCE(t.category, 'Uncategorized') AS category,
+         substr(t.booking_date, 1, 7) AS month,
+         COALESCE(SUM(ABS(t.amount_base)), 0) AS spent
+       FROM transactions t
+       JOIN accounts a ON a.id = t.account_id
+       JOIN entities e ON e.id = a.entity_id
+       WHERE a.hidden = 0
+         AND substr(t.booking_date, 1, 7) IN (?, ?)
+         AND t.amount < 0
+         AND t.amount_base IS NOT NULL
+         AND t.is_internal_transfer = 0${scopeClause}
+       GROUP BY COALESCE(t.category, 'Uncategorized'), substr(t.booking_date, 1, 7)`,
+      [latest.month, prev.month, ...scope.params]
+    );
+    const catMap = new Map<string, { latest: number; prev: number }>();
+    for (const r of catMonthRows) {
+      const entry = catMap.get(r.category) ?? { latest: 0, prev: 0 };
+      if (r.month === latest.month) entry.latest = r.spent;
+      else if (r.month === prev.month) entry.prev = r.spent;
+      catMap.set(r.category, entry);
+    }
+    const topCategoryMovers = Array.from(catMap.entries())
+      .map(([category, vals]) => {
+        const deltaBase = Number((vals.latest - vals.prev).toFixed(2));
+        const changePct =
+          vals.prev > 0 ? Number(((deltaBase / vals.prev) * 100).toFixed(1)) : null;
+        return {
+          category,
+          latestBase: Number(vals.latest.toFixed(2)),
+          previousBase: Number(vals.prev.toFixed(2)),
+          deltaBase,
+          changePct,
+        };
+      })
+      .filter((m) => Math.abs(m.deltaBase) >= 1)
+      .sort((a, b) => Math.abs(b.deltaBase) - Math.abs(a.deltaBase))
+      .slice(0, 6);
+
+    trends = {
+      hasComparison: true,
+      latestMonth: latest.month,
+      previousMonth: prev.month,
+      incomeDeltaBase: incDelta,
+      incomeChangePct: incPct,
+      expensesDeltaBase: expDelta,
+      expensesChangePct: expPct,
+      netDeltaBase: Number((latestNet - prevNet).toFixed(2)),
+      savingsRateDeltaPts: rateDelta,
+      spendingDirection,
+      avgMonthlyIncomeBase: Number((totalIncome / activeMonthCount).toFixed(2)),
+      avgMonthlyExpensesBase: Number((totalExpenses / activeMonthCount).toFixed(2)),
+      avgMonthlyNetBase: Number((totalNet / activeMonthCount).toFixed(2)),
+      topCategoryMovers,
+    };
+  }
 
   return {
     securityNotice: UNTRUSTED_BANK_DATA_WARNING,
@@ -533,6 +821,7 @@ export function getCashflowReport(
       savingsRatePct:
         totalIncome > 0 ? Number(((totalNet / totalIncome) * 100).toFixed(1)) : null,
     },
+    trends,
     monthly: monthly.map((m) => ({
       month: m.month,
       incomeBase: Number(m.income.toFixed(2)),
@@ -837,4 +1126,370 @@ export function getEntityPeriodBreakdown(
       uncategorizedCount: r.uncategorized_count,
     };
   });
+}
+
+export type FlowCorridorKind =
+  | "fx_exchange"
+  | "pocket_funding"
+  | "loan_funding"
+  | "savings_allocation"
+  | "investment_funding"
+  | "pocket_return"
+  | "bank_transfer";
+
+function classifyCorridor(
+  fromType: string,
+  toType: string,
+  fromCurrency: string,
+  toCurrency: string
+): FlowCorridorKind {
+  if (fromCurrency.toUpperCase() !== toCurrency.toUpperCase()) return "fx_exchange";
+  if (toType === "pocket") return "pocket_funding";
+  if (toType === "loan") return "loan_funding";
+  if (toType === "savings") return "savings_allocation";
+  if (toType === "investment") return "investment_funding";
+  if (
+    (fromType === "pocket" ||
+      fromType === "savings" ||
+      fromType === "investment" ||
+      fromType === "loan") &&
+    toType === "checking"
+  ) {
+    return "pocket_return";
+  }
+  return "bank_transfer";
+}
+
+/**
+ * Reconstructs the exact, deduplicated money flow graph across primary hubs,
+ * multi-currency sub-accounts, pockets/loans, savings vaults, and portfolios.
+ * Every paired internal transfer is counted once (debit -> credit) and kept strictly
+ * separate from real external income and spending.
+ */
+export function getMoneyFlowReport(
+  db: BankDatabase,
+  fx: FxRateService,
+  baseCurrency: string,
+  options: { months?: number; dateFrom?: string; dateTo?: string; entity?: string } = {}
+) {
+  const scope = buildEntityScope(db, options.entity);
+  const scopeClause = scope.sql ? ` AND ${scope.sql}` : "";
+  const months = Math.min(Math.max(options.months ?? 3, 1), 24);
+  const now = new Date();
+  const defaultFrom = formatLocalDate(
+    new Date(now.getFullYear(), now.getMonth() - (months - 1), 1)
+  );
+  const dateFrom = options.dateFrom ?? defaultFrom;
+  const dateTo = options.dateTo ?? formatLocalDate(now);
+
+  // Per-account external vs internal flow totals in period
+  const accountRows = db.all<{
+    id: string;
+    alias: string;
+    bank_name: string;
+    account_type: string;
+    is_primary: number;
+    notes: string | null;
+    currency: string;
+    balance: number;
+    include_in_net_worth: number;
+    entity_id: string;
+    entity_name: string;
+    ext_in: number;
+    ext_out: number;
+    int_in: number;
+    int_out: number;
+    ext_tx_count: number;
+    int_tx_count: number;
+  }>(
+    `SELECT
+       a.id, a.alias, a.bank_name, a.account_type, a.is_primary, a.notes,
+       a.currency, a.balance, a.include_in_net_worth,
+       a.entity_id, e.name AS entity_name,
+       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.is_internal_transfer = 0 AND t.amount > 0 THEN t.amount_base ELSE 0 END), 0) AS ext_in,
+       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.is_internal_transfer = 0 AND t.amount < 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS ext_out,
+       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.is_internal_transfer = 1 AND t.amount > 0 THEN t.amount_base ELSE 0 END), 0) AS int_in,
+       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.is_internal_transfer = 1 AND t.amount < 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS int_out,
+       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.is_internal_transfer = 0 THEN 1 ELSE 0 END), 0) AS ext_tx_count,
+       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.is_internal_transfer = 1 THEN 1 ELSE 0 END), 0) AS int_tx_count
+     FROM accounts a
+     JOIN entities e ON e.id = a.entity_id
+     LEFT JOIN transactions t
+       ON t.account_id = a.id
+      AND t.booking_date >= ?
+      AND t.booking_date <= ?
+      AND t.amount_base IS NOT NULL
+     WHERE a.hidden = 0${scopeClause}
+     GROUP BY a.id
+     ORDER BY a.is_primary DESC, (ext_in + ext_out + int_in + int_out) DESC, a.alias ASC`,
+    [dateFrom, dateTo, ...scope.params]
+  );
+
+  // Exact paired corridors (each debit -> credit pair counted ONCE)
+  const pairRows = db.all<{
+    from_id: string;
+    from_alias: string;
+    from_bank: string;
+    from_type: string;
+    from_ccy: string;
+    from_primary: number;
+    to_id: string;
+    to_alias: string;
+    to_bank: string;
+    to_type: string;
+    to_ccy: string;
+    to_primary: number;
+    amount_base: number;
+    native_out: number;
+    native_in: number;
+    cnt: number;
+  }>(
+    `SELECT
+       ad.id AS from_id, ad.alias AS from_alias, ad.bank_name AS from_bank,
+       ad.account_type AS from_type, ad.currency AS from_ccy, ad.is_primary AS from_primary,
+       ac.id AS to_id, ac.alias AS to_alias, ac.bank_name AS to_bank,
+       ac.account_type AS to_type, ac.currency AS to_ccy, ac.is_primary AS to_primary,
+       COALESCE(SUM(ABS(d.amount_base)), 0) AS amount_base,
+       COALESCE(SUM(ABS(d.amount)), 0) AS native_out,
+       COALESCE(SUM(ABS(c.amount)), 0) AS native_in,
+       COUNT(*) AS cnt
+     FROM transactions d
+     JOIN transactions c ON c.id = d.transfer_pair_id
+     JOIN accounts ad ON ad.id = d.account_id
+     JOIN accounts ac ON ac.id = c.account_id
+     JOIN entities e ON e.id = ad.entity_id
+     WHERE ad.hidden = 0
+       AND ac.hidden = 0
+       AND d.is_internal_transfer = 1
+       AND c.is_internal_transfer = 1
+       AND d.amount < 0
+       AND c.amount > 0
+       AND d.booking_date >= ?
+       AND d.booking_date <= ?
+       AND d.amount_base IS NOT NULL${scopeClause}
+     GROUP BY ad.id, ac.id
+     ORDER BY amount_base DESC`,
+    [dateFrom, dateTo, ...scope.params]
+  );
+
+  // Count unpaired manually flagged internal transfer legs so deduplication total is transparent
+  const manualInternalRow = db.get<{ cnt: number; volume: number }>(
+    `SELECT COUNT(*) AS cnt, COALESCE(SUM(ABS(t.amount_base)), 0) AS volume
+     FROM transactions t
+     JOIN accounts a ON a.id = t.account_id
+     JOIN entities e ON e.id = a.entity_id
+     WHERE a.hidden = 0
+       AND t.is_internal_transfer = 1
+       AND t.transfer_pair_id IS NULL
+       AND t.booking_date >= ?
+       AND t.booking_date <= ?
+       AND t.amount_base IS NOT NULL${scopeClause}`,
+    [dateFrom, dateTo, ...scope.params]
+  );
+
+  // Monthly net allocation from checking -> pockets/savings/investments/loans
+  const monthlyAllocRows = db.all<{
+    month: string;
+    to_type: string;
+    from_type: string;
+    amount_base: number;
+  }>(
+    `SELECT
+       substr(d.booking_date, 1, 7) AS month,
+       ac.account_type AS to_type,
+       ad.account_type AS from_type,
+       COALESCE(SUM(ABS(d.amount_base)), 0) AS amount_base
+     FROM transactions d
+     JOIN transactions c ON c.id = d.transfer_pair_id
+     JOIN accounts ad ON ad.id = d.account_id
+     JOIN accounts ac ON ac.id = c.account_id
+     JOIN entities e ON e.id = ad.entity_id
+     WHERE ad.hidden = 0
+       AND ac.hidden = 0
+       AND d.is_internal_transfer = 1
+       AND c.is_internal_transfer = 1
+       AND d.amount < 0
+       AND c.amount > 0
+       AND d.booking_date >= ?
+       AND d.booking_date <= ?
+       AND d.amount_base IS NOT NULL${scopeClause}
+     GROUP BY substr(d.booking_date, 1, 7), ac.account_type, ad.account_type
+     ORDER BY month ASC`,
+    [dateFrom, dateTo, ...scope.params]
+  );
+
+  const allocByMonth = new Map<
+    string,
+    {
+      month: string;
+      toPocketsBase: number;
+      toSavingsBase: number;
+      toInvestmentsBase: number;
+      toLoansBase: number;
+      returnedToCheckingBase: number;
+    }
+  >();
+  const bucketTypes = new Set(["pocket", "savings", "investment", "loan"]);
+  for (const r of monthlyAllocRows) {
+    const entry = allocByMonth.get(r.month) ?? {
+      month: r.month,
+      toPocketsBase: 0,
+      toSavingsBase: 0,
+      toInvestmentsBase: 0,
+      toLoansBase: 0,
+      returnedToCheckingBase: 0,
+    };
+    if (r.from_type === "checking" && r.to_type === "pocket") {
+      entry.toPocketsBase = Number((entry.toPocketsBase + r.amount_base).toFixed(2));
+    } else if (r.from_type === "checking" && r.to_type === "savings") {
+      entry.toSavingsBase = Number((entry.toSavingsBase + r.amount_base).toFixed(2));
+    } else if (r.from_type === "checking" && r.to_type === "investment") {
+      entry.toInvestmentsBase = Number((entry.toInvestmentsBase + r.amount_base).toFixed(2));
+    } else if (r.from_type === "checking" && r.to_type === "loan") {
+      entry.toLoansBase = Number((entry.toLoansBase + r.amount_base).toFixed(2));
+    } else if (bucketTypes.has(r.from_type) && r.to_type === "checking") {
+      entry.returnedToCheckingBase = Number(
+        (entry.returnedToCheckingBase + r.amount_base).toFixed(2)
+      );
+    }
+    allocByMonth.set(r.month, entry);
+  }
+
+  const corridors = pairRows.map((p) => ({
+    fromAccountId: p.from_id,
+    fromAlias: p.from_alias,
+    fromBank: p.from_bank,
+    fromType: p.from_type,
+    fromCurrency: p.from_ccy,
+    fromIsPrimary: Boolean(p.from_primary),
+    toAccountId: p.to_id,
+    toAlias: p.to_alias,
+    toBank: p.to_bank,
+    toType: p.to_type,
+    toCurrency: p.to_ccy,
+    toIsPrimary: Boolean(p.to_primary),
+    kind: classifyCorridor(p.from_type, p.to_type, p.from_ccy, p.to_ccy),
+    amountBase: Number(p.amount_base.toFixed(2)),
+    nativeOut: Number(p.native_out.toFixed(2)),
+    nativeIn: Number(p.native_in.toFixed(2)),
+    count: p.cnt,
+  }));
+
+  const pairedMovements = corridors.reduce((s, c) => s + c.count, 0);
+  const pairedVolumeBase = Number(
+    corridors.reduce((s, c) => s + c.amountBase, 0).toFixed(2)
+  );
+  const manualInternalLegs = manualInternalRow?.cnt ?? 0;
+  const manualInternalVolumeBase = Number((manualInternalRow?.volume ?? 0).toFixed(2));
+  const totalExternalIn = accountRows.reduce((s, a) => s + a.ext_in, 0);
+  const totalExternalOut = accountRows.reduce((s, a) => s + a.ext_out, 0);
+
+  const enrichedAccounts = accountRows.map((a) => {
+    const conv = fx.tryConvert(a.balance, a.currency, baseCurrency);
+    const totalActivity = a.ext_in + a.ext_out + a.int_in + a.int_out;
+    return {
+      id: a.id,
+      alias: a.alias,
+      bankName: a.bank_name,
+      accountType: ACCOUNT_ROLE_META[a.account_type] ? a.account_type : "other",
+      isPrimary: Boolean(a.is_primary),
+      notes: a.notes ?? null,
+      currency: a.currency,
+      entityId: a.entity_id,
+      entityName: a.entity_name,
+      balance: Number(a.balance.toFixed(2)),
+      balanceBase: conv.amount,
+      includeInNetWorth: Boolean(a.include_in_net_worth),
+      externalInflowBase: Number(a.ext_in.toFixed(2)),
+      externalOutflowBase: Number(a.ext_out.toFixed(2)),
+      internalInBase: Number(a.int_in.toFixed(2)),
+      internalOutBase: Number(a.int_out.toFixed(2)),
+      netInternalBase: Number((a.int_in - a.int_out).toFixed(2)),
+      netExternalBase: Number((a.ext_in - a.ext_out).toFixed(2)),
+      externalTxCount: a.ext_tx_count,
+      internalTxCount: a.int_tx_count,
+      totalActivityBase: Number(totalActivity.toFixed(2)),
+    };
+  });
+
+  // Hubs = explicit primary accounts OR active checking accounts sorted by volume
+  const explicitPrimaries = enrichedAccounts.filter((a) => a.isPrimary);
+  const hubs = (
+    explicitPrimaries.length > 0
+      ? explicitPrimaries
+      : enrichedAccounts.filter(
+          (a) => a.accountType === "checking" && a.totalActivityBase > 0
+        )
+  ).map((h) => ({
+    ...h,
+    inflowSharePct:
+      totalExternalIn > 0
+        ? Number(((h.externalInflowBase / totalExternalIn) * 100).toFixed(1))
+        : 0,
+    outflowSharePct:
+      totalExternalOut > 0
+        ? Number(((h.externalOutflowBase / totalExternalOut) * 100).toFixed(1))
+        : 0,
+  }));
+
+  // Buckets = Pockets, Savings, Investments, Loans
+  const buckets = enrichedAccounts
+    .filter((a) => bucketTypes.has(a.accountType))
+    .map((b) => ({
+      id: b.id,
+      alias: b.alias,
+      bankName: b.bankName,
+      accountType: b.accountType,
+      currency: b.currency,
+      notes: b.notes,
+      balance: b.balance,
+      balanceBase: b.balanceBase,
+      fundedFromHubBase: b.internalInBase,
+      returnedToHubBase: b.internalOutBase,
+      spentDirectlyBase: b.externalOutflowBase,
+      externalInflowBase: b.externalInflowBase,
+      netAllocatedBase: Number(
+        (b.internalInBase - b.internalOutBase - b.externalOutflowBase).toFixed(2)
+      ),
+      txCount: b.externalTxCount + b.internalTxCount,
+    }));
+
+  const monthlyAllocations = Array.from(allocByMonth.values()).map((m) => ({
+    ...m,
+    netParkedBase: Number(
+      (
+        m.toPocketsBase +
+        m.toSavingsBase +
+        m.toInvestmentsBase +
+        m.toLoansBase -
+        m.returnedToCheckingBase
+      ).toFixed(2)
+    ),
+  }));
+
+  return {
+    securityNotice: UNTRUSTED_BANK_DATA_WARNING,
+    baseCurrency,
+    entityScope: scope.label,
+    period: { dateFrom, dateTo },
+    totals: {
+      externalInflowBase: Number(totalExternalIn.toFixed(2)),
+      externalOutflowBase: Number(totalExternalOut.toFixed(2)),
+      pairedInternalVolumeBase: pairedVolumeBase,
+      totalParkedInBucketsBase: Number(
+        buckets.reduce((s, b) => s + (b.balanceBase ?? 0), 0).toFixed(2)
+      ),
+    },
+    deduplication: {
+      pairedMovements,
+      pairedVolumeBase,
+      manualInternalLegs,
+      manualInternalVolumeBase,
+      totalExcludedLegs: pairedMovements * 2 + manualInternalLegs,
+    },
+    hubs,
+    buckets,
+    corridors,
+    monthlyAllocations,
+  };
 }

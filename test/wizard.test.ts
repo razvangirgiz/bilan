@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { DEFAULT_REDIRECT_URI, loadConfig } from "../src/config.js";
 import { BankDatabase } from "../src/db/database.js";
-import { getCashflowReport, getOverview } from "../src/engine/analytics.js";
+import { getCashflowReport, getMoneyFlowReport, getOverview } from "../src/engine/analytics.js";
 import {
   assignAccountEntity,
   createEntity,
@@ -808,6 +808,234 @@ describe("First-Run Zero-Friction Defaults & npx Launcher", () => {
       if (prevRedirect !== undefined) {
         process.env.ENABLE_BANKING_REDIRECT_URI = prevRedirect;
       }
+      fs.rmSync(tmpHome, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Account Roles, Money Flow Corridors & Trends", () => {
+  it("supports role/hub/notes/hidden updates, prevents double-counting across FX & pockets, and computes MoM trends", async () => {
+    const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "bilan-flow-"));
+    const wizard = new SetupWizardServer({
+      homeDir: tmpHome,
+      port: 0,
+      allowNetworkFx: false,
+      enableHttpsCallback: false,
+      skipLaunchctl: true,
+    });
+    const started = await wizard.start();
+    const csrf = wizard.token;
+
+    try {
+      // Seed realistic Revolut multi-currency + pockets + BT setup directly in SQLite
+      const db = new BankDatabase(path.join(tmpHome, "data", "bilan.db"));
+      const now = db.nowIso();
+      db.run(
+        `INSERT INTO connections (id, provider, bank_name, country, status, created_at, updated_at)
+         VALUES ('conn:rev', 'enable_banking', 'Revolut', 'RO', 'active', ?, ?)`,
+        [now, now]
+      );
+      db.run(
+        `INSERT INTO connections (id, provider, bank_name, country, status, created_at, updated_at)
+         VALUES ('conn:bt', 'enable_banking', 'Banca Transilvania', 'RO', 'active', ?, ?)`,
+        [now, now]
+      );
+
+      // FX rate for GBP -> RON
+      db.run(
+        `INSERT OR REPLACE INTO fx_rates (rate_date, from_currency, to_currency, rate, source, fetched_at)
+         VALUES ('2026-12-01', 'GBP', 'RON', 6.0, 'test', ?)`,
+        [now]
+      );
+
+      // Accounts: primary RON hub, GBP sub-account, Loan pocket, Savings vault, empty EUR slot, BT checking
+      db.run(
+        `INSERT INTO accounts (id, connection_id, entity_id, external_id, bank_name, alias, account_type, currency, balance, created_at, updated_at)
+         VALUES
+           ('acc:rev-ron', 'conn:rev', 'personal', '1', 'Revolut', 'Revolut RON (5427)', 'checking', 'RON', 1000, ?, ?),
+           ('acc:rev-gbp', 'conn:rev', 'personal', '2', 'Revolut', 'Revolut GBP (5427)', 'checking', 'GBP', 100, ?, ?),
+           ('acc:rev-loan', 'conn:rev', 'personal', '3', 'Revolut', 'Revolut Imprumut banca', 'savings', 'RON', 200, ?, ?),
+           ('acc:rev-save', 'conn:rev', 'personal', '4', 'Revolut', 'Revolut Economii', 'savings', 'RON', 600, ?, ?),
+           ('acc:rev-eur-empty', 'conn:rev', 'personal', '5', 'Revolut', 'Revolut EUR (3236)', 'checking', 'EUR', 0, ?, ?),
+           ('acc:bt-ron', 'conn:bt', 'personal', '6', 'Banca Transilvania', 'BT RON', 'checking', 'RON', 500, ?, ?)`,
+        [now, now, now, now, now, now, now, now, now, now, now, now]
+      );
+
+      // Transactions across Nov & Dec 2026:
+      // Nov: +5000 external salary into Rev RON, -1000 Groceries, -600 moved to Economii (internal!)
+      // Dec: +300 GBP external freelance into Rev GBP (1800 RON),
+      //      FX exchange -200 GBP (-1200 RON) -> +1200 RON into Rev RON (internal FX!),
+      //      Pocket funding -800 RON -> +800 RON into Loan pocket (internal!),
+      //      Pocket return -200 RON -> +200 RON back to Rev RON (internal!),
+      //      Direct real loan payment -460 RON out of Loan pocket (external!),
+      //      Groceries -1500 RON on Rev RON (external!)
+      db.run(
+        `INSERT INTO transactions (id, account_id, booking_date, amount, currency, amount_base, base_currency, fx_rate, merchant_name, description, category, created_at, updated_at)
+         VALUES
+           ('tx:nov-sal', 'acc:rev-ron', '2026-11-05', 5000, 'RON', 5000, 'RON', 1, 'Employer', 'Salary', 'Income', ?, ?),
+           ('tx:nov-groc', 'acc:rev-ron', '2026-11-10', -1000, 'RON', -1000, 'RON', 1, 'Mega Image', 'Groceries', 'Groceries', ?, ?),
+           ('tx:nov-save-out', 'acc:rev-ron', '2026-11-12', -600, 'RON', -600, 'RON', 1, 'Vault', 'To Revolut Economii', NULL, ?, ?),
+           ('tx:nov-save-in', 'acc:rev-save', '2026-11-12', 600, 'RON', 600, 'RON', 1, 'Vault', 'From Revolut RON', NULL, ?, ?),
+
+           ('tx:dec-gbp-in', 'acc:rev-gbp', '2026-12-01', 300, 'GBP', 1800, 'RON', 6, 'Client UK', 'Invoice', 'Income', ?, ?),
+           ('tx:dec-fx-out', 'acc:rev-gbp', '2026-12-02', -200, 'GBP', -1200, 'RON', 6, 'Revolut Exchange', 'Exchanged to RON', NULL, ?, ?),
+           ('tx:dec-fx-in', 'acc:rev-ron', '2026-12-02', 1200, 'RON', 1200, 'RON', 1, 'Revolut Exchange', 'Exchanged from GBP', NULL, ?, ?),
+           ('tx:dec-loan-out', 'acc:rev-ron', '2026-12-03', -800, 'RON', -800, 'RON', 1, 'Pocket', 'To Imprumut banca', NULL, ?, ?),
+           ('tx:dec-loan-in', 'acc:rev-loan', '2026-12-03', 800, 'RON', 800, 'RON', 1, 'Pocket', 'From Revolut RON', NULL, ?, ?),
+           ('tx:dec-loan-ret-out', 'acc:rev-loan', '2026-12-04', -200, 'RON', -200, 'RON', 1, 'Pocket', 'Return to Revolut RON', NULL, ?, ?),
+           ('tx:dec-loan-ret-in', 'acc:rev-ron', '2026-12-04', 200, 'RON', 200, 'RON', 1, 'Pocket', 'From Imprumut banca', NULL, ?, ?),
+           ('tx:dec-loan-pay', 'acc:rev-loan', '2026-12-05', -460, 'RON', -460, 'RON', 1, 'Bank Loan', 'Monthly installment', 'Housing', ?, ?),
+           ('tx:dec-groc', 'acc:rev-ron', '2026-12-06', -1500, 'RON', -1500, 'RON', 1, 'Kaufland', 'Groceries', 'Groceries', ?, ?)`,
+        Array(26).fill(now)
+      );
+
+      const detected = detectInternalTransfers(db);
+      assert.equal(detected.pairsMatched, 4);
+      db.close();
+
+      // Update account roles, primary hub, notes, and hidden via /api/accounts/update
+      const updHub = await fetch(`${started.url}/api/accounts/update`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Bilan-Token": csrf },
+        body: JSON.stringify({
+          accountId: "acc:rev-ron",
+          alias: "Revolut Principal RON",
+          accountType: "checking",
+          isPrimary: true,
+          notes: "Cont principal flux zilnic",
+        }),
+      });
+      assert.equal(updHub.status, 200);
+
+      const updPocket = await fetch(`${started.url}/api/accounts/update`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Bilan-Token": csrf },
+        body: JSON.stringify({
+          accountId: "acc:rev-loan",
+          accountType: "pocket",
+          notes: "Buzunar rata imprumut banca",
+        }),
+      });
+      assert.equal(updPocket.status, 200);
+
+      // Hide unused empty EUR account
+      const hideRes = await fetch(`${started.url}/api/accounts/update`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Bilan-Token": csrf },
+        body: JSON.stringify({
+          accountId: "acc:rev-eur-empty",
+          hidden: true,
+        }),
+      });
+      assert.equal(hideRes.status, 200);
+
+      // Reject invalid accountType cleanly
+      const badType = await fetch(`${started.url}/api/accounts/update`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Bilan-Token": csrf },
+        body: JSON.stringify({ accountId: "acc:rev-ron", accountType: "invalid_role" }),
+      });
+      assert.equal(badType.status, 400);
+
+      // Verify /api/status overview has byRole, byBank, hiddenAccounts, and exact net worth math
+      const stRes = await fetch(`${started.url}/api/status`, {
+        headers: { "X-Bilan-Token": csrf },
+      });
+      assert.equal(stRes.status, 200);
+      const st = (await stRes.json()) as {
+        overview: {
+          netWorthBase: number;
+          byRole: Array<{ role: string; balanceBase: number; accountCount: number }>;
+          byBank: Array<{ bankName: string; accountCount: number; balanceBase: number }>;
+          accounts: Array<{ id: string; alias: string; accountType: string; isPrimary: boolean; notes: string | null }>;
+          hiddenAccounts: Array<{ id: string }>;
+        };
+      };
+
+      // Net worth = 1000 (Rev RON) + 600 (100 GBP * 6) + 200 (Loan pocket) + 600 (Economii) + 500 (BT) = 2900 RON
+      assert.equal(st.overview.netWorthBase, 2900);
+      const roleSum = st.overview.byRole.reduce((s, r) => s + r.balanceBase, 0);
+      assert.equal(roleSum, 2900);
+      assert.equal(st.overview.byBank.length, 2);
+      assert.equal(st.overview.hiddenAccounts.length, 1);
+      assert.equal(st.overview.hiddenAccounts[0].id, "acc:rev-eur-empty");
+      const primaryHub = st.overview.accounts.find((a) => a.id === "acc:rev-ron");
+      assert.equal(primaryHub?.isPrimary, true);
+      assert.equal(primaryHub?.alias, "Revolut Principal RON");
+      assert.equal(primaryHub?.notes, "Cont principal flux zilnic");
+
+      // Verify /api/reports returns zero double-counting, exact corridors, buckets, and MoM trends
+      const repRes = await fetch(
+        `${started.url}/api/reports?dateFrom=2026-11-01&dateTo=2026-12-31`,
+        { headers: { "X-Bilan-Token": csrf } }
+      );
+      assert.equal(repRes.status, 200);
+      const rep = (await repRes.json()) as {
+        cashflow: {
+          totals: { incomeBase: number; expensesBase: number };
+          trends: {
+            hasComparison: boolean;
+            latestMonth: string;
+            previousMonth: string;
+            expensesChangePct: number;
+            topCategoryMovers: Array<{ category: string; deltaBase: number }>;
+          };
+        };
+        moneyFlow: {
+          deduplication: { pairedMovements: number; pairedVolumeBase: number };
+          hubs: Array<{ id: string; isPrimary: boolean; externalInflowBase: number; externalOutflowBase: number }>;
+          buckets: Array<{
+            id: string;
+            accountType: string;
+            fundedFromHubBase: number;
+            returnedToHubBase: number;
+            spentDirectlyBase: number;
+          }>;
+          corridors: Array<{ fromAccountId: string; toAccountId: string; kind: string; amountBase: number }>;
+        };
+      };
+
+      // Real external income = 5000 (Nov salary) + 1800 (Dec GBP invoice) = 6800 (NEVER inflated by 1200 FX or 800 pocket or 200 return!)
+      assert.equal(rep.cashflow.totals.incomeBase, 6800);
+      // Real external expenses = 1000 (Nov groceries) + 1500 (Dec groceries) + 460 (Dec loan pay) = 2960
+      assert.equal(rep.cashflow.totals.expensesBase, 2960);
+
+      // Trends compare Dec vs Nov: expenses went 1000 -> 1960 (+96%)
+      assert.equal(rep.cashflow.trends.hasComparison, true);
+      assert.equal(rep.cashflow.trends.latestMonth, "2026-12");
+      assert.equal(rep.cashflow.trends.previousMonth, "2026-11");
+      assert.equal(rep.cashflow.trends.expensesChangePct, 96);
+      assert.ok(rep.cashflow.trends.topCategoryMovers.some((m) => m.category === "Groceries" && m.deltaBase === 500));
+
+      // Deduplication proof: 4 pairs (600 + 1200 + 800 + 200 = 2800 RON excluded cleanly)
+      assert.equal(rep.moneyFlow.deduplication.pairedMovements, 4);
+      assert.equal(rep.moneyFlow.deduplication.pairedVolumeBase, 2800);
+
+      // Corridors accurately classified
+      assert.ok(rep.moneyFlow.corridors.some((c) => c.kind === "fx_exchange" && c.amountBase === 1200));
+      assert.ok(rep.moneyFlow.corridors.some((c) => c.kind === "pocket_funding" && c.amountBase === 800));
+      assert.ok(rep.moneyFlow.corridors.some((c) => c.kind === "pocket_return" && c.amountBase === 200));
+      assert.ok(rep.moneyFlow.corridors.some((c) => c.kind === "savings_allocation" && c.amountBase === 600));
+
+      // Loan pocket tracks funding (+800), return (-200), and direct loan payment (-460)
+      const loanBucket = rep.moneyFlow.buckets.find((b) => b.id === "acc:rev-loan");
+      assert.ok(loanBucket);
+      assert.equal(loanBucket.accountType, "pocket");
+      assert.equal(loanBucket.fundedFromHubBase, 800);
+      assert.equal(loanBucket.returnedToHubBase, 200);
+      assert.equal(loanBucket.spentDirectlyBase, 460);
+
+      // Verify direct call to getMoneyFlowReport works identically
+      const dbRead = new BankDatabase(path.join(tmpHome, "data", "bilan.db"));
+      const fx = new FxRateService(dbRead);
+      const directMf = getMoneyFlowReport(dbRead, fx, "RON", {
+        dateFrom: "2026-11-01",
+        dateTo: "2026-12-31",
+      });
+      assert.equal(directMf.corridors.length, 4);
+      dbRead.close();
+    } finally {
+      await wizard.stop();
       fs.rmSync(tmpHome, { recursive: true, force: true });
     }
   });

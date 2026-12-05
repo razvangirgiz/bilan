@@ -8,6 +8,7 @@ import type { AccountRow, BankDatabase, ConnectionRow } from "./db/database.js";
 import {
   detectRecurringExpenses,
   getCashflowReport,
+  getMoneyFlowReport,
   getOverview,
   queryTransactions,
 } from "./engine/analytics.js";
@@ -37,6 +38,7 @@ import {
 import { SyncService } from "./engine/sync.js";
 import { recordAgentAudit } from "./engine/tokens.js";
 import { FxRateService } from "./fx/rates.js";
+import { ACCOUNT_TYPES, type AccountType } from "./providers/types.js";
 import { EnableBankingProvider } from "./providers/enable-banking.js";
 import { MockBankProvider } from "./providers/mock.js";
 import {
@@ -325,6 +327,8 @@ export function createBankMcpServer(
               alias: acc.alias,
               bankName: acc.bank_name,
               accountType: acc.account_type,
+              isPrimary: Boolean(acc.is_primary),
+              notes: acc.notes ?? null,
               maskedAccount: formatMaskedAccount(acc.iban_last4),
               currency: acc.currency,
               balance: Number(acc.balance.toFixed(2)),
@@ -386,7 +390,7 @@ export function createBankMcpServer(
     {
       title: "Cashflow Report",
       description:
-        "Computes income vs. expenses, net savings, savings rate, category breakdown, and top merchants across all accounts or scoped to Personal / Business / a specific company. Automatically excludes same-entity internal transfers.",
+        "Computes income vs. expenses, net savings, savings rate, MoM trends, category breakdown, top merchants, and deduplicated internal money flows (hub -> pockets, savings, FX exchanges) across all accounts or scoped to Personal / Business / a specific company. Automatically excludes same-entity internal transfers.",
       inputSchema: {
         months: z
           .number()
@@ -407,12 +411,27 @@ export function createBankMcpServer(
     audited(
       "cashflow",
       async (args: { months?: number; dateFrom?: string; dateTo?: string; entity?: string }) => {
-        return jsonText(
-          getCashflowReport(ctx.db, ctx.config.baseCurrency, {
-            ...args,
-            entity: effectiveEntity(args.entity),
-          })
-        );
+        const scopedEntity = effectiveEntity(args.entity);
+        const report = getCashflowReport(ctx.db, ctx.config.baseCurrency, {
+          ...args,
+          entity: scopedEntity,
+        });
+        const moneyFlow = getMoneyFlowReport(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+          dateFrom: report.period.dateFrom,
+          dateTo: report.period.dateTo,
+          entity: scopedEntity,
+        });
+        return jsonText({
+          ...report,
+          moneyFlow: {
+            totals: moneyFlow.totals,
+            deduplication: moneyFlow.deduplication,
+            hubs: moneyFlow.hubs,
+            buckets: moneyFlow.buckets,
+            corridors: moneyFlow.corridors,
+            monthlyAllocations: moneyFlow.monthlyAllocations,
+          },
+        });
       }
     )
   );
@@ -701,7 +720,7 @@ export function createBankMcpServer(
       {
         title: "Update Account Settings",
         description:
-          "Updates local display metadata for an account: friendly alias (e.g. 'BT RON Personal'), linked entity (Personal or a Business entity), account type, whether it counts toward net worth, or whether it is hidden.",
+          "Updates local display metadata and role for an account: friendly alias (e.g. 'Revolut Main RON'), linked entity (Personal or Business), account role/type (checking, pocket, savings, investment, card, loan, other), whether it is a primary money-flow hub (isPrimary), optional AI context notes, whether it counts toward net worth, or whether it is hidden.",
         inputSchema: {
           accountId: z.string().describe("Account ID from list_accounts."),
           alias: z.string().min(1).max(80).optional().describe("New friendly name."),
@@ -710,8 +729,19 @@ export function createBankMcpServer(
             .optional()
             .describe("Entity ID or name (e.g. 'personal' or 'Acme SRL') to link this account to."),
           accountType: z
-            .enum(["checking", "savings", "card", "investment", "other"])
-            .optional(),
+            .enum(ACCOUNT_TYPES)
+            .optional()
+            .describe("Account role: checking (main flow), pocket (bills/sinking fund), savings (vault/deposit), investment (portfolio), card, loan, or other."),
+          isPrimary: z
+            .boolean()
+            .optional()
+            .describe("Mark as a primary cashflow hub account where income enters and daily spending leaves."),
+          notes: z
+            .string()
+            .max(300)
+            .nullable()
+            .optional()
+            .describe("Short note about this account's purpose (e.g. 'Dedicated pocket for monthly bank loan installment')."),
           includeInNetWorth: z.boolean().optional(),
           hidden: z.boolean().optional(),
         },
@@ -724,13 +754,17 @@ export function createBankMcpServer(
           alias,
           entityId,
           accountType,
+          isPrimary,
+          notes,
           includeInNetWorth,
           hidden,
         }: {
           accountId: string;
           alias?: string;
           entityId?: string;
-          accountType?: "checking" | "savings" | "card" | "investment" | "other";
+          accountType?: AccountType;
+          isPrimary?: boolean;
+          notes?: string | null;
           includeInNetWorth?: boolean;
           hidden?: boolean;
         }) => {
@@ -744,14 +778,22 @@ export function createBankMcpServer(
           if (entityId !== undefined) {
             assignAccountEntity(ctx.db, accountId, entityId);
           }
+          const cleanNotes =
+            notes === undefined
+              ? existing.notes
+              : notes === null || !notes.trim()
+                ? null
+                : notes.trim().slice(0, 300);
           const now = ctx.db.nowIso();
           ctx.db.run(
             `UPDATE accounts
-             SET alias = ?, account_type = ?, include_in_net_worth = ?, hidden = ?, updated_at = ?
+             SET alias = ?, account_type = ?, is_primary = ?, notes = ?, include_in_net_worth = ?, hidden = ?, updated_at = ?
              WHERE id = ?`,
             [
-              alias ?? existing.alias,
+              alias?.trim() || existing.alias,
               accountType ?? existing.account_type,
+              isPrimary !== undefined ? (isPrimary ? 1 : 0) : existing.is_primary,
+              cleanNotes,
               includeInNetWorth !== undefined
                 ? includeInNetWorth
                   ? 1

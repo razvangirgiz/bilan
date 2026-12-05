@@ -9,12 +9,24 @@ export interface AvailableBank {
   psuTypes: string[];
 }
 
+export const ACCOUNT_TYPES = [
+  "checking",
+  "pocket",
+  "savings",
+  "investment",
+  "card",
+  "loan",
+  "other",
+] as const;
+
+export type AccountType = (typeof ACCOUNT_TYPES)[number];
+
 export interface NormalizedAccount {
   externalId: string;
   identificationHash?: string | null;
   bankName: string;
   defaultAlias: string;
-  accountType: "checking" | "savings" | "card" | "investment" | "other";
+  accountType: AccountType;
   ibanLast4: string | null;
   currency: string;
   /** `null` means provider returned no balance snapshot (preserve existing stored balance). */
