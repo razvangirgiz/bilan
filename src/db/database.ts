@@ -232,6 +232,42 @@ export interface DebtPaymentRow {
   created_at: string;
 }
 
+export interface WishItemRow {
+  id: string;
+  entity_id: string;
+  name: string;
+  name_key: string;
+  price: number;
+  currency: string;
+  priority: number;
+  target_date: string | null;
+  link: string | null;
+  note: string | null;
+  status: "saving" | "affordable" | "bought" | "cancelled";
+  bought_transaction_id: string | null;
+  bought_at: string | null;
+  notified_affordable_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CategoryPriorityRow {
+  entity_id: string;
+  category_key: string;
+  category_label: string;
+  priority: "essential" | "important" | "nice_to_have";
+  updated_at: string;
+}
+
+export interface WeeklyBriefingRow {
+  id: string;
+  entity_id: string;
+  week_start: string;
+  generated_at: string;
+  delivered_at: string | null;
+  payload_json: string;
+}
+
 export class BankDatabase {
   public readonly db: DatabaseSync;
   public readonly dbPath: string;

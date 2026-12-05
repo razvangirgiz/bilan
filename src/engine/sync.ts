@@ -22,6 +22,7 @@ import { redactSensitivePatterns, sanitizeBankText } from "../security/sanitize.
 import { assertValidCurrencyCode } from "../setup/env-writer.js";
 import { addDaysIso, addDaysLocal, calendarDaysBetween, formatLocalDate } from "../utils/dates.js";
 import { resolveAlertsByRelated } from "./alerts.js";
+import { maybeGenerateWeeklyBriefing } from "./briefing.js";
 import { seedDemoBudgetsIfEmpty } from "./budgets.js";
 import { syncBankCashMovements } from "./cash.js";
 import { matchDebtPayments } from "./debts.js";
@@ -32,6 +33,7 @@ import {
   merchantsMatchForDedup,
   normalizeMerchant,
 } from "./merchants.js";
+import { getSpendingPatterns } from "./patterns.js";
 import { applyRules, seedStarterRulesIfEmpty } from "./rules.js";
 import {
   importStatement as runImportStatement,
@@ -44,6 +46,7 @@ import {
   refreshSubscriptions,
 } from "./subscriptions.js";
 import { detectInternalTransfers } from "./transfers.js";
+import { refreshWishStatuses } from "./wishlist.js";
 
 export interface SyncConnectionResult {
   connectionId: string;
@@ -324,6 +327,9 @@ export class SyncService {
     const rules = applyRules(this.db).matched;
     matchDebtPayments(this.db, this.fx);
     refreshSubscriptions(this.db, this.fx, this.config.baseCurrency);
+    refreshWishStatuses(this.db, this.fx, this.config.baseCurrency);
+    getSpendingPatterns(this.db, this.fx, this.config.baseCurrency, { persistAlerts: true });
+    maybeGenerateWeeklyBriefing(this.db, this.fx, this.config.baseCurrency);
     if (syncResults.length > 0) {
       syncResults[syncResults.length - 1].transfersDetected += transfers;
       syncResults[syncResults.length - 1].rulesMatched += rules;
@@ -519,6 +525,9 @@ export class SyncService {
       const rulesMatched = applyRules(this.db).matched;
       matchDebtPayments(this.db, this.fx);
       refreshSubscriptions(this.db, this.fx, this.config.baseCurrency);
+      refreshWishStatuses(this.db, this.fx, this.config.baseCurrency);
+      getSpendingPatterns(this.db, this.fx, this.config.baseCurrency, { persistAlerts: true });
+      maybeGenerateWeeklyBriefing(this.db, this.fx, this.config.baseCurrency);
       const lastSuccess = [...results].reverse().find((r) => r.status === "success");
       if (lastSuccess) {
         lastSuccess.transfersDetected = transfersDetected;
@@ -683,6 +692,9 @@ export class SyncService {
         rulesMatched = applyRules(this.db).matched;
         matchDebtPayments(this.db, this.fx);
         refreshSubscriptions(this.db, this.fx, this.config.baseCurrency);
+        refreshWishStatuses(this.db, this.fx, this.config.baseCurrency);
+        getSpendingPatterns(this.db, this.fx, this.config.baseCurrency, { persistAlerts: true });
+        maybeGenerateWeeklyBriefing(this.db, this.fx, this.config.baseCurrency);
         postProcessed = true;
       }
 
@@ -740,13 +752,16 @@ export class SyncService {
       };
     } finally {
       // Ensure partial syncs (e.g. account 1 succeeded, account 2 failed) still run rules & transfer detection
-      if (!postProcessed && (added > 0 || updated > 0)) {
+      if (!options.skipPostProcess && !postProcessed && (added > 0 || updated > 0)) {
         try {
           detectInternalTransfers(this.db);
           syncBankCashMovements(this.db, this.fx, this.config.baseCurrency);
           applyRules(this.db);
           matchDebtPayments(this.db, this.fx);
           refreshSubscriptions(this.db, this.fx, this.config.baseCurrency);
+          refreshWishStatuses(this.db, this.fx, this.config.baseCurrency);
+          getSpendingPatterns(this.db, this.fx, this.config.baseCurrency, { persistAlerts: true });
+          maybeGenerateWeeklyBriefing(this.db, this.fx, this.config.baseCurrency);
         } catch {
           // Best-effort post-processing
         }

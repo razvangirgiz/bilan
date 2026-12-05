@@ -336,6 +336,43 @@ CREATE TABLE IF NOT EXISTS debt_payments (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS wish_items (
+  id TEXT PRIMARY KEY,
+  entity_id TEXT NOT NULL DEFAULT 'personal' REFERENCES entities(id),
+  name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  name_key TEXT NOT NULL,
+  price REAL NOT NULL CHECK (price > 0),
+  currency TEXT NOT NULL,
+  priority INTEGER NOT NULL DEFAULT 100,
+  target_date TEXT,
+  link TEXT,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'saving' CHECK (status IN ('saving', 'affordable', 'bought', 'cancelled')),
+  bought_transaction_id TEXT REFERENCES transactions(id) ON DELETE SET NULL,
+  bought_at TEXT,
+  notified_affordable_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS category_priorities (
+  entity_id TEXT NOT NULL DEFAULT 'personal' REFERENCES entities(id) ON DELETE CASCADE,
+  category_key TEXT NOT NULL,
+  category_label TEXT NOT NULL,
+  priority TEXT NOT NULL CHECK (priority IN ('essential', 'important', 'nice_to_have')),
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (entity_id, category_key)
+);
+
+CREATE TABLE IF NOT EXISTS weekly_briefings (
+  id TEXT PRIMARY KEY,
+  entity_id TEXT NOT NULL DEFAULT 'all',
+  week_start TEXT NOT NULL,
+  generated_at TEXT NOT NULL,
+  delivered_at TEXT,
+  payload_json TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_accounts_connection ON accounts(connection_id);
 CREATE INDEX IF NOT EXISTS idx_tx_booking_date ON transactions(booking_date DESC);
 CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, booking_date DESC);
@@ -357,4 +394,7 @@ CREATE INDEX IF NOT EXISTS idx_subs_merchant_key ON subscriptions(merchant_key, 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_sub_tx_unique_tx ON subscription_transactions(transaction_id);
 CREATE INDEX IF NOT EXISTS idx_debts_entity_status ON debts(entity_id, status);
 CREATE INDEX IF NOT EXISTS idx_debt_payments_debt ON debt_payments(debt_id, payment_date DESC);
+CREATE INDEX IF NOT EXISTS idx_wish_entity_status ON wish_items(entity_id, status, priority ASC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_weekly_briefing_scope_week
+  ON weekly_briefings(entity_id, week_start);
 `;

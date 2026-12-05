@@ -10,6 +10,7 @@ async function printHelp(): Promise<void> {
   const rows = table([
     { cells: [paint.ink("bilan setup"), "Open the admin in your browser: key, banks, AI apps"] },
     { cells: [paint.ink("bilan sync"), "Pull new transactions from your banks (--force, --json)"] },
+    { cells: [paint.ink("bilan briefing"), "Print your weekly financial briefing (--entity, --json)"] },
     { cells: [paint.ink("bilan connect"), "Connect a bank from the terminal"] },
     { cells: [paint.ink("bilan install [app]"), "Add bilan to your AI apps (list to see them)"] },
     { cells: [paint.ink("bilan schedule"), "Background sync: status, enable 2x, disable"] },
@@ -101,6 +102,12 @@ async function main(): Promise<void> {
   if (subcommand === "sync") {
     const { runSyncCli } = await import("./cli/sync.js");
     await runSyncCli(rest);
+    return;
+  }
+
+  if (subcommand === "briefing") {
+    const { runBriefingCli } = await import("./cli/briefing.js");
+    await runBriefingCli(rest);
     return;
   }
 

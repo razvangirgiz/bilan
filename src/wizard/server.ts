@@ -7,6 +7,7 @@ import QRCode from "qrcode";
 import { parseCallbackInput } from "../cli/auth-callback.js";
 import { DEFAULT_REDIRECT_URI, loadConfig, parseDotEnv, type AppConfig } from "../config.js";
 import { BankDatabase, type AccountRow, type ConnectionRow } from "../db/database.js";
+import { listFinancialAlerts } from "../engine/alerts.js";
 import {
   detectRecurringExpenses,
   getCashflowReport,
@@ -17,6 +18,7 @@ import {
   queryTransactions,
   type TransactionFilter,
 } from "../engine/analytics.js";
+import { getLatestWeeklyBriefing } from "../engine/briefing.js";
 import { deleteBudget, evaluateBudgets, upsertBudget } from "../engine/budgets.js";
 import {
   addDebt,
@@ -40,6 +42,8 @@ import {
   updateEntity,
 } from "../engine/entities.js";
 import { formatReportMarkdown, formatTransactionsCsv } from "../engine/export.js";
+import { listUnmarkedTransfers, markTransaction } from "../engine/marking.js";
+import { getSpendingPatterns } from "../engine/patterns.js";
 import {
   applyRules,
   createRule,
@@ -57,6 +61,7 @@ import {
   setSubscriptionReminder,
   type SubscriptionStatus,
 } from "../engine/subscriptions.js";
+import { getSurvivalView, setExpensePriority } from "../engine/survival.js";
 import {
   createAgentToken,
   listAgentAuditLog,
@@ -64,6 +69,13 @@ import {
   revokeAgentToken,
   type AgentTokenScope,
 } from "../engine/tokens.js";
+import {
+  addWish,
+  canAfford,
+  configurePlanning,
+  evaluateWishlist,
+  updateWish,
+} from "../engine/wishlist.js";
 import { McpHttpGateway } from "../gateway/mcp-http.js";
 import { CloudflareTunnelManager } from "../gateway/tunnel.js";
 import { detectInternalTransfers } from "../engine/transfers.js";
@@ -1250,6 +1262,180 @@ export class SetupWizardServer {
         await this.ctx.fx.refreshIfNeeded();
         const entity = url.searchParams.get("entity")?.trim() || undefined;
         sendJson(res, 200, getMonthlyOutgoings(this.db, this.ctx.fx, this.config.baseCurrency, { entity }));
+        return;
+      }
+      if (method === "GET" && pathname === "/api/patterns") {
+        const entity = url.searchParams.get("entity")?.trim() || undefined;
+        const monthsParam = Number(url.searchParams.get("months") || "6");
+        const months = Number.isFinite(monthsParam) ? monthsParam : 6;
+        sendJson(
+          res,
+          200,
+          getSpendingPatterns(this.db, this.ctx.fx, this.config.baseCurrency, {
+            months,
+            entity,
+            persistAlerts: false,
+          })
+        );
+        return;
+      }
+      if (method === "GET" && pathname === "/api/survival") {
+        const entity = url.searchParams.get("entity")?.trim() || undefined;
+        sendJson(res, 200, getSurvivalView(this.db, this.ctx.fx, this.config.baseCurrency, { entity }));
+        return;
+      }
+      if (method === "POST" && pathname === "/api/priorities") {
+        const body = await readJsonBody<{ id?: string; priority?: string; entity?: string }>(req);
+        if (!body.id || !body.priority) {
+          sendJson(res, 400, { error: "id and priority are required." });
+          return;
+        }
+        const resolvedEnt = body.entity ? resolveEntity(this.db, body.entity)?.id : undefined;
+        sendJson(
+          res,
+          200,
+          setExpensePriority(this.db, { id: body.id, priority: body.priority, entityId: resolvedEnt })
+        );
+        return;
+      }
+      if (method === "GET" && pathname === "/api/wishlist") {
+        const entity = url.searchParams.get("entity")?.trim() || undefined;
+        const includeClosed = url.searchParams.get("includeClosed") === "1";
+        sendJson(
+          res,
+          200,
+          evaluateWishlist(this.db, this.ctx.fx, this.config.baseCurrency, {
+            entity,
+            includeClosed,
+            persist: false,
+          })
+        );
+        return;
+      }
+      if (method === "POST" && pathname === "/api/wishlist/save") {
+        const body = await readJsonBody<{
+          id?: string;
+          name?: string;
+          price?: number;
+          currency?: string;
+          priority?: number;
+          targetDate?: string | null;
+          link?: string | null;
+          note?: string | null;
+          status?: "saving" | "affordable" | "bought" | "cancelled";
+          entity?: string;
+        }>(req);
+        if (body.id) {
+          sendJson(res, 200, updateWish(this.db, body.id, body));
+          return;
+        }
+        if (!body.name || !body.price) {
+          sendJson(res, 400, { error: "name and price are required." });
+          return;
+        }
+        const resolvedEnt = body.entity ? resolveEntity(this.db, body.entity)?.id : undefined;
+        sendJson(
+          res,
+          200,
+          addWish(this.db, {
+            name: body.name,
+            price: body.price,
+            currency: body.currency ?? this.config.baseCurrency,
+            priority: body.priority,
+            targetDate: body.targetDate,
+            link: body.link,
+            note: body.note,
+            entityId: resolvedEnt,
+          })
+        );
+        return;
+      }
+      if (method === "GET" && pathname === "/api/can-afford") {
+        const amount = Number(url.searchParams.get("amount") || "0");
+        const currency = url.searchParams.get("currency")?.trim() || undefined;
+        const entity = url.searchParams.get("entity")?.trim() || undefined;
+        if (!Number.isFinite(amount) || amount <= 0) {
+          sendJson(res, 400, { error: "Positive amount query param is required." });
+          return;
+        }
+        sendJson(
+          res,
+          200,
+          canAfford(this.db, this.ctx.fx, this.config.baseCurrency, { amount, currency, entity })
+        );
+        return;
+      }
+      if (method === "GET" && pathname === "/api/briefing") {
+        const entity = url.searchParams.get("entity")?.trim() || undefined;
+        sendJson(
+          res,
+          200,
+          getLatestWeeklyBriefing(this.db, this.ctx.fx, this.config.baseCurrency, {
+            entity,
+            persist: false,
+            markDelivered: false,
+          })
+        );
+        return;
+      }
+      if (method === "POST" && pathname === "/api/planning") {
+        const body = await readJsonBody<{
+          entity?: string;
+          safetyBufferAmount?: number;
+          safetyBufferCurrency?: string;
+          expectedPaydayDay?: number | null;
+          accountCashOverrides?: Array<{ accountId: string; includeInAvailableCash: boolean | null }>;
+        }>(req);
+        const resolvedEnt = body.entity ? resolveEntity(this.db, body.entity)?.id : undefined;
+        sendJson(
+          res,
+          200,
+          configurePlanning(this.db, {
+            entityId: resolvedEnt,
+            safetyBufferAmount: body.safetyBufferAmount,
+            safetyBufferCurrency: body.safetyBufferCurrency,
+            expectedPaydayDay: body.expectedPaydayDay,
+            accountCashOverrides: body.accountCashOverrides,
+          })
+        );
+        return;
+      }
+      if (method === "GET" && pathname === "/api/review-queue") {
+        const entity = url.searchParams.get("entity")?.trim() || undefined;
+        sendJson(res, 200, {
+          unmarkedTransfers: listUnmarkedTransfers(this.db, { entity, limit: 50 }),
+          importReviews: listImportReviews(this.db, { entity, status: "pending", limit: 50 }),
+          alerts: listFinancialAlerts(this.db, { entity, status: "open", limit: 50 }),
+        });
+        return;
+      }
+      if (method === "POST" && pathname === "/api/transactions/mark") {
+        const body = await readJsonBody<{
+          id?: string;
+          category?: string | null;
+          note?: string | null;
+          splits?: Array<{ category: string; amount: number; note?: string | null }>;
+          isInternalTransfer?: boolean;
+          isPersonTransfer?: boolean;
+          isOneOff?: boolean;
+        }>(req);
+        if (!body.id) {
+          sendJson(res, 400, { error: "id is required." });
+          return;
+        }
+        sendJson(
+          res,
+          200,
+          markTransaction(this.db, {
+            transactionId: body.id,
+            category: body.category,
+            note: body.note,
+            splits: body.splits,
+            isInternalTransfer: body.isInternalTransfer,
+            isPersonTransfer: body.isPersonTransfer,
+            isOneOff: body.isOneOff,
+          })
+        );
         return;
       }
       if (method === "POST" && pathname === "/api/demo/clear") {

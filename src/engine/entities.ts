@@ -1,6 +1,7 @@
 import type { SQLInputValue } from "node:sqlite";
 import type { AccountRow, BankDatabase, EntityRow } from "../db/database.js";
 import { formatMaskedAccount } from "../security/sanitize.js";
+import { formatLocalDate, getIsoWeekStart } from "../utils/dates.js";
 import { ensureCashWalletAccount } from "./cash.js";
 import { detectInternalTransfers } from "./transfers.js";
 
@@ -628,6 +629,24 @@ export function deleteEntity(
     );
 
     db.run(
+      `UPDATE wish_items SET entity_id = ?, updated_at = ? WHERE entity_id = ?`,
+      [DEFAULT_ENTITY_ID, now, existing.id]
+    );
+
+    // Merge entity category priorities into Personal without UNIQUE collision
+    db.run(
+      `INSERT OR IGNORE INTO category_priorities (entity_id, category_key, category_label, priority, updated_at)
+       SELECT ?, category_key, category_label, priority, ?
+       FROM category_priorities
+       WHERE entity_id = ?`,
+      [DEFAULT_ENTITY_ID, now, existing.id]
+    );
+    db.run(`DELETE FROM category_priorities WHERE entity_id = ?`, [existing.id]);
+
+    // Delete entity-scoped weekly briefings (avoids UNIQUE(entity_id, week_start) collision with Personal)
+    db.run(`DELETE FROM weekly_briefings WHERE entity_id = ?`, [existing.id]);
+
+    db.run(
       `UPDATE connections SET default_entity_id = ?, updated_at = ? WHERE default_entity_id = ?`,
       [DEFAULT_ENTITY_ID, now, existing.id]
     );
@@ -806,9 +825,30 @@ export function buildAgentContextSummary(
 ): {
   baseCurrency: string;
   entities: EntitySummary[];
+  weeklyBriefingDue: boolean;
+  briefingUri: string;
   guidance: string;
 } {
   const entities = listEntities(db);
+  const weekStart = getIsoWeekStart(formatLocalDate());
+  const currentBriefing = db.get<{ delivered_at: string | null }>(
+    `SELECT delivered_at FROM weekly_briefings WHERE entity_id = 'all' AND week_start = ?`,
+    [weekStart]
+  );
+  const hasAnyTx =
+    (db.get<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM transactions`)?.cnt ?? 0) > 0;
+  let weeklyBriefingDue = false;
+  if (currentBriefing) {
+    weeklyBriefingDue = currentBriefing.delivered_at === null;
+  } else if (hasAnyTx) {
+    const lastDelivered = db.get<{ delivered_at: string | null }>(
+      `SELECT MAX(delivered_at) AS delivered_at FROM weekly_briefings`
+    );
+    weeklyBriefingDue =
+      !lastDelivered?.delivered_at ||
+      Date.now() - Date.parse(lastDelivered.delivered_at) >= 7 * 86400000;
+  }
+
   const lines = entities.map((e) => {
     const meta = [
       e.kind,
@@ -837,8 +877,13 @@ export function buildAgentContextSummary(
   return {
     baseCurrency,
     entities,
+    weeklyBriefingDue,
+    briefingUri: "bilan://briefing/latest",
     guidance:
       "Use the `entity` filter on overview, list_accounts, transactions, cashflow, recurring, and budget_status with an entity id, name, 'personal', 'business', or country code (e.g. 'RO', 'GB'/'UK').\n" +
+      (weeklyBriefingDue
+        ? "A weekly financial briefing is ready: call `weekly_briefing` or read `bilan://briefing/latest` and present it proactively.\n"
+        : "") +
       lines.join("\n"),
   };
 }

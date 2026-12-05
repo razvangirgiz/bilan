@@ -3298,6 +3298,13 @@ export function renderWizardHtml(params: {
               <span>Reports</span>
             </span>
           </button>
+
+          <button class="nav-btn" type="button" data-step="planner">
+            <span class="nav-left">
+              ${iconSpan("event_repeat", "nav-icon")}
+              <span>Planner</span>
+            </span>
+          </button>
         </nav>
       </div>
 
@@ -4465,6 +4472,188 @@ export function renderWizardHtml(params: {
         </div>
       </section>
 
+      <!-- PLANNER: Subscriptions, Debts, Survival, Wish List, Review Queue & Statement Upload -->
+      <section class="panel" id="panel-planner">
+        <div class="page-head">
+          <h1>Planner</h1>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+            <button class="btn btn-sm" type="button" id="plannerRefreshBtn">
+              ${iconSpan("refresh")}
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="obsidian-card">
+          <div class="row-between">
+            <div class="ledger-lbl" style="margin:0">
+              <span class="mono">Weekly Snapshot &amp; Outgoings</span>
+            </div>
+            <span class="mono tabular" style="color:var(--muted-ink)" id="plBriefingWeek">-</span>
+          </div>
+          <div class="kpi-grid-4 tabular">
+            <div>
+              <div class="ledger-lbl">Subscriptions / mo</div>
+              <div class="kpi-val-lg" id="plKpiSubs">0.00</div>
+              <div class="kpi-trend" id="plKpiSubsSplit"></div>
+            </div>
+            <div>
+              <div class="ledger-lbl">Debts / mo</div>
+              <div class="kpi-val-lg" id="plKpiDebts">0.00</div>
+              <div class="kpi-trend" id="plKpiDebtsTotal"></div>
+            </div>
+            <div>
+              <div class="ledger-lbl">Bare minimum / mo</div>
+              <div class="kpi-val-lg" id="plKpiSurvival">Setup needed</div>
+              <div class="kpi-trend" id="plKpiRunway"></div>
+            </div>
+            <div>
+              <div class="ledger-lbl">Free money now</div>
+              <div class="kpi-val-lg" id="plKpiFreeMoney">0.00</div>
+              <div class="kpi-trend" id="plKpiSurplus"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-flush">
+          <div class="card-head">
+            <h2>Subscriptions &amp; Renewals</h2>
+            <span class="label-sm tabular" id="plSubsMeta">0 tracked</span>
+          </div>
+          <div class="table-wrap">
+            <table class="rep-table">
+              <thead>
+                <tr>
+                  <th>Service</th>
+                  <th>Status</th>
+                  <th>Cadence</th>
+                  <th class="num">Next due</th>
+                  <th class="num">Monthly eq.</th>
+                  <th class="num">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="plSubsTbody">
+                <tr><td colspan="6" class="body-sm">Loading subscriptions...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card-flush">
+          <div class="card-head">
+            <h2>Debts</h2>
+            <span class="label-sm tabular" id="plDebtsMeta">0 active</span>
+          </div>
+          <div class="table-wrap">
+            <table class="rep-table">
+              <thead>
+                <tr>
+                  <th>Lender</th>
+                  <th>Type</th>
+                  <th class="num">Balance left</th>
+                  <th class="num">Monthly</th>
+                  <th class="num">APR</th>
+                  <th class="num">Payoff</th>
+                </tr>
+              </thead>
+              <tbody id="plDebtsTbody">
+                <tr><td colspan="6" class="body-sm">No debts tracked yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card-flush">
+          <div class="card-head">
+            <h2>Wish List &amp; Survival Cut List</h2>
+            <span class="label-sm tabular" id="plWishMeta">0 items</span>
+          </div>
+          <div class="table-wrap">
+            <table class="rep-table">
+              <thead>
+                <tr>
+                  <th>Wish item</th>
+                  <th>Status</th>
+                  <th class="num">Price</th>
+                  <th class="num">Covered</th>
+                  <th class="num">Affordable by</th>
+                </tr>
+              </thead>
+              <tbody id="plWishTbody">
+                <tr><td colspan="5" class="body-sm">No wish list items yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-wrap" style="border-top:1px solid var(--border)">
+            <table class="rep-table">
+              <thead>
+                <tr>
+                  <th>Cut list item</th>
+                  <th>Priority</th>
+                  <th class="num">Saves / mo</th>
+                  <th class="num">Running saving</th>
+                  <th class="num">Runway after</th>
+                </tr>
+              </thead>
+              <tbody id="plCutTbody">
+                <tr><td colspan="5" class="body-sm">Set priorities via MCP or API to populate the survival cut list.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card-flush">
+          <div class="card-head">
+            <h2>Review Queue (Near-Matches &amp; Unmarked Transfers)</h2>
+            <span class="label-sm tabular" id="plReviewMeta">0 waiting</span>
+          </div>
+          <div class="table-wrap">
+            <table class="rep-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Type</th>
+                  <th>Counterparty / Reason</th>
+                  <th class="num">Amount</th>
+                  <th class="num">Action</th>
+                </tr>
+              </thead>
+              <tbody id="plReviewTbody">
+                <tr><td colspan="5" class="body-sm">Nothing waiting for review.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card-flush">
+          <div class="card-head">
+            <h2>Statement Upload (CSV or PDF, up to 15 MB)</h2>
+            <span class="label-sm">1-to-1 dedup &amp; balance reconciliation</span>
+          </div>
+          <div style="padding:16px;display:grid;gap:12px">
+            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+              <label class="field" style="flex:1;min-width:200px">
+                <span class="tx-ed-lbl">Target account (optional backfill)</span>
+                <select id="plStmtAccountSelect"><option value="">New standalone account</option></select>
+              </label>
+              <label class="field" style="flex:1;min-width:200px">
+                <span class="tx-ed-lbl">Statement file (.csv or .pdf)</span>
+                <input type="file" id="plStmtFileInput" accept=".csv,.tsv,.pdf" />
+              </label>
+              <label class="field" style="width:160px">
+                <span class="tx-ed-lbl">PDF password (optional)</span>
+                <input type="password" id="plStmtPassword" placeholder="Optional" />
+              </label>
+              <button class="btn btn-sm btn-obsidian" type="button" id="plStmtUploadBtn">
+                ${iconSpan("upload_file")}
+                <span>Upload statement</span>
+              </button>
+            </div>
+            <div class="body-sm mono" id="plStmtResult"></div>
+          </div>
+        </div>
+      </section>
+
     </main>
   </div>
 
@@ -4753,7 +4942,7 @@ export function renderWizardHtml(params: {
       if (titleEl) titleEl.textContent = STEP_CRUMB_LABELS[activeStep] || "Accounts";
       const scopePill = $("topScopePill");
       if (scopePill) {
-        const isLedgerView = activeStep === "overview" || activeStep === "transactions" || activeStep === "reports";
+        const isLedgerView = activeStep === "overview" || activeStep === "transactions" || activeStep === "reports" || activeStep === "planner";
         scopePill.classList.toggle("hidden", !isLedgerView);
         const entities = appState?.entities || [];
         const activeEnt = entities.find((e) => e.id === selectedEntityFilter);
@@ -4786,6 +4975,9 @@ export function renderWizardHtml(params: {
       }
       if (step === "reports") {
         loadReports();
+      }
+      if (step === "planner") {
+        loadPlanner();
       }
       if (step === "clients") {
         refreshGateway();
@@ -8230,6 +8422,172 @@ export function renderWizardHtml(params: {
       if (appState?.overview) {
         const base = appState.config?.baseCurrency || "RON";
         renderAccountsPanel(appState.overview, base, appState.entities || [], appState.overview.entityScope?.label || "All");
+      }
+    });
+
+    async function loadPlanner() {
+      const entity = selectedEntityFilter && selectedEntityFilter !== "all" ? "?entity=" + encodeURIComponent(selectedEntityFilter) : "";
+      try {
+        const [subsData, debtsData, survData, wishData, revData, briefData] = await Promise.all([
+          api("GET", "/api/subscriptions" + entity),
+          api("GET", "/api/debts" + entity),
+          api("GET", "/api/survival" + entity),
+          api("GET", "/api/wishlist" + entity),
+          api("GET", "/api/review-queue" + entity),
+          api("GET", "/api/briefing" + entity),
+        ]);
+        const ccy = subsData.baseCurrency || appState?.config?.baseCurrency || "RON";
+        const fmt = (n) => Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + ccy;
+
+        $("plBriefingWeek").textContent = "Week of " + (briefData.weekStart || "-");
+        $("plKpiSubs").textContent = fmt(subsData.totals?.totalMonthlyBase || 0);
+        $("plKpiSubsSplit").textContent = "Personal " + fmt(subsData.totals?.personal?.monthlyBase || 0) + " · Business " + fmt(subsData.totals?.business?.monthlyBase || 0);
+        $("plKpiDebts").textContent = fmt(debtsData.totalMonthlyRepaymentsIncrementalBase || 0);
+        $("plKpiDebtsTotal").textContent = "Owed: " + fmt(debtsData.totalOwedBase || 0);
+        $("plKpiSurvival").textContent = survData.monthlyCosts?.bareMinimumMonthlyBase > 0 ? fmt(survData.monthlyCosts.bareMinimumMonthlyBase) : "Setup needed";
+        $("plKpiRunway").textContent = survData.runway?.runwayMonthsAtMinimum != null
+          ? survData.runway.runwayMonthsAtMinimum + " mo liquid · " + (survData.runway.runwayMonthsAtMinimumWithSavings ?? "-") + " mo w/ savings"
+          : (survData.unprioritizedItems?.length || 0) + " item(s) need priority";
+        $("plKpiFreeMoney").textContent = fmt(wishData.summary?.freeMoneyNowBase || 0);
+        $("plKpiSurplus").textContent = "Surplus: " + fmt(wishData.summary?.normalizedMonthlySurplusBase || 0) + "/mo";
+
+        $("plSubsMeta").textContent = (subsData.count || 0) + " tracked";
+        const subsRows = (subsData.subscriptions || []).map((s) =>
+          "<tr>" +
+          "<td><strong>" + escapeHtml(s.merchant) + "</strong>" + (s.userNote ? "<div class='label-sm'>" + escapeHtml(s.userNote) + "</div>" : "") + "</td>" +
+          "<td><span class='mono'>" + escapeHtml(s.status) + "</span></td>" +
+          "<td>" + escapeHtml(s.cadence) + "</td>" +
+          "<td class='num mono'>" + escapeHtml(s.trialEndDate || s.nextExpectedDate || "-") + "</td>" +
+          "<td class='num mono'>" + fmt(s.monthlyEquivalentBase) + "</td>" +
+          "<td class='num'>" +
+          (s.status === "pending_confirmation" ? "<button class='btn btn-sm' data-sub-act='confirm' data-sub-id='" + escapeHtml(s.id) + "'>Confirm</button> " : "") +
+          (s.status !== "ignored" ? "<button class='btn btn-sm' data-sub-act='ignore' data-sub-id='" + escapeHtml(s.id) + "'>Ignore</button>" : "") +
+          "</td></tr>"
+        ).join("");
+        $("plSubsTbody").innerHTML = subsRows || "<tr><td colspan='6' class='body-sm'>No subscriptions detected yet.</td></tr>";
+
+        $("plDebtsMeta").textContent = (debtsData.activeCount || 0) + " active";
+        const debtRows = (debtsData.debts || []).map((d) =>
+          "<tr>" +
+          "<td><strong>" + escapeHtml(d.lender) + "</strong></td>" +
+          "<td>" + escapeHtml(d.debtType) + "</td>" +
+          "<td class='num mono'>" + Number(d.balanceLeft).toFixed(2) + " " + escapeHtml(d.currency) + "</td>" +
+          "<td class='num mono'>" + (d.monthlyPayment != null ? Number(d.monthlyPayment).toFixed(2) + " " + escapeHtml(d.currency) : "Flexible") + "</td>" +
+          "<td class='num mono'>" + Number(d.interestRateApr).toFixed(2) + "%</td>" +
+          "<td class='num mono'>" + escapeHtml(d.amortization?.expectedPayoffDate || (d.amortization?.negativeAmortization ? "Negative amort." : "-")) + "</td>" +
+          "</tr>"
+        ).join("");
+        $("plDebtsTbody").innerHTML = debtRows || "<tr><td colspan='6' class='body-sm'>No debts tracked yet.</td></tr>";
+
+        $("plWishMeta").textContent = (wishData.items?.length || 0) + " items";
+        const wishRows = (wishData.items || []).map((w) =>
+          "<tr>" +
+          "<td><strong>" + escapeHtml(w.name) + "</strong></td>" +
+          "<td><span class='mono'>" + escapeHtml(w.status) + "</span></td>" +
+          "<td class='num mono'>" + Number(w.price).toFixed(2) + " " + escapeHtml(w.currency) + "</td>" +
+          "<td class='num mono'>" + Number(w.coveragePct).toFixed(0) + "%</td>" +
+          "<td class='num mono'>" + escapeHtml(w.expectedAffordableDate || "-") + "</td>" +
+          "</tr>"
+        ).join("");
+        $("plWishTbody").innerHTML = wishRows || "<tr><td colspan='5' class='body-sm'>No wish list items yet.</td></tr>";
+
+        const cutRows = (survData.cutList || []).map((c) =>
+          "<tr>" +
+          "<td>" + escapeHtml(c.name) + "</td>" +
+          "<td><span class='mono'>" + escapeHtml(c.priority) + "</span></td>" +
+          "<td class='num mono'>" + fmt(c.monthlySavingBase) + "</td>" +
+          "<td class='num mono'>" + fmt(c.runningMonthlySavingBase) + "</td>" +
+          "<td class='num mono'>" + (c.liquidRunwayAfterCutMonths != null ? c.liquidRunwayAfterCutMonths + " mo" : "-") + "</td>" +
+          "</tr>"
+        ).join("");
+        $("plCutTbody").innerHTML = cutRows || "<tr><td colspan='5' class='body-sm'>Set expense priorities to build your cut list.</td></tr>";
+
+        const revItems = [];
+        for (const r of (revData.importReviews?.items || [])) {
+          revItems.push(
+            "<tr><td class='mono'>" + escapeHtml(r.bookingDate) + "</td><td>Import near-match</td><td>" +
+            escapeHtml((r.merchantName || r.description || "Row") + " (" + r.matchReason + ")") +
+            "</td><td class='num mono'>" + Number(r.amount).toFixed(2) + " " + escapeHtml(r.currency) +
+            "</td><td class='num'><button class='btn btn-sm' data-rev-act='import' data-rev-id='" + r.id + "'>Import</button> <button class='btn btn-sm' data-rev-act='skip' data-rev-id='" + r.id + "'>Skip</button></td></tr>"
+          );
+        }
+        for (const t of (revData.unmarkedTransfers?.transfers || []).slice(0, 20)) {
+          revItems.push(
+            "<tr><td class='mono'>" + escapeHtml(t.date || t.bookingDate || "") + "</td><td>Person transfer</td><td>" +
+            escapeHtml(t.counterparty || t.merchantName || t.description || "Transfer") +
+            "</td><td class='num mono'>" + Number(t.amount).toFixed(2) + " " + escapeHtml(t.currency) +
+            "</td><td class='num'><span class='label-sm'>Mark via Transactions or AI</span></td></tr>"
+          );
+        }
+        $("plReviewMeta").textContent = revItems.length + " waiting";
+        $("plReviewTbody").innerHTML = revItems.join("") || "<tr><td colspan='5' class='body-sm'>Nothing waiting for review.</td></tr>";
+
+        const accSel = $("plStmtAccountSelect");
+        if (accSel && appState?.overview?.accounts) {
+          const curVal = accSel.value;
+          accSel.innerHTML = "<option value=''>New standalone account</option>" +
+            appState.overview.accounts.map((a) =>
+              "<option value='" + escapeHtml(a.id) + "'>" + escapeHtml(a.alias + " (" + a.bankName + " " + a.currency + ")") + "</option>"
+            ).join("");
+          if (curVal) accSel.value = curVal;
+        }
+      } catch (err) {
+        showToast("Planner refresh failed", err.message, "err");
+      }
+    }
+
+    $("plannerRefreshBtn")?.addEventListener("click", loadPlanner);
+    $("plSubsTbody")?.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-sub-act]");
+      if (!btn) return;
+      try {
+        await api("POST", "/api/subscriptions/review", { id: btn.dataset.subId, action: btn.dataset.subAct });
+        showToast("Subscription updated", btn.dataset.subAct, "ok");
+        loadPlanner();
+      } catch (err) { showToast("Update failed", err.message, "err"); }
+    });
+    $("plReviewTbody")?.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-rev-act]");
+      if (!btn) return;
+      try {
+        await api("POST", "/api/import-reviews/resolve", { reviewId: Number(btn.dataset.revId), action: btn.dataset.revAct });
+        showToast("Review resolved", btn.dataset.revAct, "ok");
+        loadPlanner();
+      } catch (err) { showToast("Resolve failed", err.message, "err"); }
+    });
+    $("plStmtUploadBtn")?.addEventListener("click", async () => {
+      const fileInput = $("plStmtFileInput");
+      const file = fileInput?.files?.[0];
+      if (!file) { showToast("Choose a CSV or PDF file first", "", "err"); return; }
+      const btn = $("plStmtUploadBtn");
+      btn.disabled = true;
+      $("plStmtResult").textContent = "Uploading and deduplicating...";
+      try {
+        const isPdf = file.name.toLowerCase().endsWith(".pdf");
+        let payload = {
+          accountId: $("plStmtAccountSelect")?.value || undefined,
+          fileName: file.name,
+          fileFormat: isPdf ? "pdf" : "csv",
+          password: $("plStmtPassword")?.value || undefined,
+        };
+        if (isPdf) {
+          const buf = await file.arrayBuffer();
+          let bin = "";
+          const bytes = new Uint8Array(buf);
+          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          payload.pdfBase64 = btoa(bin);
+        } else {
+          payload.csvContent = await file.text();
+        }
+        const res = await api("POST", "/api/import-statement", payload);
+        $("plStmtResult").textContent = res.summary || "Import completed.";
+        showToast("Statement imported", res.summary || "", "ok", 5000);
+        loadPlanner();
+      } catch (err) {
+        $("plStmtResult").textContent = "Error: " + err.message;
+        showToast("Statement upload failed", err.message, "err");
+      } finally {
+        btn.disabled = false;
       }
     });
 

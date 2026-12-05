@@ -18,6 +18,7 @@ import {
   lastDayOfMonth,
   subtractMonthsClamped,
 } from "../utils/dates.js";
+import { isWeeklyBriefingDue } from "./briefing.js";
 import { evaluateBudgets } from "./budgets.js";
 import { buildEntityScope, listEntities } from "./entities.js";
 import { getSplitsForTransactions } from "./marking.js";
@@ -473,6 +474,8 @@ export function getOverview(
     });
   }
 
+  const briefingStatus = isWeeklyBriefingDue(db, { entity: options.entity });
+
   return {
     securityNotice: UNTRUSTED_BANK_DATA_WARNING,
     asOf: new Date().toISOString(),
@@ -501,6 +504,8 @@ export function getOverview(
     budgets,
     alerts,
     unmarkedTransfersCount,
+    weeklyBriefingDue: briefingStatus.due,
+    briefingUri: briefingStatus.briefingUri,
     connectionsCount: connections.length,
   };
 }

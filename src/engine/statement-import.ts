@@ -29,8 +29,10 @@ import {
   normalizeMerchant,
 } from "./merchants.js";
 import { applyRules, seedStarterRulesIfEmpty } from "./rules.js";
+import { getSpendingPatterns } from "./patterns.js";
 import { refreshSubscriptions } from "./subscriptions.js";
 import { detectInternalTransfers } from "./transfers.js";
+import { refreshWishStatuses } from "./wishlist.js";
 
 export interface StatementImportRow {
   id: string;
@@ -979,6 +981,8 @@ export async function importStatement(
     rulesMatched = applyRules(db).matched;
     matchDebtPayments(db, fx);
     refreshSubscriptions(db, fx, config.baseCurrency);
+    refreshWishStatuses(db, fx, config.baseCurrency);
+    getSpendingPatterns(db, fx, config.baseCurrency, { persistAlerts: true });
     reconciliation = reconcileStatementImport(db, importId);
   });
 
@@ -1174,6 +1178,7 @@ export function resolveImportReview(
       applyRules(db);
       matchDebtPayments(db, fx);
       refreshSubscriptions(db, fx, config.baseCurrency);
+      refreshWishStatuses(db, fx, config.baseCurrency);
     } else {
       // Skipped as confirmed duplicate: add candidate_tx_id to matched_tx_ids_json for accurate reconciliation
       if (imp && row.candidate_tx_id) {
