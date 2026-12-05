@@ -63,16 +63,43 @@ const PLATFORM_RULES: Array<[RegExp, string, string]> = [
 ];
 
 const GATEWAY_PREFIX_RE =
-  /^(?:payu|netopia|euplatesc|mobilpay|stripe|sq|sumup|izettle|crv|paypal|pp|pos|plata\s+card|cumparare\s+pos|tranzactie\s+pos|card\s+payment|contactless|visa|mastercard|mc)\s*[*:/-]\s*/i;
+  /^(?:(?:payu|netopia|euplatesc|mobilpay|stripe|sq|sumup|izettle|zettle|crv|paypal|pp|revolut|rev|sp|visa|mastercard|mc)\s*[*:/_-]\s*|(?:plata\s+la\s+pos|plata\s+pos|plata\s+card|cumparare\s+pos|tranzactie\s+pos|card\s+payment|apple\s+pay|google\s+pay|contactless|pos)(?:\s*[*:/-]\s*|\s+))/i;
 
 const LEADING_NOISE_RE =
   /^(?:https?:\/\/)?(?:www\.)?/i;
 
 const LEGAL_SUFFIX_RE =
-  /\b(?:s\.?r\.?l\.?|s\.?a\.?|p\.?f\.?a\.?|ltd\.?|limited|inc\.?|corp\.?|gmbh|b\.?v\.?|n\.?v\.?|llc|plc|a\.?g\.?|s\.?a\.?s\.?|s\.?a\.?r\.?l\.?|oy|ab|aps|as|sl)\b\.?/gi;
+  /\b(?:s\.?r\.?l\.?|p\.?f\.?a\.?|ltd\.?|limited|inc\.?|corp\.?|gmbh|b\.?v\.?|n\.?v\.?|llc|plc|s\.?a\.?s\.?|s\.?a\.?r\.?l\.?|aps)\b\.?|(?:,\s*|\s+)(?:s\.a\.?|a\.g\.?|oy|ab|as|sl)\.?$/gi;
+
+const DOMAIN_TLD_RE =
+  /\.(?:co\.uk|com\.ro|ro|com|eu|uk|net|org|io|app|de|fr|nl)(?:\/[^\s]*)?(?=$|\s)/gi;
 
 const CITY_COUNTRY_SUFFIX_RE =
-  /\b(?:bucharest|bucuresti|arad|cluj(?:-napoca)?|timisoara|iasi|brasov|constanta|oradea|sibiu|craiova|ploiesti|galati|london|dublin|amsterdam|luxembourg|san\s+francisco|seattle|new\s+york|singapore|berlin|munich|paris|madrid|milan|warsaw|vilnius|tallinn|rou|romania|gbr|uk|gb|irl|ie|nld|nl|lux|lu|usa|us|deu|de|fra|fr|esp|es|ita|it|ro|online|store|shop|retail)\b$/i;
+  /(?<!\.)\b(?:bucharest|bucuresti|arad|cluj(?:-napoca)?|timisoara|iasi|brasov|constanta|oradea|sibiu|craiova|ploiesti|galati|london|dublin|amsterdam|luxembourg|san\s+francisco|seattle|new\s+york|singapore|berlin|munich|paris|madrid|milan|warsaw|vilnius|tallinn|rou|romania|gbr|uk|gb|irl|ie|nld|nl|lux|lu|usa|us|deu|de|fra|fr|esp|es|ita|it|ro|online|store|shop|retail)\b$/i;
+
+const DEDUP_STOPWORDS = new Set([
+  "plata",
+  "pos",
+  "card",
+  "cumparare",
+  "tranzactie",
+  "transfer",
+  "catre",
+  "de",
+  "la",
+  "to",
+  "from",
+  "bt",
+  "pay",
+  "payment",
+  "contactless",
+  "revolut",
+  "op",
+  "nr",
+  "sepa",
+  "instant",
+  "faster",
+]);
 
 const TRAILING_TERMINAL_RE =
   /(?:[\s-]+(?:dt|bf\d+|sfc\d+|c\d+|m\d+|\d+m|pos\d*|ro\d*|#\w+|\*\d{3,4}|x{2,}\d{3,4}|\d{2,}))+$/i;
@@ -104,10 +131,22 @@ export function normalizeMerchant(
   const foldedCombined = FOLD_DIACRITICS(combined);
 
   // 1. Check well-known platform / brand rules first (keeps Google One != YouTube Premium, Apple.com/bill verbatim)
-  for (const [pattern, display, key] of PLATFORM_RULES) {
-    if (pattern.test(FOLD_DIACRITICS(raw)) || (merchantName && pattern.test(foldedCombined) && !/\b(?:to|from)\s+/i.test(raw))) {
-      // Avoid hijacking P2P transfers like "To Razvan" when description mentions another brand
-      if (!/^(?:to|from)\s+/i.test(raw)) {
+  // Avoid hijacking P2P transfers (e.g. "ELIZA MOLER" with memo "To ELIZA M | kaufland") into retail brands!
+  const looksLikeP2p =
+    /^(?:to|from)\s+/i.test(raw) ||
+    isLikelyPersonTransfer({ merchantName, description });
+  const descHasTransferWording =
+    Boolean(description) &&
+    /^(?:to|from|transfer\s+(?:catre|de\s+la|to|from)|plata\s+op|bt\s*pay)\b/i.test(
+      FOLD_DIACRITICS(description ?? "").trim()
+    );
+
+  if (!looksLikeP2p) {
+    for (const [pattern, display, key] of PLATFORM_RULES) {
+      if (
+        pattern.test(FOLD_DIACRITICS(raw)) ||
+        (merchantName && !descHasTransferWording && pattern.test(foldedCombined))
+      ) {
         return { cleanedMerchant: display, merchantKey: key };
       }
     }
@@ -115,28 +154,29 @@ export function normalizeMerchant(
 
   let text = FOLD_DIACRITICS(raw);
 
-  // 2. Strip repeated payment gateway wrappers (e.g. "Payu*vodafone.ro")
-  for (let i = 0; i < 3; i++) {
+  // 2. Strip repeated payment gateway / POS wrappers (e.g. "Payu*vodafone.ro", "PLATA CARD DEDEMAN")
+  for (let i = 0; i < 4; i++) {
     const next = text.replace(GATEWAY_PREFIX_RE, "").trim();
     if (next === text) break;
     text = next;
   }
   text = text.replace(LEADING_NOISE_RE, "").trim();
 
-  // 3. Strip common domain TLDs (unless apple.com/bill, already handled above)
-  text = text.replace(/\.(?:ro|com|eu|co\.uk|uk|net|org|io|app|de|fr|nl)(?:\/[^\s]*)?$/i, "").trim();
+  // 3. Strip common domain TLDs before AND after trailing city/country stripping (guarantees idempotency)
+  text = text.replace(DOMAIN_TLD_RE, "").trim();
 
   // 4. Strip card suffixes, reference numbers, legal suffixes
   text = text.replace(CARD_AND_REF_RE, " ");
   text = text.replace(LEGAL_SUFFIX_RE, " ");
   text = text.replace(/[_*|,;]+/g, " ").replace(/\s+/g, " ").trim();
 
-  // 5. Iteratively strip trailing terminal/store/city/country codes
+  // 5. Iteratively strip trailing terminal/store/city/country codes and any newly exposed TLD
   for (let i = 0; i < 4; i++) {
     const prev = text;
     text = text.replace(TRAILING_TERMINAL_RE, "").trim();
     text = text.replace(CITY_COUNTRY_SUFFIX_RE, "").trim();
-    text = text.replace(/[-/]+$/, "").trim();
+    text = text.replace(DOMAIN_TLD_RE, "").trim();
+    text = text.replace(/[-/.]+$/, "").trim();
     if (text === prev || text.length <= 2) break;
   }
 
@@ -146,7 +186,7 @@ export function normalizeMerchant(
 
   const merchantKey = finalBase
     .toLowerCase()
-    .replace(/[^a-z0-9./\s-]/g, "")
+    .replace(/[^\p{L}\p{N}./\s-]/gu, "")
     .replace(/\s+/g, " ")
     .trim();
 
@@ -176,44 +216,52 @@ export function merchantsMatchForDedup(
   const keyA = normA.merchantKey;
   const keyB = normB.merchantKey;
 
-  if (!keyA && !keyB) return true;
   if (!keyA || !keyB) return false;
   if (keyA === keyB) return true;
-  if (keyA.length >= 4 && keyB.length >= 4 && (keyA.includes(keyB) || keyB.includes(keyA))) {
-    return true;
-  }
 
-  const tokenize = (s: string): Set<string> =>
+  const tokenize = (s: string, stripStopwords: boolean): Set<string> =>
     new Set(
       FOLD_DIACRITICS(s)
         .toLowerCase()
-        .replace(/[^a-z0-9\s]/g, " ")
+        .replace(/[^\p{L}\p{N}\s]/gu, " ")
         .split(/\s+/)
-        .filter((t) => t.length >= 2)
+        .filter((t) => t.length >= 2 && (!stripStopwords || !DEDUP_STOPWORDS.has(t)))
     );
 
-  const tokA = tokenize(`${keyA} ${aDesc ?? ""}`);
-  const tokB = tokenize(`${keyB} ${bDesc ?? ""}`);
-  if (tokA.size === 0 || tokB.size === 0) return false;
+  const keyTokA = tokenize(keyA, true);
+  const keyTokB = tokenize(keyB, true);
+  if (keyTokA.size === 0 || keyTokB.size === 0) return false;
 
-  let inter = 0;
-  for (const t of tokA) {
-    if (tokB.has(t)) inter++;
-  }
-  const union = tokA.size + tokB.size - inter;
-  if (union > 0 && inter / union >= 0.6) return true;
-
-  // Also check containment on key tokens alone (handles brief bank desc vs verbose CSV desc)
-  const keyTokA = tokenize(keyA);
-  const keyTokB = tokenize(keyB);
-  if (keyTokA.size > 0 && keyTokB.size > 0) {
-    let keyInter = 0;
-    for (const t of keyTokA) {
-      if (keyTokB.has(t)) keyInter++;
+  // Word-boundary whole-token containment on keys (prevents "uber" matching "auberge" or "digi" matching "digitalocean")
+  const allAInB = [...keyTokA].every((t) => keyTokB.has(t));
+  const allBInA = [...keyTokB].every((t) => keyTokA.has(t));
+  if (allAInB || allBInA) {
+    // Guard against matching a single short generic token unless the shorter key has >= 4 chars and covers >= 50% of tokens
+    const smaller = Math.min(keyTokA.size, keyTokB.size);
+    const larger = Math.max(keyTokA.size, keyTokB.size);
+    const shorterKey = keyTokA.size <= keyTokB.size ? [...keyTokA].join(" ") : [...keyTokB].join(" ");
+    if (smaller >= 2 || (shorterKey.length >= 4 && smaller / larger >= 0.5)) {
+      return true;
     }
-    const minSize = Math.min(keyTokA.size, keyTokB.size);
-    if (minSize > 0 && keyInter / minSize >= 0.6) return true;
   }
+
+  const tokA = tokenize(`${keyA} ${aDesc ?? ""}`, true);
+  const tokB = tokenize(`${keyB} ${bDesc ?? ""}`, true);
+  if (tokA.size > 0 && tokB.size > 0) {
+    let inter = 0;
+    for (const t of tokA) {
+      if (tokB.has(t)) inter++;
+    }
+    const union = tokA.size + tokB.size - inter;
+    if (union > 0 && inter >= 1 && inter / union >= 0.6) return true;
+  }
+
+  let keyInter = 0;
+  for (const t of keyTokA) {
+    if (keyTokB.has(t)) keyInter++;
+  }
+  const keyUnion = keyTokA.size + keyTokB.size - keyInter;
+  if (keyUnion > 0 && keyInter >= 1 && keyInter / keyUnion >= 0.6) return true;
 
   return false;
 }
@@ -227,13 +275,19 @@ export function isProcessorPayout(
 ): boolean {
   const text = FOLD_DIACRITICS(`${merchantName ?? ""} ${description ?? ""}`);
   if (!PROCESSOR_PAYOUT_RE.test(text)) return false;
-  // Exclude Stripe-hosted SaaS billing like "STRIPE*NOTION" (has merchant after asterisk)
-  if (/stripe\*[a-z0-9]{2,}/i.test(text)) return false;
+  // Exclude Stripe-hosted SaaS billing like "STRIPE*NOTION" or "STRIPE *NOTION"
+  if (/stripe\s*[*:/-]\s*[a-z0-9]{2,}/i.test(text)) return false;
   return true;
 }
 
 const FEE_EXCLUSION_RE =
-  /\b(?:comision|fee|taxa|charge|interest|dobanda|commission|penalitate|penalty)\b/i;
+  /\b(?:comision(?!\s*[:=]?\s*0+(?:[.,]0+)?(?:\b|\s))|fee(?!\s*[:=]?\s*0+(?:[.,]0+)?(?:\b|\s))|taxa|charge|interest|dobanda|commission|penalitate|penalty|surcharge)\b/i;
+
+const ATM_NON_WITHDRAWAL_RE =
+  /\b(?:interogare|balance\s+inquiry|schimb\s+pin|pin\s+change|atm\s+milano|atm\s+surcharge|pos\s+atm|parcare|parking)\b/i;
+
+const ATM_EXPLICIT_WITHDRAWAL_RE =
+  /\b(?:retragere\s+numerar|cash\s+withdrawal|eliberare\s+numerar|retragere\s+atm|atm\s+withdrawal)\b/i;
 
 const ATM_WITHDRAWAL_RE =
   /\b(?:atm\b|bancomat|retragere\s+numerar|cash\s+withdrawal|eliberare\s+numerar|retragere\s+atm|atm\s+withdrawal)/i;
@@ -249,6 +303,9 @@ export function isAtmWithdrawal(
   if (amount >= 0) return false;
   const text = FOLD_DIACRITICS(`${merchantName ?? ""} ${description ?? ""}`);
   if (FEE_EXCLUSION_RE.test(text)) return false;
+  if (ATM_NON_WITHDRAWAL_RE.test(text) && !ATM_EXPLICIT_WITHDRAWAL_RE.test(text)) {
+    return false;
+  }
   return ATM_WITHDRAWAL_RE.test(text);
 }
 
@@ -377,10 +434,25 @@ const NON_PERSON_TOKENS = new Set([
   "adjustment",
   "opening",
   "refund",
+  "fond",
+  "urgenta",
+  "rezerva",
+  "rata",
+  "vacanta",
+  "joint",
+  "account",
+  "fund",
+  "wedding",
+  "mortgage",
+  "casa",
+  "masina",
 ]);
 
-const CORPORATE_OR_POS_RE =
-  /\b(?:s\.?r\.?l\.?|s\.?a\.?|p\.?f\.?a\.?|ltd\.?|limited|inc\.?|gmbh|b\.?v\.?|llc|plc|s\.?c\.?|i\.?i\.?|i\.?f\.?|pos\b|card\s+payment|plata\s+card|cumparare|apple\s+pay|google\s+pay|stripe|payu|netopia|euplatesc|asociatia|primaria|trezoreria|anaf|banca|bank|leasing|clinica|farmacie|spital|hotel|restaurant|supermarket|hypermarket|magazin)\b/i;
+const CORPORATE_ENTITY_RE =
+  /\b(?:s\.?r\.?l\.?|s\.a\.|p\.?f\.?a\.?|ltd\.?|limited|inc\.?|gmbh|b\.?v\.?|llc|plc|s\.c\.|i\.i\.|i\.f\.|asociatia|primaria|trezoreria|anaf|banca|bank|leasing|clinica|farmacie|spital|hotel|restaurant|supermarket|hypermarket|magazin)\b|\b(?:s\.?a\.?|s\.?c\.?)$/i;
+
+const POS_OR_GATEWAY_RE =
+  /\b(?:pos\b|card\s+payment|plata\s+card|cumparare|apple\s+pay|google\s+pay|stripe|payu|netopia|euplatesc)\b/i;
 
 const TRANSFER_CUE_RE =
   /\b(?:plata\s+op|op\s+nr|ordin\s+de\s+plata|transfer\s+(?:catre|de\s+la|bancar|instant|sepa|to|from)|bt\s*pay|faster\s+payment|sent\s+from|p2p|instant\s+transfer|sepa\s+transfer)\b/i;
@@ -389,7 +461,8 @@ function looksLikeHumanName(candidate: string): boolean {
   const trimmed = candidate.trim();
   if (!trimmed || trimmed.length < 3 || trimmed.length > 60) return false;
   if (/\d/.test(trimmed)) return false;
-  if (CORPORATE_OR_POS_RE.test(FOLD_DIACRITICS(trimmed))) return false;
+  const folded = FOLD_DIACRITICS(trimmed);
+  if (CORPORATE_ENTITY_RE.test(folded) || POS_OR_GATEWAY_RE.test(folded)) return false;
   if (/[*@/:;#$%+=_]/.test(trimmed)) return false;
 
   const words = trimmed.split(/\s+/).filter(Boolean);
@@ -425,18 +498,23 @@ export function isLikelyPersonTransfer(tx: {
 
   const merchant = (tx.merchantName ?? "").trim();
   const desc = (tx.description ?? "").trim();
-  const combinedFolded = FOLD_DIACRITICS(`${merchant} ${desc}`);
+  const merchantFolded = FOLD_DIACRITICS(merchant);
+  const descFolded = FOLD_DIACRITICS(desc);
+  const combinedFolded = `${merchantFolded} ${descFolded}`;
 
   if (!merchant && !desc) return false;
-  if (CORPORATE_OR_POS_RE.test(combinedFolded)) return false;
+  // Reject POS/gateway transactions anywhere, and corporate entities on the counterparty/merchant field
+  // (free-text payment memos like "bani să iei pâine" or "nota restaurant" must NOT reject a real P2P transfer!)
+  if (POS_OR_GATEWAY_RE.test(combinedFolded)) return false;
+  if (merchant && CORPORATE_ENTITY_RE.test(merchantFolded)) return false;
   if (isProcessorPayout(merchant, desc)) return false;
   if (ATM_WITHDRAWAL_RE.test(combinedFolded) || CASH_DEPOSIT_RE.test(combinedFolded)) {
     return false;
   }
 
-  // Pattern 1: Revolut / UK "To <Name>" or "From <Name>" in description or merchant (even when followed by "| reference")
+  // Pattern 1: Revolut / UK "To <Name>" or "From <Name>" in description or merchant (supports "| reference" and " - reference")
   for (const field of [desc, merchant]) {
-    const segments = field.split("|");
+    const segments = field.split(/\s*\|\s*|\s+-\s+/);
     for (const seg of segments) {
       const revolutMatch = seg.trim().match(/^(?:to|from)\s+([^;]+)$/i);
       if (revolutMatch && looksLikeHumanName(revolutMatch[1].trim())) {
@@ -447,14 +525,18 @@ export function isLikelyPersonTransfer(tx: {
 
   // Pattern 2: Inline Romanian/UK transfer wording "Transfer catre <Name>", "BT Pay catre <Name>", "Faster Payment to <Name>"
   const inlineMatch = desc.match(
-    /(?:transfer\s+(?:catre|către|de\s+la|to|from)|bt\s*pay\s+(?:catre|către|to|from)|faster\s+payment\s+(?:to|from))\s+([^|;,]+)/i
+    /(?:transfer\s+(?:catre|către|de\s+la|to|from)|bt\s*pay\s+(?:catre|către|to|from)|faster\s+payment\s+(?:to|from))\s+([^|;,]+?)(?:\s+-\s+|$)/i
   );
   if (inlineMatch && looksLikeHumanName(inlineMatch[1])) {
     return true;
   }
 
-  // Pattern 3: Enable Banking separated fields — clean human name in merchant_name + transfer cue in description
-  if (merchant && looksLikeHumanName(merchant) && TRANSFER_CUE_RE.test(FOLD_DIACRITICS(desc))) {
+  // Pattern 3: Enable Banking / Revolut separated fields — clean human name in merchant_name + transfer cue (or leading "To "/"From ") in description
+  if (
+    merchant &&
+    looksLikeHumanName(merchant) &&
+    (TRANSFER_CUE_RE.test(descFolded) || /^(?:to|from)\s+/i.test(descFolded))
+  ) {
     return true;
   }
 

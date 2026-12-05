@@ -53,6 +53,9 @@ export function isValidYearMonth(value: string | null | undefined): value is str
 }
 
 export function lastDayOfMonth(yearMonth: string): string {
+  if (!isValidYearMonth(yearMonth)) {
+    throw new Error(`Invalid year-month: ${yearMonth}`);
+  }
   const [y, m] = yearMonth.split("-").map(Number);
   const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
   return `${yearMonth}-${String(lastDay).padStart(2, "0")}`;
@@ -67,8 +70,13 @@ export function daysInYearMonth(year: number, month1To12: number): number {
  * Positive when `isoB` is later than `isoA`.
  */
 export function calendarDaysBetween(isoA: string, isoB: string): number {
-  const [ay, am, ad] = isoA.split("-").map(Number);
-  const [by, bm, bd] = isoB.split("-").map(Number);
+  const cleanA = isoA.slice(0, 10);
+  const cleanB = isoB.slice(0, 10);
+  if (!isValidIsoDate(cleanA) || !isValidIsoDate(cleanB)) {
+    throw new Error(`Invalid ISO date(s): ${isoA}, ${isoB}`);
+  }
+  const [ay, am, ad] = cleanA.split("-").map(Number);
+  const [by, bm, bd] = cleanB.split("-").map(Number);
   const aUtc = Date.UTC(ay, am - 1, ad);
   const bUtc = Date.UTC(by, bm - 1, bd);
   return Math.round((bUtc - aUtc) / 86400000);
@@ -78,7 +86,11 @@ export function calendarDaysBetween(isoA: string, isoB: string): number {
  * Adds `days` to an ISO `YYYY-MM-DD` date in pure UTC calendar arithmetic (DST-immune).
  */
 export function addDaysIso(isoDate: string, days: number): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
+  const clean = isoDate.slice(0, 10);
+  if (!isValidIsoDate(clean)) {
+    throw new Error(`Invalid ISO date: ${isoDate}`);
+  }
+  const [y, m, d] = clean.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + days));
   return dt.toISOString().slice(0, 10);
 }
@@ -168,7 +180,9 @@ export function expandOccurrencesInWindow(params: {
   maxOccurrences?: number;
 }): string[] {
   const { windowStart, windowEnd, maxOccurrences = 100 } = params;
-  if (windowEnd < windowStart) return [];
+  if (!isValidIsoDate(windowStart) || !isValidIsoDate(windowEnd) || windowEnd < windowStart) {
+    return [];
+  }
 
   const results: string[] = [];
 
@@ -190,13 +204,45 @@ export function expandOccurrencesInWindow(params: {
     return results;
   }
 
-  if (!params.startDate || !params.cadence) return [];
+  if (!params.startDate || !isValidIsoDate(params.startDate) || !params.cadence) return [];
 
   const cadence = params.cadence;
-  const anchorDay = params.dueDay ?? Number(params.startDate.split("-")[2]);
+  const anchorDay =
+    params.dueDay !== undefined
+      ? Math.min(Math.max(1, Math.round(params.dueDay)), 31)
+      : Number(params.startDate.split("-")[2]);
   let cursor = params.startDate;
 
-  // Step forward if cursor starts before windowStart
+  // Snap initial occurrence to explicit dueDay for month/quarter/year schedules
+  if (params.dueDay !== undefined && cadence !== "weekly") {
+    const [cy, cm] = cursor.split("-").map(Number);
+    const snapped = `${String(cy).padStart(4, "0")}-${String(cm).padStart(2, "0")}-${String(Math.min(anchorDay, daysInYearMonth(cy, cm))).padStart(2, "0")}`;
+    cursor = snapped < params.startDate ? stepRecurrenceDate(snapped, cadence, anchorDay) : snapped;
+  }
+
+  // Step forward if cursor starts before windowStart (fast-jump distant starts to prevent unbounded loops)
+  if (cursor < windowStart) {
+    const diffDays = calendarDaysBetween(cursor, windowStart);
+    if (cadence === "weekly" && diffDays > 14) {
+      cursor = addDaysIso(cursor, Math.floor((diffDays - 7) / 7) * 7);
+    } else if (cadence === "monthly" && diffDays > 60) {
+      const [cy, cm] = cursor.split("-").map(Number);
+      const [wy, wm] = windowStart.split("-").map(Number);
+      const deltaM = Math.max(0, (wy - cy) * 12 + (wm - cm) - 1);
+      if (deltaM > 0) cursor = addMonthsIso(cursor, deltaM, anchorDay);
+    } else if (cadence === "quarterly" && diffDays > 180) {
+      const [cy, cm] = cursor.split("-").map(Number);
+      const [wy, wm] = windowStart.split("-").map(Number);
+      const deltaQ = Math.max(0, Math.floor(((wy - cy) * 12 + (wm - cm)) / 3) - 1);
+      if (deltaQ > 0) cursor = addMonthsIso(cursor, deltaQ * 3, anchorDay);
+    } else if (cadence === "yearly" && diffDays > 730) {
+      const cy = Number(cursor.slice(0, 4));
+      const wy = Number(windowStart.slice(0, 4));
+      const deltaY = Math.max(0, wy - cy - 1);
+      if (deltaY > 0) cursor = addYearsIso(cursor, deltaY, anchorDay);
+    }
+  }
+
   let guard = 0;
   while (cursor < windowStart && guard < 1000) {
     const next = stepRecurrenceDate(cursor, cadence, anchorDay);
@@ -205,14 +251,17 @@ export function expandOccurrencesInWindow(params: {
     guard++;
   }
 
-  // Collect every occurrence inside [windowStart, windowEnd]
-  while (cursor <= windowEnd && results.length < maxOccurrences) {
+  // Collect every occurrence inside [windowStart, windowEnd] with hard safety guard
+  let collectGuard = 0;
+  const maxSteps = Math.max(maxOccurrences * 2, 1000);
+  while (cursor <= windowEnd && results.length < maxOccurrences && collectGuard < maxSteps) {
     if (cursor >= windowStart) {
       results.push(cursor);
     }
     const next = stepRecurrenceDate(cursor, cadence, anchorDay);
     if (next <= cursor) break;
     cursor = next;
+    collectGuard++;
   }
 
   return results;

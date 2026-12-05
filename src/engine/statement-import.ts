@@ -376,12 +376,23 @@ export async function importStatement(
     fileFormat = "csv";
     if (!params.fileName) fileName = "upload.csv";
   } else if (params.filePath) {
+    const st = fs.statSync(params.filePath);
+    if (st.size > 15 * 1024 * 1024) {
+      throw new Error("Statement file exceeds maximum allowed size (15 MB).");
+    }
     rawBytes = fs.readFileSync(params.filePath);
     fileName = params.fileName?.trim() || path.basename(params.filePath);
     const ext = path.extname(params.filePath).toLowerCase();
     fileFormat = params.fileFormat ?? (ext === ".pdf" ? "pdf" : "csv");
   } else {
     throw new Error("importStatement requires filePath, fileBuffer, or csvContent.");
+  }
+
+  const maxBytes = fileFormat === "pdf" ? 15 * 1024 * 1024 : 5 * 1024 * 1024;
+  if (rawBytes.byteLength > maxBytes) {
+    throw new Error(
+      `${fileFormat.toUpperCase()} statement exceeds maximum allowed size (${maxBytes / (1024 * 1024)} MB).`
+    );
   }
 
   const fileHash = crypto.createHash("sha256").update(rawBytes).digest("hex");
@@ -394,6 +405,11 @@ export async function importStatement(
     ]);
     if (!existingAccount) {
       throw new Error(`Target account not found: ${params.accountId}`);
+    }
+    if (existingAccount.account_type === "cash" || existingAccount.connection_id === "cash:wallet") {
+      throw new Error(
+        "Bank statements cannot be imported into a Cash Wallet account. Use add_cash_payment, add_cash_received, or reconcile_cash_balance."
+      );
     }
   }
 
@@ -419,12 +435,17 @@ export async function importStatement(
         .slice(0, 12)}`;
     }
     const providerTag = fileFormat === "pdf" ? "pdf" : "csv";
+    // Reuse an existing standalone account with the same bankName+alias regardless of CSV vs PDF format
+    const existingStandalone = db.get<{ id: string; connection_id: string }>(
+      `SELECT id, connection_id FROM accounts WHERE id IN (?, ?) LIMIT 1`,
+      [`csv:${slug}:main`, `pdf:${slug}:main`]
+    );
     return {
       safeBankName,
       safeAlias,
       providerTag,
-      connId: `${providerTag}:${slug}`,
-      accountId: `${providerTag}:${slug}:main`,
+      connId: existingStandalone?.connection_id ?? `${providerTag}:${slug}`,
+      accountId: existingStandalone?.id ?? `${providerTag}:${slug}:main`,
     };
   };
 
@@ -552,13 +573,19 @@ export async function importStatement(
     | null
   > = new Array(eligibleRows.length).fill(null);
 
-  // Pass 1: Exact bank external_id / reference match (1-to-1)
+  // Pass 1: Exact bank external_id / reference match (1-to-1, verified by currency + amount + date so wire+fee sharing a reference never collide)
   for (let i = 0; i < eligibleRows.length; i++) {
     const inc = eligibleRows[i];
     const extId = inc.externalId?.trim();
     if (!extId) continue;
     const match = storedPool.find(
-      (s) => !usedStoredIds.has(s.id) && s.external_id && s.external_id.trim() === extId
+      (s) =>
+        !usedStoredIds.has(s.id) &&
+        s.external_id &&
+        s.external_id.trim() === extId &&
+        s.currency.toUpperCase() === inc.currency &&
+        Math.abs(s.amount - inc.amount) <= 0.01 &&
+        minDateDiffDays(inc, s) <= 4
     );
     if (match) {
       usedStoredIds.add(match.id);
@@ -605,7 +632,28 @@ export async function importStatement(
     }
   }
 
-  // Pass 3: Near matches -> needs-review queue (same amount + currency, date 2-3d apart OR <=1d with differing description)
+  // Pass 3A: Near matches with date <= 1d (description_differs) BEFORE 2-3d matches so 2-3d never steals a 0-1d slot
+  for (let i = 0; i < eligibleRows.length; i++) {
+    if (rowResolution[i]) continue;
+    const inc = eligibleRows[i];
+    const match = storedPool.find(
+      (s) =>
+        !usedStoredIds.has(s.id) &&
+        s.currency.toUpperCase() === inc.currency &&
+        Math.abs(s.amount - inc.amount) <= 0.01 &&
+        minDateDiffDays(inc, s) <= 1
+    );
+    if (match) {
+      usedStoredIds.add(match.id);
+      rowResolution[i] = {
+        kind: "review",
+        candidateId: match.id,
+        reason: "description_differs",
+      };
+    }
+  }
+
+  // Pass 3B: Near matches with date 2-3d apart -> review queue; remaining rows are new
   for (let i = 0; i < eligibleRows.length; i++) {
     if (rowResolution[i]) continue;
     const inc = eligibleRows[i];
@@ -615,11 +663,6 @@ export async function importStatement(
       if (s.currency.toUpperCase() !== inc.currency) continue;
       if (Math.abs(s.amount - inc.amount) > 0.01) continue;
       const diff = minDateDiffDays(inc, s);
-      if (diff <= 1) {
-        // Description didn't match in Pass 2A/2B -> near match!
-        bestNear = { stored: s, diff, reason: "description_differs" };
-        break;
-      }
       if (diff >= 2 && diff <= 3) {
         if (!bestNear || diff < bestNear.diff) {
           bestNear = { stored: s, diff, reason: `date_${diff}d_apart` };
@@ -647,19 +690,20 @@ export async function importStatement(
     );
   const alreadyStoredCount = rowResolution.filter((r) => r?.kind === "skip").length;
 
+  const bookedEligible = eligibleRows.filter((t) => t.status !== "pending");
+  const periodSourceRows = bookedEligible.length > 0 ? bookedEligible : eligibleRows;
   const statementSum = Number(
-    eligibleRows
-      .filter((t) => t.status !== "pending")
+    bookedEligible
       .reduce((s, t) => s + t.amount, 0)
       .toFixed(2)
   );
   const periodStart =
-    eligibleRows.length > 0
-      ? eligibleRows.reduce((m, t) => (t.bookingDate < m ? t.bookingDate : m), eligibleRows[0].bookingDate)
+    periodSourceRows.length > 0
+      ? periodSourceRows.reduce((m, t) => (t.bookingDate < m ? t.bookingDate : m), periodSourceRows[0].bookingDate)
       : parsed.periodStart;
   const periodEnd =
-    eligibleRows.length > 0
-      ? eligibleRows.reduce((m, t) => (t.bookingDate > m ? t.bookingDate : m), eligibleRows[0].bookingDate)
+    periodSourceRows.length > 0
+      ? periodSourceRows.reduce((m, t) => (t.bookingDate > m ? t.bookingDate : m), periodSourceRows[0].bookingDate)
       : parsed.periodEnd;
 
   if (params.dryRun) {
@@ -702,11 +746,16 @@ export async function importStatement(
   // 6. Commit atomically inside a transaction
   const importId = `imp_${crypto.randomBytes(6).toString("hex")}`;
   const now = db.nowIso();
-  const entityId = existingAccount
-    ? existingAccount.entity_id
-    : params.entityId
-      ? (resolveEntity(db, params.entityId)?.id ?? DEFAULT_ENTITY_ID)
-      : DEFAULT_ENTITY_ID;
+  let entityId = DEFAULT_ENTITY_ID;
+  if (existingAccount) {
+    entityId = existingAccount.entity_id;
+  } else if (params.entityId?.trim()) {
+    const resolvedEnt = resolveEntity(db, params.entityId);
+    if (!resolvedEnt) {
+      throw new Error(`Entity not found: ${params.entityId}`);
+    }
+    entityId = resolvedEnt.id;
+  }
 
   let transfersDetected = 0;
   let rulesMatched = 0;
@@ -751,6 +800,18 @@ export async function importStatement(
         ]
       );
 
+      const latestExistingDate =
+        db.get<{ max_d: string | null }>(
+          `SELECT MAX(booking_date) AS max_d FROM transactions WHERE account_id = ?`,
+          [standalone.accountId]
+        )?.max_d ?? null;
+      const shouldUpdateBalance =
+        params.currentBalance !== undefined ||
+        (closingBalance !== null && (!latestExistingDate || !periodEnd || periodEnd >= latestExistingDate));
+      const balanceOverride = shouldUpdateBalance
+        ? (params.currentBalance ?? closingBalance ?? null)
+        : null;
+
       db.run(
         `INSERT INTO accounts (
           id, connection_id, entity_id, external_id, bank_name, alias, account_type,
@@ -775,10 +836,10 @@ export async function importStatement(
           now,
           now,
           params.entityId ? entityId : null,
-          params.currentBalance ?? closingBalance ?? null,
-          params.currentBalance ?? closingBalance ?? computedBalance,
-          params.currentBalance ?? closingBalance ?? null,
-          params.currentBalance ?? closingBalance ?? computedBalance,
+          balanceOverride,
+          balanceOverride ?? computedBalance,
+          balanceOverride,
+          balanceOverride ?? computedBalance,
         ]
       );
     }

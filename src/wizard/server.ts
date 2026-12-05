@@ -68,6 +68,7 @@ import { McpHttpGateway } from "../gateway/mcp-http.js";
 import { CloudflareTunnelManager } from "../gateway/tunnel.js";
 import { detectInternalTransfers } from "../engine/transfers.js";
 import { ACCOUNT_TYPES, type AccountType } from "../providers/types.js";
+import { PdfStatementError } from "../providers/pdf-import.js";
 import type { EnableBankingAppInfo } from "../providers/enable-banking.js";
 import { createBankMcpContext, type BankMcpContext } from "../server.js";
 import {
@@ -373,8 +374,13 @@ async function readJsonBody<T>(
   const raw = Buffer.concat(chunks).toString("utf8").trim();
   if (!raw) return {} as T;
   try {
-    return JSON.parse(raw) as T;
-  } catch {
+    const parsed = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new HttpValidationError(400, "JSON request body must be an object.");
+    }
+    return parsed as T;
+  } catch (err) {
+    if (err instanceof HttpValidationError) throw err;
     throw new HttpValidationError(400, "Invalid JSON request body.");
   }
 }
@@ -543,20 +549,30 @@ export class SetupWizardServer {
           sendJson(res, err.status, { error: err.message });
           return;
         }
+        if (err instanceof PdfStatementError) {
+          const status = err.code === "PDF_INVALID_FORMAT" ? 400 : 422;
+          sendJson(res, status, { error: err.message, code: err.code });
+          return;
+        }
         const rawMsg = err instanceof Error ? err.message : String(err);
-        // Surface actionable domain validation messages as 400; sanitize unexpected internal errors
+        if (/not found/i.test(rawMsg)) {
+          sendJson(res, 404, { error: rawMsg.slice(0, 300) });
+          return;
+        }
+        if (/already resolved/i.test(rawMsg)) {
+          sendJson(res, 409, { error: rawMsg.slice(0, 300) });
+          return;
+        }
+        // Surface actionable domain validation messages as 400; scrub unexpected internal errors
         const isClientErr =
-          /^(Entity not found|Agent token |Invalid |Could not detect|Mapped |Budget |An entity named|The default|Expected a 3-letter|Empty callback|No 'code' query)/i.test(
+          /^(Entity not found|Account not found|Agent token |Invalid |Could not detect|Mapped |Budget |An entity named|The default|Expected a 3-letter|Empty callback|No 'code' query|Cash Wallet|Only the managed Cash Wallet|Cannot |Refusing |Statement |CSV |Splits |Transaction |Rule |Auto-rule|Lender |balanceLeft |originalAmount |interestRateApr |monthlyPayment |dueDay |startDate |endDate |asOfDate |balanceAsOfDate |Linked liability|Paying account|Account '|Service name|priceAfter|reminderDaysBefore|daysBefore|Subscription|Debt |notes must|note must|category must|entity must)/i.test(
             rawMsg
           );
         if (isClientErr) {
           sendJson(res, 400, { error: rawMsg.slice(0, 300) });
           return;
         }
-        const safeMsg = rawMsg
-          .replace(/\/[^\s:'"]+/g, "<path>")
-          .slice(0, 260);
-        sendJson(res, 500, { error: safeMsg || "Internal server error." });
+        sendJson(res, 500, { error: "Internal server error." });
       }
     });
 
@@ -962,9 +978,14 @@ export class SetupWizardServer {
         return;
       }
       if (method === "POST" && pathname === "/api/import-reviews/resolve") {
-        const body = await readJsonBody<{ reviewId?: number; action?: "import" | "skip" }>(req);
-        if (!body.reviewId || (body.action !== "import" && body.action !== "skip")) {
-          sendJson(res, 400, { error: "reviewId and action ('import' | 'skip') are required." });
+        const body = await readJsonBody<{ reviewId?: unknown; action?: unknown }>(req);
+        if (
+          typeof body.reviewId !== "number" ||
+          !Number.isInteger(body.reviewId) ||
+          body.reviewId <= 0 ||
+          (body.action !== "import" && body.action !== "skip")
+        ) {
+          sendJson(res, 400, { error: "Positive integer reviewId and action ('import' | 'skip') are required." });
           return;
         }
         const resolved = resolveImportReview(this.db, this.ctx.fx, this.config, body.reviewId, body.action);
@@ -972,6 +993,7 @@ export class SetupWizardServer {
         return;
       }
       if (method === "GET" && pathname === "/api/subscriptions") {
+        await this.ctx.fx.refreshIfNeeded();
         const entity = url.searchParams.get("entity")?.trim() || undefined;
         const status = (url.searchParams.get("status")?.trim() || undefined) as
           | SubscriptionStatus
@@ -989,60 +1011,86 @@ export class SetupWizardServer {
         return;
       }
       if (method === "GET" && pathname === "/api/renewals") {
+        await this.ctx.fx.refreshIfNeeded();
         const entity = url.searchParams.get("entity")?.trim() || undefined;
         sendJson(res, 200, listRenewals(this.db, this.ctx.fx, this.config.baseCurrency, { entity }));
         return;
       }
       if (method === "POST" && pathname === "/api/subscriptions/review") {
         const body = await readJsonBody<{
-          id?: string;
-          action?: "confirm" | "ignore" | "retag" | "set_note" | "reactivate" | "delete";
-          entity?: string;
-          category?: string | null;
-          cadence?: "weekly" | "monthly" | "quarterly" | "yearly";
-          note?: string | null;
+          id?: unknown;
+          action?: unknown;
+          entity?: unknown;
+          category?: unknown;
+          cadence?: unknown;
+          note?: unknown;
         }>(req);
-        if (!body.id || !body.action) {
+        if (typeof body.id !== "string" || !body.id.trim() || typeof body.action !== "string") {
           sendJson(res, 400, { error: "id and action are required." });
           return;
         }
-        sendJson(res, 200, reviewSubscription(this.db, {
-          id: body.id,
-          action: body.action,
-          entity: body.entity,
-          category: body.category,
-          cadence: body.cadence,
-          note: body.note,
-        }));
+        sendJson(
+          res,
+          200,
+          reviewSubscription(this.db, {
+            id: body.id,
+            action: body.action as Parameters<typeof reviewSubscription>[1]["action"],
+            entity: body.entity as string | undefined,
+            category: body.category as string | null | undefined,
+            cadence: body.cadence as Parameters<typeof reviewSubscription>[1]["cadence"],
+            note: body.note as string | null | undefined,
+          })
+        );
         return;
       }
       if (method === "POST" && pathname === "/api/subscriptions/reminder") {
-        const body = await readJsonBody<{ id?: string; daysBefore?: number | null }>(req);
-        if (!body.id || body.daysBefore === undefined) {
+        const body = await readJsonBody<{ id?: unknown; daysBefore?: unknown }>(req);
+        if (typeof body.id !== "string" || !body.id.trim() || body.daysBefore === undefined) {
           sendJson(res, 400, { error: "id and daysBefore (number or null) are required." });
           return;
         }
-        sendJson(res, 200, setSubscriptionReminder(this.db, body.id, body.daysBefore));
+        sendJson(
+          res,
+          200,
+          setSubscriptionReminder(this.db, body.id, body.daysBefore as number | null)
+        );
         return;
       }
       if (method === "POST" && pathname === "/api/trials") {
         const body = await readJsonBody<{
-          service?: string;
-          endDate?: string;
-          priceAfter?: number;
-          currency?: string;
-          cadence?: "weekly" | "monthly" | "quarterly" | "yearly";
-          accountId?: string;
-          entity?: string;
-          reminderDaysBefore?: number | null;
-          note?: string | null;
-          category?: string | null;
+          service?: unknown;
+          endDate?: unknown;
+          priceAfter?: unknown;
+          currency?: unknown;
+          cadence?: unknown;
+          accountId?: unknown;
+          entity?: unknown;
+          reminderDaysBefore?: unknown;
+          note?: unknown;
+          category?: unknown;
         }>(req);
-        if (!body.service || !body.endDate || !body.priceAfter) {
-          sendJson(res, 400, { error: "service, endDate, and priceAfter are required." });
+        if (
+          typeof body.service !== "string" ||
+          typeof body.endDate !== "string" ||
+          typeof body.priceAfter !== "number"
+        ) {
+          sendJson(res, 400, { error: "service (string), endDate (YYYY-MM-DD), and priceAfter (number) are required." });
           return;
         }
-        const resolvedEnt = body.entity ? resolveEntity(this.db, body.entity)?.id : undefined;
+        let resolvedEnt: string | undefined;
+        if (body.entity !== undefined && body.entity !== null && body.entity !== "") {
+          if (typeof body.entity !== "string") {
+            sendJson(res, 400, { error: "entity must be a string." });
+            return;
+          }
+          const ent = resolveEntity(this.db, body.entity);
+          if (!ent) {
+            sendJson(res, 404, { error: `Entity not found: ${body.entity}` });
+            return;
+          }
+          resolvedEnt = ent.id;
+        }
+        await this.ctx.fx.refreshIfNeeded();
         sendJson(
           res,
           200,
@@ -1050,18 +1098,19 @@ export class SetupWizardServer {
             service: body.service,
             endDate: body.endDate,
             priceAfter: body.priceAfter,
-            currency: body.currency,
-            cadence: body.cadence,
-            accountId: body.accountId,
+            currency: body.currency as string | undefined,
+            cadence: body.cadence as Parameters<typeof addTrial>[3]["cadence"],
+            accountId: body.accountId as string | null | undefined,
             entityId: resolvedEnt,
-            reminderDaysBefore: body.reminderDaysBefore,
-            note: body.note,
-            category: body.category,
+            reminderDaysBefore: body.reminderDaysBefore as number | null | undefined,
+            note: body.note as string | null | undefined,
+            category: body.category as string | null | undefined,
           })
         );
         return;
       }
       if (method === "GET" && pathname === "/api/debts") {
+        await this.ctx.fx.refreshIfNeeded();
         const entity = url.searchParams.get("entity")?.trim() || undefined;
         const includePaidOff = url.searchParams.get("includePaidOff") === "1";
         sendJson(
@@ -1073,96 +1122,132 @@ export class SetupWizardServer {
       }
       if (method === "POST" && pathname === "/api/debts/save") {
         const body = await readJsonBody<{
-          id?: string;
-          lender?: string;
-          debtType?: DebtType;
-          balanceLeft?: number;
-          originalAmount?: number;
-          currency?: string;
-          interestRateApr?: number;
-          rateType?: DebtRateType;
-          monthlyPayment?: number | null;
-          dueDay?: number | null;
-          accountId?: string | null;
-          linkedLiabilityAccountId?: string | null;
-          entity?: string;
-          startDate?: string | null;
-          endDate?: string | null;
-          balanceAsOfDate?: string;
-          priority?: DebtPriority;
-          notes?: string | null;
+          id?: unknown;
+          lender?: unknown;
+          debtType?: unknown;
+          balanceLeft?: unknown;
+          originalAmount?: unknown;
+          currency?: unknown;
+          interestRateApr?: unknown;
+          rateType?: unknown;
+          monthlyPayment?: unknown;
+          dueDay?: unknown;
+          accountId?: unknown;
+          linkedLiabilityAccountId?: unknown;
+          entity?: unknown;
+          startDate?: unknown;
+          endDate?: unknown;
+          balanceAsOfDate?: unknown;
+          status?: unknown;
+          priority?: unknown;
+          notes?: unknown;
         }>(req);
-        if (body.id) {
+        await this.ctx.fx.refreshIfNeeded();
+        if (body.id !== undefined && body.id !== null && body.id !== "") {
+          if (typeof body.id !== "string") {
+            sendJson(res, 400, { error: "id must be a string." });
+            return;
+          }
           sendJson(
             res,
             200,
-            updateDebt(this.db, this.ctx.fx, this.config.baseCurrency, body.id, body)
+            updateDebt(this.db, this.ctx.fx, this.config.baseCurrency, body.id, {
+              lender: body.lender as string | undefined,
+              debtType: body.debtType as DebtType | undefined,
+              originalAmount: body.originalAmount as number | undefined,
+              interestRateApr: body.interestRateApr as number | undefined,
+              rateType: body.rateType as DebtRateType | undefined,
+              monthlyPayment: body.monthlyPayment as number | null | undefined,
+              dueDay: body.dueDay as number | null | undefined,
+              accountId: body.accountId as string | null | undefined,
+              linkedLiabilityAccountId: body.linkedLiabilityAccountId as string | null | undefined,
+              entity: body.entity as string | undefined,
+              startDate: body.startDate as string | null | undefined,
+              endDate: body.endDate as string | null | undefined,
+              status: body.status as "active" | "paid_off" | undefined,
+              priority: body.priority as DebtPriority | undefined,
+              notes: body.notes as string | null | undefined,
+            })
           );
           return;
         }
-        if (!body.lender || body.balanceLeft === undefined) {
-          sendJson(res, 400, { error: "lender and balanceLeft are required." });
+        if (typeof body.lender !== "string" || typeof body.balanceLeft !== "number") {
+          sendJson(res, 400, { error: "lender (string) and balanceLeft (number) are required." });
           return;
         }
-        const resolvedEnt = body.entity ? resolveEntity(this.db, body.entity)?.id : undefined;
+        let resolvedEnt: string | undefined;
+        if (body.entity !== undefined && body.entity !== null && body.entity !== "") {
+          if (typeof body.entity !== "string") {
+            sendJson(res, 400, { error: "entity must be a string." });
+            return;
+          }
+          const ent = resolveEntity(this.db, body.entity);
+          if (!ent) {
+            sendJson(res, 404, { error: `Entity not found: ${body.entity}` });
+            return;
+          }
+          resolvedEnt = ent.id;
+        }
         sendJson(
           res,
           200,
           addDebt(this.db, this.ctx.fx, this.config.baseCurrency, {
             lender: body.lender,
-            debtType: body.debtType ?? "loan",
+            debtType: (body.debtType as DebtType | undefined) ?? "loan",
             balanceLeft: body.balanceLeft,
-            originalAmount: body.originalAmount,
-            currency: body.currency,
-            interestRateApr: body.interestRateApr,
-            rateType: body.rateType,
-            monthlyPayment: body.monthlyPayment,
-            dueDay: body.dueDay,
-            accountId: body.accountId,
-            linkedLiabilityAccountId: body.linkedLiabilityAccountId,
+            originalAmount: body.originalAmount as number | undefined,
+            currency: body.currency as string | undefined,
+            interestRateApr: body.interestRateApr as number | undefined,
+            rateType: body.rateType as DebtRateType | undefined,
+            monthlyPayment: body.monthlyPayment as number | null | undefined,
+            dueDay: body.dueDay as number | null | undefined,
+            accountId: body.accountId as string | null | undefined,
+            linkedLiabilityAccountId: body.linkedLiabilityAccountId as string | null | undefined,
             entityId: resolvedEnt,
-            startDate: body.startDate,
-            endDate: body.endDate,
-            balanceAsOfDate: body.balanceAsOfDate,
-            priority: body.priority,
-            notes: body.notes,
+            startDate: body.startDate as string | null | undefined,
+            endDate: body.endDate as string | null | undefined,
+            balanceAsOfDate: body.balanceAsOfDate as string | undefined,
+            priority: body.priority as DebtPriority | undefined,
+            notes: body.notes as string | null | undefined,
           })
         );
         return;
       }
       if (method === "POST" && pathname === "/api/debts/balance") {
         const body = await readJsonBody<{
-          id?: string;
-          balanceLeft?: number;
-          asOfDate?: string;
-          notes?: string | null;
+          id?: unknown;
+          balanceLeft?: unknown;
+          asOfDate?: unknown;
+          notes?: unknown;
         }>(req);
-        if (!body.id || body.balanceLeft === undefined) {
-          sendJson(res, 400, { error: "id and balanceLeft are required." });
+        if (typeof body.id !== "string" || !body.id.trim() || typeof body.balanceLeft !== "number") {
+          sendJson(res, 400, { error: "id (string) and balanceLeft (number) are required." });
           return;
         }
+        await this.ctx.fx.refreshIfNeeded();
         sendJson(
           res,
           200,
           updateDebtBalance(this.db, this.ctx.fx, this.config.baseCurrency, {
             id: body.id,
             balanceLeft: body.balanceLeft,
-            asOfDate: body.asOfDate,
-            notes: body.notes,
+            asOfDate: body.asOfDate as string | undefined,
+            notes: body.notes as string | null | undefined,
           })
         );
         return;
       }
       if (method === "POST" && pathname === "/api/debts/delete") {
-        const body = await readJsonBody<{ id?: string }>(req);
-        if (!body.id) {
-          sendJson(res, 400, { error: "id is required." });
+        const body = await readJsonBody<{ id?: unknown }>(req);
+        if (typeof body.id !== "string" || !body.id.trim()) {
+          sendJson(res, 400, { error: "id (string) is required." });
           return;
         }
         sendJson(res, 200, deleteDebt(this.db, body.id));
         return;
       }
       if (method === "GET" && pathname === "/api/outgoings") {
+        await this.ctx.fx.refreshIfNeeded();
         const entity = url.searchParams.get("entity")?.trim() || undefined;
         sendJson(res, 200, getMonthlyOutgoings(this.db, this.ctx.fx, this.config.baseCurrency, { entity }));
         return;
@@ -1414,8 +1499,8 @@ export class SetupWizardServer {
     const autosync = this.buildAutoSyncPayload(8);
     const globalUncategorizedCount =
       this.db.get<{ cnt: number }>(
-        `SELECT COUNT(*) AS cnt
-         FROM transactions t
+        `SELECT COUNT(DISTINCT t.transaction_id) AS cnt
+         FROM v_transaction_lines t
          JOIN accounts a ON a.id = t.account_id
          WHERE a.hidden = 0
            AND t.category IS NULL
@@ -1667,6 +1752,7 @@ export class SetupWizardServer {
       if (!upstream.ok) {
         fs.mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
         fs.writeFileSync(missPath, "", { encoding: "utf8", mode: 0o600 });
+        pruneLogoCache(cacheDir);
         sendFallback();
         return;
       }
@@ -1677,6 +1763,7 @@ export class SetupWizardServer {
         // Reject SVG / invalid / oversized payloads and cache a short miss marker
         fs.mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
         fs.writeFileSync(missPath, "", { encoding: "utf8", mode: 0o600 });
+        pruneLogoCache(cacheDir);
         sendFallback();
         return;
       }
@@ -1880,8 +1967,8 @@ export class SetupWizardServer {
     const code = url.searchParams.get("code");
 
     if (error || !code) {
-      const errText = errorDesc || error || "Missing code";
-      if (state) {
+      const errText = (errorDesc || error || "Missing code").slice(0, 200);
+      if (state && this.pendingAuths.has(state)) {
         this.pendingAuths.delete(state);
         this.completedAuths.set(state, {
           status: "error",
@@ -2009,29 +2096,67 @@ export class SetupWizardServer {
       dryRun?: boolean;
     }>(req, MAX_STATEMENT_BODY_BYTES);
 
-    if (!body.csvContent && !body.pdfBase64) {
+    const csvContent = typeof body.csvContent === "string" ? body.csvContent : undefined;
+    const pdfBase64Raw = typeof body.pdfBase64 === "string" ? body.pdfBase64 : undefined;
+    if ((body.csvContent !== undefined && !csvContent) || (body.pdfBase64 !== undefined && !pdfBase64Raw)) {
+      sendJson(res, 400, { error: "csvContent and pdfBase64 must be non-empty strings when provided." });
+      return;
+    }
+    if (!csvContent && !pdfBase64Raw) {
       sendJson(res, 400, { error: "Provide either csvContent or pdfBase64." });
       return;
     }
-    if (!body.accountId && (!body.bankName || !body.accountAlias || !body.currency)) {
+    const accountId = typeof body.accountId === "string" ? body.accountId.trim() || undefined : undefined;
+    const bankName = typeof body.bankName === "string" ? body.bankName.trim() || undefined : undefined;
+    const accountAlias = typeof body.accountAlias === "string" ? body.accountAlias.trim() || undefined : undefined;
+    const currencyRaw = typeof body.currency === "string" ? body.currency.trim() || undefined : undefined;
+    const entityId = typeof body.entityId === "string" ? body.entityId.trim() || undefined : undefined;
+    const fileName = typeof body.fileName === "string" ? body.fileName.trim() || undefined : undefined;
+    const password = typeof body.password === "string" ? body.password : undefined;
+
+    if (!accountId && (!bankName || !accountAlias || !currencyRaw)) {
       sendJson(res, 400, {
         error: "Provide either accountId (existing account) OR bankName + accountAlias + currency.",
       });
       return;
     }
 
-    const fileBuffer = body.pdfBase64 ? Buffer.from(body.pdfBase64, "base64") : undefined;
+    if (csvContent && Buffer.byteLength(csvContent, "utf8") > 5 * 1024 * 1024) {
+      sendJson(res, 413, { error: "CSV statement exceeds the 5 MB safety limit." });
+      return;
+    }
+
+    let fileBuffer: Buffer | undefined;
+    if (pdfBase64Raw) {
+      const stripped = pdfBase64Raw
+        .replace(/^data:application\/pdf;base64,/i, "")
+        .replace(/\s+/g, "");
+      if (!stripped || stripped.length % 4 === 1 || !/^[A-Za-z0-9+/]*={0,2}$/.test(stripped)) {
+        sendJson(res, 400, { error: "Invalid base64 encoding in pdfBase64." });
+        return;
+      }
+      fileBuffer = Buffer.from(stripped, "base64");
+      if (fileBuffer.length === 0) {
+        sendJson(res, 400, { error: "Decoded PDF file is empty." });
+        return;
+      }
+      if (fileBuffer.length > 15 * 1024 * 1024) {
+        sendJson(res, 413, { error: "PDF statement exceeds the 15 MB safety limit." });
+        return;
+      }
+    }
+
     const result = await this.ctx.syncService.importStatement({
-      csvContent: body.csvContent,
+      csvContent,
       fileBuffer,
-      fileName: body.fileName?.trim() || (fileBuffer ? "statement.pdf" : "statement.csv"),
+      fileName: fileName || (fileBuffer ? "statement.pdf" : "statement.csv"),
       fileFormat: fileBuffer ? "pdf" : "csv",
-      accountId: body.accountId?.trim() || undefined,
-      bankName: body.bankName?.trim() || undefined,
-      accountAlias: body.accountAlias?.trim() || undefined,
-      currency: body.currency ? assertValidCurrencyCode(body.currency) : undefined,
-      entityId: body.entityId?.trim() || undefined,
-      password: body.password,
+      accountId,
+      bankName,
+      accountAlias,
+      currency: currencyRaw ? assertValidCurrencyCode(currencyRaw) : undefined,
+      entityId,
+      password,
       openingBalance:
         typeof body.openingBalance === "number" && Number.isFinite(body.openingBalance)
           ? body.openingBalance
@@ -2139,19 +2264,39 @@ export class SetupWizardServer {
     res: http.ServerResponse
   ): Promise<void> {
     const body = await readJsonBody<{
-      transactionId?: string;
-      category?: string | null;
-      tags?: string[];
-      notes?: string | null;
-      isInternalTransfer?: boolean;
+      transactionId?: unknown;
+      category?: unknown;
+      clearSplits?: unknown;
+      tags?: unknown;
+      notes?: unknown;
+      isInternalTransfer?: unknown;
       createRule?: {
-        matchMerchant?: string;
-        name?: string;
+        matchMerchant?: unknown;
+        name?: unknown;
       } | null;
     }>(req);
 
-    if (!body.transactionId?.trim()) {
+    if (typeof body.transactionId !== "string" || !body.transactionId.trim()) {
       sendJson(res, 400, { error: "transactionId is required." });
+      return;
+    }
+    if (
+      body.category !== undefined &&
+      body.category !== null &&
+      typeof body.category !== "string"
+    ) {
+      sendJson(res, 400, { error: "category must be a string or null." });
+      return;
+    }
+    if (body.notes !== undefined && body.notes !== null && typeof body.notes !== "string") {
+      sendJson(res, 400, { error: "notes must be a string or null." });
+      return;
+    }
+    if (
+      body.tags !== undefined &&
+      (!Array.isArray(body.tags) || !body.tags.every((t) => typeof t === "string"))
+    ) {
+      sendJson(res, 400, { error: "tags must be an array of strings." });
       return;
     }
 
@@ -2179,12 +2324,17 @@ export class SetupWizardServer {
           ? null
           : body.notes.trim();
 
+    const cleanTags = Array.isArray(body.tags) ? (body.tags as string[]) : undefined;
+
     // Validate auto-rule pattern BEFORE mutating if requested
     let safeRulePattern: string | null = null;
-    if (body.createRule?.matchMerchant?.trim() && cleanCat) {
+    const rawMatchMerchant =
+      body.createRule && typeof body.createRule.matchMerchant === "string"
+        ? body.createRule.matchMerchant.trim()
+        : "";
+    if (rawMatchMerchant && cleanCat) {
       // Strip slashes so UI auto-rules are strictly safe literal substrings (never regex)
-      const stripped = body.createRule.matchMerchant
-        .trim()
+      const stripped = rawMatchMerchant
         .replace(/^\/+|\/+[gimsuy]*$/g, "")
         .replace(/\//g, " ")
         .replace(/\s+/g, " ")
@@ -2192,56 +2342,71 @@ export class SetupWizardServer {
       if (stripped.length < 3 || GENERIC_AUTO_RULE_TOKENS.has(stripped.toLowerCase())) {
         sendJson(res, 400, {
           error:
-            `Auto-rule pattern '${stripped || body.createRule.matchMerchant.trim()}' is too generic. Use at least 3 specific merchant characters.`,
+            `Auto-rule pattern '${stripped || rawMatchMerchant}' is too generic. Use at least 3 specific merchant characters.`,
         });
         return;
       }
       safeRulePattern = stripped;
     }
 
-    const tagRes = tagTransactions(this.db, [
-      {
-        transactionId: txId,
-        category: cleanCat,
-        replaceTags: Array.isArray(body.tags) ? body.tags : undefined,
-        notes: cleanNotes,
-        isInternalTransfer:
-          typeof body.isInternalTransfer === "boolean"
-            ? body.isInternalTransfer
-            : undefined,
-        source: "manual",
-      },
-    ]);
-
+    let tagRes: { updated: number };
     let ruleCreated: { id: number; name: string } | null = null;
     let rulesMatched = 0;
 
-    if (safeRulePattern && cleanCat) {
-      const ruleName = body.createRule?.name?.trim() || `${safeRulePattern} -> ${cleanCat}`;
-      const matchDirection: "debit" | "credit" =
-        existingTx.amount < 0 ? "debit" : "credit";
-      try {
-        const rule = createRule(this.db, {
-          name: ruleName,
-          priority: 40,
-          matchMerchant: safeRulePattern,
-          matchDirection,
-          setCategory: cleanCat,
-          addTags: Array.isArray(body.tags) ? body.tags : [],
-          setInternalTransfer:
-            typeof body.isInternalTransfer === "boolean" && body.isInternalTransfer
-              ? true
-              : null,
-        });
-        const applied = applyRules(this.db);
-        ruleCreated = { id: rule.id, name: rule.name };
-        rulesMatched = applied.matched;
-      } catch (err) {
-        sendJson(res, 400, {
-          error: err instanceof Error ? err.message : String(err),
-        });
-        return;
-      }
+    try {
+      // Run transaction edit + optional rule creation atomically so a P2P rule guard failure rolls back cleanly
+      const outcome = this.db.transaction(() => {
+        const resTag = tagTransactions(this.db, [
+          {
+            transactionId: txId,
+            category: cleanCat,
+            clearSplits: body.clearSplits === true,
+            replaceTags: cleanTags,
+            notes: cleanNotes,
+            isInternalTransfer:
+              typeof body.isInternalTransfer === "boolean"
+                ? body.isInternalTransfer
+                : undefined,
+            source: "manual",
+          },
+        ]);
+
+        let createdRule: { id: number; name: string } | null = null;
+        let matched = 0;
+        if (safeRulePattern && cleanCat) {
+          const rawRuleName =
+            body.createRule && typeof body.createRule.name === "string"
+              ? body.createRule.name.trim()
+              : "";
+          const ruleName = rawRuleName || `${safeRulePattern} -> ${cleanCat}`;
+          const matchDirection: "debit" | "credit" =
+            existingTx.amount < 0 ? "debit" : "credit";
+          const rule = createRule(this.db, {
+            name: ruleName,
+            priority: 40,
+            matchMerchant: safeRulePattern,
+            matchDirection,
+            setCategory: cleanCat,
+            addTags: cleanTags ?? [],
+            setInternalTransfer:
+              typeof body.isInternalTransfer === "boolean" && body.isInternalTransfer
+                ? true
+                : null,
+          });
+          const applied = applyRules(this.db);
+          createdRule = { id: rule.id, name: rule.name };
+          matched = applied.matched;
+        }
+        return { resTag, createdRule, matched };
+      });
+      tagRes = outcome.resTag;
+      ruleCreated = outcome.createdRule;
+      rulesMatched = outcome.matched;
+    } catch (err) {
+      sendJson(res, 400, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return;
     }
 
     sendJson(res, 200, {
@@ -2349,7 +2514,7 @@ export class SetupWizardServer {
       hidden?: boolean;
     }>(req);
 
-    const accountId = body.accountId?.trim();
+    const accountId = typeof body.accountId === "string" ? body.accountId.trim() : "";
     if (!accountId) {
       sendJson(res, 400, { error: "accountId is required." });
       return;
@@ -2364,8 +2529,15 @@ export class SetupWizardServer {
       return;
     }
 
+    const isManagedCashWallet =
+      existing.connection_id === "cash:wallet" || existing.account_type === "cash";
+
     let nextType = existing.account_type;
     if (body.accountType !== undefined) {
+      if (typeof body.accountType !== "string") {
+        sendJson(res, 400, { error: "accountType must be a string." });
+        return;
+      }
       const candidate = body.accountType.trim().toLowerCase() as AccountType;
       if (!ACCOUNT_TYPES.includes(candidate)) {
         sendJson(res, 400, {
@@ -2373,11 +2545,23 @@ export class SetupWizardServer {
         });
         return;
       }
+      if (isManagedCashWallet && candidate !== "cash") {
+        sendJson(res, 400, { error: "Cash Wallet accounts must keep accountType 'cash'." });
+        return;
+      }
+      if (!isManagedCashWallet && candidate === "cash") {
+        sendJson(res, 400, { error: "Only the managed Cash Wallet can have accountType 'cash'." });
+        return;
+      }
       nextType = candidate;
     }
 
     let nextAlias = existing.alias;
     if (body.alias !== undefined) {
+      if (typeof body.alias !== "string") {
+        sendJson(res, 400, { error: "alias must be a string." });
+        return;
+      }
       const trimmed = body.alias.trim().slice(0, 80);
       if (!trimmed) {
         sendJson(res, 400, { error: "Account alias cannot be empty." });
@@ -2389,9 +2573,11 @@ export class SetupWizardServer {
     const nextNotes =
       body.notes === undefined
         ? existing.notes
-        : body.notes === null || !body.notes.trim()
+        : body.notes === null || (typeof body.notes === "string" && !body.notes.trim())
           ? null
-          : body.notes.trim().slice(0, 300);
+          : typeof body.notes === "string"
+            ? body.notes.trim().slice(0, 300)
+            : existing.notes;
 
     const nextIsPrimary =
       typeof body.isPrimary === "boolean"
@@ -2408,8 +2594,16 @@ export class SetupWizardServer {
     const nextHidden =
       typeof body.hidden === "boolean" ? (body.hidden ? 1 : 0) : existing.hidden;
 
-    if (body.entityId !== undefined && body.entityId.trim()) {
-      assignAccountEntity(this.db, accountId, body.entityId.trim());
+    if (typeof body.entityId === "string" && body.entityId.trim()) {
+      if (isManagedCashWallet) {
+        const targetEnt = resolveEntity(this.db, body.entityId.trim());
+        if (!targetEnt || targetEnt.id !== existing.entity_id) {
+          sendJson(res, 400, { error: "Cash Wallet accounts cannot be moved across entities." });
+          return;
+        }
+      } else {
+        assignAccountEntity(this.db, accountId, body.entityId.trim());
+      }
     }
 
     const now = this.db.nowIso();
@@ -2429,6 +2623,13 @@ export class SetupWizardServer {
         accountId,
       ]
     );
+
+    if (nextType !== "card" && nextType !== "loan") {
+      this.db.run(
+        `UPDATE debts SET linked_liability_account_id = NULL, updated_at = ? WHERE linked_liability_account_id = ?`,
+        [now, accountId]
+      );
+    }
 
     if (existing.hidden !== nextHidden && nextHidden === 0) {
       detectInternalTransfers(this.db);
@@ -2531,7 +2732,8 @@ export class SetupWizardServer {
         this.db,
         this.config.baseCurrency,
         Math.max(6, months),
-        entity
+        entity,
+        this.ctx.fx
       );
       const budgets = evaluateBudgets(
         this.db,

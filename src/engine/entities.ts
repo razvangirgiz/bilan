@@ -466,6 +466,53 @@ export function updateEntity(
   return listEntities(db).find((e) => e.id === existing.id)!;
 }
 
+function reconcileMovedAccountLinksInTx(
+  db: BankDatabase,
+  accountId: string,
+  oldEntityId: string,
+  newEntityId: string,
+  now: string
+): void {
+  if (oldEntityId === newEntityId) return;
+
+  // Clear cross-entity debt links referencing the moved account so no cross-entity leakage or matching occurs
+  db.run(
+    `UPDATE debts SET account_id = NULL, updated_at = ? WHERE account_id = ? AND entity_id != ?`,
+    [now, accountId, newEntityId]
+  );
+  db.run(
+    `UPDATE debts SET linked_liability_account_id = NULL, updated_at = ? WHERE linked_liability_account_id = ? AND entity_id != ?`,
+    [now, accountId, newEntityId]
+  );
+
+  // Move subscriptions attached to this account whose entity matched the account's previous entity
+  const movedSubs = db.all<{ id: string }>(
+    `SELECT id FROM subscriptions WHERE account_id = ? AND entity_id = ?`,
+    [accountId, oldEntityId]
+  );
+  for (const s of movedSubs) {
+    db.run(
+      `UPDATE subscriptions SET entity_id = ?, updated_at = ? WHERE id = ?`,
+      [newEntityId, now, s.id]
+    );
+    db.run(
+      `DELETE FROM financial_alerts
+       WHERE entity_id = ?
+         AND dedup_key IN (
+           SELECT dedup_key FROM financial_alerts
+           WHERE entity_id = ? AND related_type = 'subscription' AND related_id = ?
+         )`,
+      [newEntityId, oldEntityId, s.id]
+    );
+    db.run(
+      `UPDATE financial_alerts
+       SET entity_id = ?
+       WHERE entity_id = ? AND related_type = 'subscription' AND related_id = ?`,
+      [newEntityId, oldEntityId, s.id]
+    );
+  }
+}
+
 function setEntityAccountsInTx(
   db: BankDatabase,
   entityId: string,
@@ -475,10 +522,11 @@ function setEntityAccountsInTx(
 ): void {
   const wanted = new Set(accountIds.filter(Boolean));
 
-  // If editing a non-default entity, any account previously on this entity that was unchecked moves back to Personal
+  // If editing a non-default entity, any non-cash account previously on this entity that was unchecked moves back to Personal
+  // (NEVER reassign `cash:wallet` accounts across entities, as their ID encodes the owning entity!)
   if (unlinkRemoved && entityId !== DEFAULT_ENTITY_ID) {
     const currentRows = db.all<{ id: string }>(
-      `SELECT id FROM accounts WHERE entity_id = ?`,
+      `SELECT id FROM accounts WHERE entity_id = ? AND connection_id != 'cash:wallet'`,
       [entityId]
     );
     for (const row of currentRows) {
@@ -488,16 +536,22 @@ function setEntityAccountsInTx(
           now,
           row.id,
         ]);
+        reconcileMovedAccountLinksInTx(db, row.id, entityId, DEFAULT_ENTITY_ID, now);
       }
     }
   }
 
   for (const accId of wanted) {
-    db.run(`UPDATE accounts SET entity_id = ?, updated_at = ? WHERE id = ?`, [
-      entityId,
-      now,
-      accId,
-    ]);
+    const prev = db.get<{ entity_id: string; connection_id: string }>(
+      `SELECT entity_id, connection_id FROM accounts WHERE id = ?`,
+      [accId]
+    );
+    if (!prev || prev.connection_id === "cash:wallet") continue;
+    db.run(
+      `UPDATE accounts SET entity_id = ?, updated_at = ? WHERE id = ? AND connection_id != 'cash:wallet'`,
+      [entityId, now, accId]
+    );
+    reconcileMovedAccountLinksInTx(db, accId, prev.entity_id, entityId, now);
   }
 
   clearCrossEntityAutoTransfers(db);
@@ -519,16 +573,21 @@ export function deleteEntity(
   let reassignedAccounts = 0;
 
   db.transaction(() => {
-    // 1. Merge entity Cash Wallets (`cash:<oldId>:<CCY>`) into `cash:personal:<CCY>` BEFORE general account reassignment
+    // 1. Merge ONLY true entity Cash Wallets (`connection_id = 'cash:wallet'`) into `cash:personal:<CCY>`
     const entityCashWallets = db.all<AccountRow>(
-      `SELECT * FROM accounts WHERE entity_id = ? AND account_type = 'cash'`,
+      `SELECT * FROM accounts WHERE entity_id = ? AND connection_id = 'cash:wallet' AND account_type = 'cash'`,
       [existing.id]
     );
     for (const cw of entityCashWallets) {
       const targetPersonalCash = ensureCashWalletAccount(db, DEFAULT_ENTITY_ID, cw.currency);
       if (targetPersonalCash.id !== cw.id) {
+        // Demote moved entity `cash_opening` to `source = 'cash'` (still internal transfer) so Personal's opening cutoff never jumps forward
         db.run(
-          `UPDATE transactions SET account_id = ?, updated_at = ? WHERE account_id = ?`,
+          `UPDATE transactions
+           SET account_id = ?,
+               source = CASE WHEN source = 'cash_opening' THEN 'cash' ELSE source END,
+               updated_at = ?
+           WHERE account_id = ?`,
           [targetPersonalCash.id, now, cw.id]
         );
         db.run(
@@ -578,11 +637,15 @@ export function deleteEntity(
       existing.id,
     ]);
 
-    // Remove entity-scoped drift/income alerts (avoid dedup_key noise) and reassign other alerts to personal
+    // Remove entity-scoped drift/income alerts and any dedup_key that already exists in Personal, then reassign remaining alerts
     db.run(
       `DELETE FROM financial_alerts
-       WHERE entity_id = ? AND kind IN ('category_drift', 'income_drop')`,
-      [existing.id]
+       WHERE entity_id = ?
+         AND (
+           kind IN ('category_drift', 'income_drop')
+           OR dedup_key IN (SELECT dedup_key FROM financial_alerts WHERE entity_id = ?)
+         )`,
+      [existing.id, DEFAULT_ENTITY_ID]
     );
     db.run(
       `UPDATE financial_alerts SET entity_id = ? WHERE entity_id = ?`,
@@ -623,21 +686,29 @@ export function clearCrossEntityAutoTransfers(db: BankDatabase): number {
   }
 
   const now = db.nowIso();
-  const placeholders = Array.from(idsToClear, () => "?").join(",");
-  const res = db.run(
-    `UPDATE transactions
-     SET is_internal_transfer = CASE
-           WHEN categorized_by = 'auto_transfer' OR category = 'Internal Transfer' THEN 0
-           ELSE is_internal_transfer
-         END,
-         transfer_pair_id = NULL,
-         category = CASE WHEN category = 'Internal Transfer' THEN NULL ELSE category END,
-         categorized_by = CASE WHEN categorized_by = 'auto_transfer' THEN NULL ELSE categorized_by END,
-         updated_at = ?
-     WHERE id IN (${placeholders})`,
-    [now, ...idsToClear]
-  );
-  return res.changes;
+  const idList = Array.from(idsToClear);
+  let totalChanges = 0;
+  const BATCH = 500;
+  for (let i = 0; i < idList.length; i += BATCH) {
+    const slice = idList.slice(i, i + BATCH);
+    const placeholders = slice.map(() => "?").join(",");
+    // Preserve is_internal_transfer = 1 on surviving Cash Wallet ATM/deposit legs so moving a bank account never fabricates phantom cash income
+    totalChanges += db.run(
+      `UPDATE transactions
+       SET is_internal_transfer = CASE
+             WHEN source = 'cash' THEN 1
+             WHEN categorized_by = 'auto_transfer' OR category = 'Internal Transfer' THEN 0
+             ELSE is_internal_transfer
+           END,
+           transfer_pair_id = NULL,
+           category = CASE WHEN source = 'cash' THEN category WHEN category = 'Internal Transfer' THEN NULL ELSE category END,
+           categorized_by = CASE WHEN source = 'cash' THEN categorized_by WHEN categorized_by = 'auto_transfer' THEN NULL ELSE categorized_by END,
+           updated_at = ?
+       WHERE id IN (${placeholders})`,
+      [now, ...slice]
+    ).changes;
+  }
+  return totalChanges;
 }
 
 export function assignAccountEntity(
@@ -649,12 +720,15 @@ export function assignAccountEntity(
   if (!entity) {
     throw new Error(`Entity not found: ${entityIdOrName}`);
   }
-  const existing = db.get<{ id: string }>(
-    `SELECT id FROM accounts WHERE id = ?`,
+  const existing = db.get<{ id: string; connection_id: string; entity_id: string }>(
+    `SELECT id, connection_id, entity_id FROM accounts WHERE id = ?`,
     [accountId]
   );
   if (!existing) {
     throw new Error(`Account not found: ${accountId}`);
+  }
+  if (existing.connection_id === "cash:wallet") {
+    throw new Error("Cash Wallet accounts are bound to their entity and cannot be moved across entities.");
   }
 
   const now = db.nowIso();
@@ -664,6 +738,7 @@ export function assignAccountEntity(
       now,
       accountId,
     ]);
+    reconcileMovedAccountLinksInTx(db, accountId, existing.entity_id, entity.id, now);
     clearCrossEntityAutoTransfers(db);
   });
 
@@ -697,10 +772,17 @@ export function assignConnectionEntity(
       [entity.id, now, connectionId]
     );
     if (applyToAccounts) {
+      const prevAccounts = db.all<{ id: string; entity_id: string }>(
+        `SELECT id, entity_id FROM accounts WHERE connection_id = ? AND connection_id != 'cash:wallet'`,
+        [connectionId]
+      );
       accountsUpdated = db.run(
-        `UPDATE accounts SET entity_id = ?, updated_at = ? WHERE connection_id = ?`,
+        `UPDATE accounts SET entity_id = ?, updated_at = ? WHERE connection_id = ? AND connection_id != 'cash:wallet'`,
         [entity.id, now, connectionId]
       ).changes;
+      for (const acc of prevAccounts) {
+        reconcileMovedAccountLinksInTx(db, acc.id, acc.entity_id, entity.id, now);
+      }
       clearCrossEntityAutoTransfers(db);
     }
   });

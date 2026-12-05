@@ -237,6 +237,8 @@ export class BankDatabase {
   public readonly dbPath: string;
   private txDepth = 0;
 
+  private static readonly SCHEMA_VERSION = 4;
+
   constructor(dbPath: string) {
     this.dbPath = dbPath;
     if (dbPath !== ":memory:") {
@@ -251,7 +253,9 @@ export class BankDatabase {
     this.db = new DatabaseSync(dbPath);
     // Set busy_timeout BEFORE any DDL/WAL/migration so concurrent MCP/UI/launchd never fail immediately
     this.db.exec(`PRAGMA busy_timeout = 10000;`);
-    this.db.exec(SCHEMA_SQL);
+    this.db.exec(`PRAGMA foreign_keys = ON;`);
+    this.db.exec(`PRAGMA journal_mode = WAL;`);
+    this.db.exec(`PRAGMA synchronous = NORMAL;`);
     this.runMigrations();
     this.tightenFilePermissions();
   }
@@ -274,303 +278,405 @@ export class BankDatabase {
     return cols.some((c) => c.name === column);
   }
 
+  private getUserVersion(): number {
+    const row = this.get<{ user_version: number }>(`PRAGMA user_version`);
+    return Number(row?.user_version ?? 0);
+  }
+
   private runMigrations(): void {
     const now = this.nowIso();
 
-    // Ensure entity metadata columns exist on DBs created before country/currency/notes
-    if (!this.hasColumn("entities", "country")) {
-      this.db.exec(`ALTER TABLE entities ADD COLUMN country TEXT`);
-    }
-    if (!this.hasColumn("entities", "currency")) {
-      this.db.exec(`ALTER TABLE entities ADD COLUMN currency TEXT`);
-    }
-    if (!this.hasColumn("entities", "notes")) {
-      this.db.exec(`ALTER TABLE entities ADD COLUMN notes TEXT`);
-    }
-
-    // Ensure the default 'personal' entity always exists before backfilling FKs
-    this.run(
-      `INSERT OR IGNORE INTO entities (id, name, kind, color, country, currency, tax_id, notes, is_default, created_at, updated_at)
-       VALUES ('personal', 'Personal', 'personal', '#71717A', NULL, NULL, NULL, NULL, 1, ?, ?)`,
-      [now, now]
-    );
-    this.run(
-      `UPDATE entities SET color = '#71717A' WHERE id = 'personal' AND color = '#1D4ED8'`
-    );
-
-    if (!this.hasColumn("connections", "default_entity_id")) {
-      this.db.exec(
-        `ALTER TABLE connections ADD COLUMN default_entity_id TEXT NOT NULL DEFAULT 'personal'`
-      );
-    }
-
-    if (!this.hasColumn("accounts", "entity_id")) {
-      this.db.exec(
-        `ALTER TABLE accounts ADD COLUMN entity_id TEXT NOT NULL DEFAULT 'personal'`
-      );
-    }
-
-    if (!this.hasColumn("accounts", "identification_hash")) {
-      this.db.exec(
-        `ALTER TABLE accounts ADD COLUMN identification_hash TEXT`
-      );
-    }
-
-    if (!this.hasColumn("accounts", "is_primary")) {
-      this.db.exec(
-        `ALTER TABLE accounts ADD COLUMN is_primary INTEGER NOT NULL DEFAULT 0`
-      );
-    }
-
-    if (!this.hasColumn("accounts", "notes")) {
-      this.db.exec(`ALTER TABLE accounts ADD COLUMN notes TEXT`);
-    }
-    if (!this.hasColumn("accounts", "include_in_available_cash")) {
-      this.db.exec(`ALTER TABLE accounts ADD COLUMN include_in_available_cash INTEGER`);
-    }
-
-    // Phase 1 truth-layer columns on transactions
-    if (!this.hasColumn("transactions", "cleaned_merchant")) {
-      this.db.exec(`ALTER TABLE transactions ADD COLUMN cleaned_merchant TEXT`);
-    }
-    if (!this.hasColumn("transactions", "merchant_key")) {
-      this.db.exec(`ALTER TABLE transactions ADD COLUMN merchant_key TEXT`);
-    }
-    if (!this.hasColumn("transactions", "source")) {
-      this.db.exec(`ALTER TABLE transactions ADD COLUMN source TEXT NOT NULL DEFAULT 'open_banking'`);
-    }
-    if (!this.hasColumn("transactions", "import_id")) {
-      this.db.exec(`ALTER TABLE transactions ADD COLUMN import_id TEXT`);
-    }
-    if (!this.hasColumn("transactions", "ob_deterministic_id")) {
-      this.db.exec(`ALTER TABLE transactions ADD COLUMN ob_deterministic_id TEXT`);
-    }
-    if (!this.hasColumn("transactions", "user_locked")) {
-      this.db.exec(`ALTER TABLE transactions ADD COLUMN user_locked INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!this.hasColumn("transactions", "is_person_transfer")) {
-      this.db.exec(`ALTER TABLE transactions ADD COLUMN is_person_transfer INTEGER NOT NULL DEFAULT 0`);
-    }
-    if (!this.hasColumn("transactions", "is_one_off")) {
-      this.db.exec(`ALTER TABLE transactions ADD COLUMN is_one_off INTEGER NOT NULL DEFAULT 0`);
-    }
-
-    // Phase 1 P2P rule guard columns on rules
-    if (!this.hasColumn("rules", "match_day_of_month")) {
-      this.db.exec(`ALTER TABLE rules ADD COLUMN match_day_of_month INTEGER`);
-    }
-    if (!this.hasColumn("rules", "day_tolerance")) {
-      this.db.exec(`ALTER TABLE rules ADD COLUMN day_tolerance INTEGER NOT NULL DEFAULT 2`);
-    }
-    if (!this.hasColumn("rules", "allow_on_person_transfer")) {
-      this.db.exec(`ALTER TABLE rules ADD COLUMN allow_on_person_transfer INTEGER NOT NULL DEFAULT 0`);
-    }
-
-    if (!this.hasColumn("budgets", "entity_id")) {
-      this.db.exec(
-        `ALTER TABLE budgets ADD COLUMN entity_id TEXT`
-      );
-    }
-
-    if (!this.hasColumn("budgets", "is_demo")) {
-      this.db.exec(
-        `ALTER TABLE budgets ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0`
-      );
-    }
-
-    this.db.exec(`
-      UPDATE connections SET default_entity_id = 'personal' WHERE default_entity_id IS NULL OR default_entity_id = '';
-      UPDATE accounts SET entity_id = 'personal' WHERE entity_id IS NULL OR entity_id = '';
-      CREATE INDEX IF NOT EXISTS idx_accounts_entity ON accounts(entity_id);
-      CREATE INDEX IF NOT EXISTS idx_accounts_ident_hash ON accounts(identification_hash);
-      CREATE INDEX IF NOT EXISTS idx_budgets_entity ON budgets(entity_id);
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_acct_ob_id
-        ON transactions(account_id, ob_deterministic_id)
-        WHERE ob_deterministic_id IS NOT NULL;
-      CREATE INDEX IF NOT EXISTS idx_tx_acct_ext_id
-        ON transactions(account_id, external_id)
-        WHERE external_id IS NOT NULL;
-      CREATE INDEX IF NOT EXISTS idx_tx_merchant_key ON transactions(merchant_key);
-      CREATE INDEX IF NOT EXISTS idx_tx_person_transfer ON transactions(is_person_transfer);
-      UPDATE transactions SET source = 'csv' WHERE account_id LIKE 'csv:%' AND source = 'open_banking';
-      UPDATE transactions SET user_locked = 1 WHERE categorized_by = 'manual' AND user_locked = 0;
-    `);
-
-    // Backfill cleaned_merchant, merchant_key, and is_person_transfer on legacy rows
-    const unnormalized = this.all<{
-      id: string;
-      merchant_name: string | null;
-      description: string | null;
-      is_internal_transfer: number;
-      amount: number;
-    }>(
-      `SELECT id, merchant_name, description, is_internal_transfer, amount
-       FROM transactions
-       WHERE merchant_key IS NULL`
-    );
-    if (unnormalized.length > 0) {
+    // Fast path: skip all DDL/write locks once schema is already at SCHEMA_VERSION
+    if (this.getUserVersion() < BankDatabase.SCHEMA_VERSION) {
       this.transaction(() => {
-        const stmt = this.db.prepare(
-          `UPDATE transactions
-           SET cleaned_merchant = ?, merchant_key = ?, is_person_transfer = ?
-           WHERE id = ?`
-        );
-        for (const r of unnormalized) {
-          const norm = normalizeMerchant(r.merchant_name, r.description);
-          const isPerson = isLikelyPersonTransfer({
-            merchantName: r.merchant_name,
-            description: r.description,
-            isInternalTransfer: r.is_internal_transfer,
-            amount: r.amount,
-          })
-            ? 1
-            : 0;
-          stmt.run(norm.cleanedMerchant, norm.merchantKey, isPerson, r.id);
+        // Re-check inside BEGIN IMMEDIATE write lock to prevent TOCTOU races across concurrent processes
+        if (this.getUserVersion() >= BankDatabase.SCHEMA_VERSION) return;
+
+        this.db.exec(SCHEMA_SQL);
+
+        // Ensure entity metadata columns exist on DBs created before country/currency/notes
+        if (!this.hasColumn("entities", "country")) {
+          this.db.exec(`ALTER TABLE entities ADD COLUMN country TEXT`);
         }
+        if (!this.hasColumn("entities", "currency")) {
+          this.db.exec(`ALTER TABLE entities ADD COLUMN currency TEXT`);
+        }
+        if (!this.hasColumn("entities", "notes")) {
+          this.db.exec(`ALTER TABLE entities ADD COLUMN notes TEXT`);
+        }
+
+        // Ensure the default 'personal' entity always exists before backfilling FKs
+        this.run(
+          `INSERT OR IGNORE INTO entities (id, name, kind, color, country, currency, tax_id, notes, is_default, created_at, updated_at)
+           VALUES ('personal', 'Personal', 'personal', '#71717A', NULL, NULL, NULL, NULL, 1, ?, ?)`,
+          [now, now]
+        );
+        this.run(
+          `UPDATE entities SET color = '#71717A' WHERE id = 'personal' AND color = '#1D4ED8'`
+        );
+
+        if (!this.hasColumn("connections", "default_entity_id")) {
+          this.db.exec(
+            `ALTER TABLE connections ADD COLUMN default_entity_id TEXT NOT NULL DEFAULT 'personal'`
+          );
+        }
+
+        if (!this.hasColumn("accounts", "entity_id")) {
+          this.db.exec(
+            `ALTER TABLE accounts ADD COLUMN entity_id TEXT NOT NULL DEFAULT 'personal'`
+          );
+        }
+
+        if (!this.hasColumn("accounts", "identification_hash")) {
+          this.db.exec(
+            `ALTER TABLE accounts ADD COLUMN identification_hash TEXT`
+          );
+        }
+
+        if (!this.hasColumn("accounts", "is_primary")) {
+          this.db.exec(
+            `ALTER TABLE accounts ADD COLUMN is_primary INTEGER NOT NULL DEFAULT 0`
+          );
+        }
+
+        if (!this.hasColumn("accounts", "notes")) {
+          this.db.exec(`ALTER TABLE accounts ADD COLUMN notes TEXT`);
+        }
+        if (!this.hasColumn("accounts", "include_in_available_cash")) {
+          this.db.exec(`ALTER TABLE accounts ADD COLUMN include_in_available_cash INTEGER`);
+        }
+
+        // Phase 1 truth-layer columns on transactions
+        if (!this.hasColumn("transactions", "cleaned_merchant")) {
+          this.db.exec(`ALTER TABLE transactions ADD COLUMN cleaned_merchant TEXT`);
+        }
+        if (!this.hasColumn("transactions", "merchant_key")) {
+          this.db.exec(`ALTER TABLE transactions ADD COLUMN merchant_key TEXT`);
+        }
+        if (!this.hasColumn("transactions", "source")) {
+          this.db.exec(`ALTER TABLE transactions ADD COLUMN source TEXT NOT NULL DEFAULT 'open_banking'`);
+        }
+        if (!this.hasColumn("transactions", "import_id")) {
+          this.db.exec(`ALTER TABLE transactions ADD COLUMN import_id TEXT`);
+        }
+        if (!this.hasColumn("transactions", "ob_deterministic_id")) {
+          this.db.exec(`ALTER TABLE transactions ADD COLUMN ob_deterministic_id TEXT`);
+        }
+        if (!this.hasColumn("transactions", "user_locked")) {
+          this.db.exec(`ALTER TABLE transactions ADD COLUMN user_locked INTEGER NOT NULL DEFAULT 0`);
+        }
+        if (!this.hasColumn("transactions", "is_person_transfer")) {
+          this.db.exec(`ALTER TABLE transactions ADD COLUMN is_person_transfer INTEGER NOT NULL DEFAULT 0`);
+        }
+        if (!this.hasColumn("transactions", "is_one_off")) {
+          this.db.exec(`ALTER TABLE transactions ADD COLUMN is_one_off INTEGER NOT NULL DEFAULT 0`);
+        }
+
+        // Phase 1 P2P rule guard columns on rules
+        if (!this.hasColumn("rules", "match_day_of_month")) {
+          this.db.exec(`ALTER TABLE rules ADD COLUMN match_day_of_month INTEGER`);
+        }
+        if (!this.hasColumn("rules", "day_tolerance")) {
+          this.db.exec(`ALTER TABLE rules ADD COLUMN day_tolerance INTEGER NOT NULL DEFAULT 2`);
+        }
+        const hadAllowP2p = this.hasColumn("rules", "allow_on_person_transfer");
+        if (!hadAllowP2p) {
+          this.db.exec(`ALTER TABLE rules ADD COLUMN allow_on_person_transfer INTEGER NOT NULL DEFAULT 0`);
+        }
+
+        // Backfill allow_on_person_transfer for legacy starter P2P reference rules (Housing & Rent, Salary)
+        this.run(
+          `UPDATE rules
+           SET allow_on_person_transfer = 1
+           WHERE allow_on_person_transfer = 0
+             AND name IN ('Housing & Rent', 'Salary & Consulting Income')
+             AND match_merchant IS NULL
+             AND match_description IS NOT NULL`
+        );
+
+        // Migrate legacy financial_alerts table if dedup_key had a global UNIQUE instead of UNIQUE(entity_id, dedup_key)
+        const alertTblSql = this.get<{ sql: string }>(
+          `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'financial_alerts'`
+        )?.sql ?? "";
+        if (alertTblSql && /dedup_key\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i.test(alertTblSql)) {
+          this.db.exec(`
+            CREATE TABLE financial_alerts_v3 (
+              id TEXT PRIMARY KEY,
+              entity_id TEXT NOT NULL DEFAULT 'personal' REFERENCES entities(id) ON DELETE CASCADE,
+              kind TEXT NOT NULL,
+              severity TEXT NOT NULL DEFAULT 'info',
+              title TEXT NOT NULL,
+              message TEXT NOT NULL,
+              related_type TEXT,
+              related_id TEXT,
+              dedup_key TEXT NOT NULL,
+              status TEXT NOT NULL DEFAULT 'open',
+              metadata_json TEXT,
+              created_at TEXT NOT NULL,
+              resolved_at TEXT,
+              UNIQUE (entity_id, dedup_key)
+            );
+            INSERT INTO financial_alerts_v3 (
+              id, entity_id, kind, severity, title, message, related_type, related_id,
+              dedup_key, status, metadata_json, created_at, resolved_at
+            )
+            SELECT id, entity_id, kind, severity, title, message, related_type, related_id,
+                   dedup_key, status, metadata_json, created_at, resolved_at
+            FROM financial_alerts;
+            DROP TABLE financial_alerts;
+            ALTER TABLE financial_alerts_v3 RENAME TO financial_alerts;
+            CREATE INDEX IF NOT EXISTS idx_alerts_entity_status ON financial_alerts(entity_id, status, created_at DESC);
+          `);
+        }
+
+        if (!this.hasColumn("budgets", "entity_id")) {
+          this.db.exec(
+            `ALTER TABLE budgets ADD COLUMN entity_id TEXT`
+          );
+        }
+
+        if (!this.hasColumn("budgets", "is_demo")) {
+          this.db.exec(
+            `ALTER TABLE budgets ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0`
+          );
+        }
+
+        // Migrate legacy budgets table with global UNIQUE(name) to per-entity uniqueness
+        const budgetsMeta = this.get<{ sql: string }>(
+          `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'budgets'`
+        );
+        if (budgetsMeta?.sql && /name\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i.test(budgetsMeta.sql)) {
+          this.db.exec(`
+            CREATE TABLE budgets_v4 (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              target_type TEXT NOT NULL,
+              target_value TEXT,
+              monthly_limit REAL NOT NULL,
+              currency TEXT NOT NULL DEFAULT 'RON',
+              alert_threshold_pct INTEGER NOT NULL DEFAULT 80,
+              entity_id TEXT REFERENCES entities(id) ON DELETE SET NULL,
+              is_demo INTEGER NOT NULL DEFAULT 0,
+              enabled INTEGER NOT NULL DEFAULT 1,
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            );
+            INSERT INTO budgets_v4 (
+              id, name, target_type, target_value, monthly_limit, currency,
+              alert_threshold_pct, entity_id, is_demo, enabled, created_at, updated_at
+            )
+            SELECT
+              id, name, target_type, target_value, monthly_limit, currency,
+              alert_threshold_pct, entity_id, is_demo, enabled, created_at, updated_at
+            FROM budgets;
+            DROP TABLE budgets;
+            ALTER TABLE budgets_v4 RENAME TO budgets;
+          `);
+        }
+
+        this.db.exec(`
+          UPDATE connections SET default_entity_id = 'personal' WHERE default_entity_id IS NULL OR default_entity_id = '';
+          UPDATE accounts SET entity_id = 'personal' WHERE entity_id IS NULL OR entity_id = '';
+          CREATE INDEX IF NOT EXISTS idx_accounts_entity ON accounts(entity_id);
+          CREATE INDEX IF NOT EXISTS idx_accounts_ident_hash ON accounts(identification_hash);
+          CREATE INDEX IF NOT EXISTS idx_budgets_entity ON budgets(entity_id);
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_budgets_entity_name ON budgets(COALESCE(entity_id, ''), LOWER(name));
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_acct_ob_id
+            ON transactions(account_id, ob_deterministic_id)
+            WHERE ob_deterministic_id IS NOT NULL;
+          CREATE INDEX IF NOT EXISTS idx_tx_acct_ext_id
+            ON transactions(account_id, external_id)
+            WHERE external_id IS NOT NULL;
+          CREATE INDEX IF NOT EXISTS idx_tx_merchant_key ON transactions(merchant_key);
+          CREATE INDEX IF NOT EXISTS idx_tx_person_transfer ON transactions(is_person_transfer);
+          CREATE INDEX IF NOT EXISTS idx_tx_internal_date ON transactions(is_internal_transfer, booking_date DESC);
+          UPDATE transactions SET source = 'csv' WHERE account_id LIKE 'csv:%' AND source = 'open_banking';
+          UPDATE transactions SET user_locked = 1 WHERE categorized_by = 'manual' AND user_locked = 0;
+        `);
+
+        // Backfill cleaned_merchant, merchant_key, and is_person_transfer on legacy rows
+        const unnormalized = this.all<{
+          id: string;
+          merchant_name: string | null;
+          description: string | null;
+          is_internal_transfer: number;
+          amount: number;
+        }>(
+          `SELECT id, merchant_name, description, is_internal_transfer, amount
+           FROM transactions
+           WHERE merchant_key IS NULL`
+        );
+        if (unnormalized.length > 0) {
+          const stmt = this.db.prepare(
+            `UPDATE transactions
+             SET cleaned_merchant = ?, merchant_key = ?, is_person_transfer = ?
+             WHERE id = ?`
+          );
+          for (const r of unnormalized) {
+            const norm = normalizeMerchant(r.merchant_name, r.description);
+            const isPerson = isLikelyPersonTransfer({
+              merchantName: r.merchant_name,
+              description: r.description,
+              isInternalTransfer: r.is_internal_transfer,
+              amount: r.amount,
+            })
+              ? 1
+              : 0;
+            stmt.run(norm.cleanedMerchant, norm.merchantKey, isPerson, r.id);
+          }
+        }
+
+        // Atomically rebuild Single-Truth v_transaction_lines view inside the migration transaction
+        this.db.exec(`
+          DROP VIEW IF EXISTS v_transaction_lines;
+          CREATE VIEW v_transaction_lines AS
+          SELECT
+            t.id AS transaction_id,
+            s.id AS split_id,
+            t.account_id,
+            t.booking_date,
+            t.value_date,
+            s.amount AS amount,
+            t.currency,
+            s.amount_base AS amount_base,
+            t.base_currency,
+            t.merchant_name,
+            t.cleaned_merchant,
+            t.merchant_key,
+            t.description,
+            t.status,
+            TRIM(s.category) AS category,
+            COALESCE(s.note, t.notes) AS notes,
+            t.is_internal_transfer,
+            t.is_person_transfer,
+            t.user_locked,
+            t.source,
+            t.is_one_off,
+            CASE
+              WHEN t.source = 'cash_opening'
+                OR LOWER(TRIM(COALESCE(s.category, ''))) IN ('cash received (non-income)', 'cash balance adjustment') THEN 1
+              ELSE 0
+            END AS is_non_cashflow_inflow,
+            1 AS is_split
+          FROM transactions t
+          JOIN transaction_splits s ON s.transaction_id = t.id
+          UNION ALL
+          SELECT
+            t.id AS transaction_id,
+            NULL AS split_id,
+            t.account_id,
+            t.booking_date,
+            t.value_date,
+            t.amount AS amount,
+            t.currency,
+            t.amount_base AS amount_base,
+            t.base_currency,
+            t.merchant_name,
+            t.cleaned_merchant,
+            t.merchant_key,
+            t.description,
+            t.status,
+            CASE
+              WHEN NULLIF(TRIM(t.category), '') IS NOT NULL THEN TRIM(t.category)
+              WHEN t.is_person_transfer = 1 AND t.is_internal_transfer = 0 THEN 'Transfers to people'
+              ELSE NULL
+            END AS category,
+            t.notes,
+            t.is_internal_transfer,
+            t.is_person_transfer,
+            t.user_locked,
+            t.source,
+            t.is_one_off,
+            CASE
+              WHEN t.source = 'cash_opening'
+                OR LOWER(TRIM(COALESCE(t.category, ''))) IN ('cash received (non-income)', 'cash balance adjustment') THEN 1
+              ELSE 0
+            END AS is_non_cashflow_inflow,
+            0 AS is_split
+          FROM transactions t
+          WHERE NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id);
+        `);
+
+        // Scrub legacy full IBANs from connections.metadata_json and backfill identification_hash
+        const ebConns = this.all<{ id: string; metadata_json: string | null }>(
+          `SELECT id, metadata_json FROM connections WHERE provider = 'enable_banking' AND metadata_json IS NOT NULL`
+        );
+        for (const conn of ebConns) {
+          if (!conn.metadata_json) continue;
+          try {
+            const meta = JSON.parse(conn.metadata_json) as { accounts?: unknown[] };
+            if (!Array.isArray(meta.accounts)) continue;
+            let dirty = false;
+            const scrubbed = meta.accounts.map((item) => {
+              if (typeof item !== "object" || item === null) return item;
+              const acc = item as Record<string, unknown>;
+              const hasSensitive = "account_id" in acc || "all_account_ids" in acc || "name" in acc;
+              if (!hasSensitive) return acc;
+              dirty = true;
+              const accountIdObj = (acc.account_id ?? {}) as {
+                iban?: string;
+                other?: { identification?: string };
+              };
+              const allIds = Array.isArray(acc.all_account_ids)
+                ? (acc.all_account_ids as Array<{ identification?: string }>)
+                : [];
+              const rawIban =
+                accountIdObj.iban ??
+                accountIdObj.other?.identification ??
+                allIds[0]?.identification ??
+                null;
+              const ibanLast4 =
+                typeof acc.iban_last4 === "string"
+                  ? acc.iban_last4
+                  : extractLast4(rawIban);
+              const identHash =
+                typeof acc.identification_hash === "string" && acc.identification_hash.trim()
+                  ? acc.identification_hash.trim()
+                  : null;
+              if (identHash && typeof acc.uid === "string") {
+                this.run(
+                  `UPDATE accounts SET identification_hash = COALESCE(identification_hash, ?) WHERE external_id = ?`,
+                  [identHash, acc.uid]
+                );
+              }
+              return {
+                uid: typeof acc.uid === "string" ? acc.uid : undefined,
+                identification_hash: identHash,
+                iban_last4: ibanLast4,
+                currency: typeof acc.currency === "string" ? acc.currency.toUpperCase() : undefined,
+                cash_account_type: typeof acc.cash_account_type === "string" ? acc.cash_account_type : undefined,
+                details: typeof acc.details === "string" ? sanitizeBankText(acc.details, 120) : undefined,
+                product: typeof acc.product === "string" ? sanitizeBankText(acc.product, 120) : undefined,
+              };
+            });
+            if (dirty) {
+              this.run(
+                `UPDATE connections SET metadata_json = ?, updated_at = ? WHERE id = ?`,
+                [JSON.stringify({ accounts: scrubbed }), now, conn.id]
+              );
+            }
+          } catch {
+            // Ignore malformed legacy metadata
+          }
+        }
+
+        this.db.exec(`PRAGMA user_version = ${BankDatabase.SCHEMA_VERSION}`);
       });
     }
 
-    // Ensure Single-Truth v_transaction_lines view is created AFTER all column migrations
-    this.db.exec(`
-      DROP VIEW IF EXISTS v_transaction_lines;
-      CREATE VIEW v_transaction_lines AS
-      SELECT
-        t.id AS transaction_id,
-        s.id AS split_id,
-        t.account_id,
-        t.booking_date,
-        t.value_date,
-        s.amount AS amount,
-        t.currency,
-        s.amount_base AS amount_base,
-        t.base_currency,
-        t.merchant_name,
-        t.cleaned_merchant,
-        t.merchant_key,
-        t.description,
-        t.status,
-        s.category AS category,
-        COALESCE(s.note, t.notes) AS notes,
-        t.is_internal_transfer,
-        t.is_person_transfer,
-        t.user_locked,
-        t.source,
-        t.is_one_off,
-        CASE
-          WHEN t.source = 'cash_opening'
-            OR s.category IN ('Cash Received (Non-Income)', 'Cash Balance Adjustment') THEN 1
-          ELSE 0
-        END AS is_non_cashflow_inflow,
-        1 AS is_split
-      FROM transactions t
-      JOIN transaction_splits s ON s.transaction_id = t.id
-      UNION ALL
-      SELECT
-        t.id AS transaction_id,
-        NULL AS split_id,
-        t.account_id,
-        t.booking_date,
-        t.value_date,
-        t.amount AS amount,
-        t.currency,
-        t.amount_base AS amount_base,
-        t.base_currency,
-        t.merchant_name,
-        t.cleaned_merchant,
-        t.merchant_key,
-        t.description,
-        t.status,
-        CASE
-          WHEN t.category IS NOT NULL THEN t.category
-          WHEN t.is_person_transfer = 1 AND t.is_internal_transfer = 0 THEN 'Transfers to people'
-          ELSE NULL
-        END AS category,
-        t.notes,
-        t.is_internal_transfer,
-        t.is_person_transfer,
-        t.user_locked,
-        t.source,
-        t.is_one_off,
-        CASE
-          WHEN t.source = 'cash_opening'
-            OR t.category IN ('Cash Received (Non-Income)', 'Cash Balance Adjustment') THEN 1
-          ELSE 0
-        END AS is_non_cashflow_inflow,
-        0 AS is_split
-      FROM transactions t
-      WHERE NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id);
-    `);
-
-    // Recover any stale sync_runs stuck in 'running' for > 30 minutes (e.g. abrupt process kill)
+    // Recover any stale sync_runs stuck in 'running' for > 30 minutes (only acquire write lock if needed)
     const staleCutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
-    this.run(
-      `UPDATE sync_runs
-       SET status = 'error', finished_at = ?, error_message = COALESCE(error_message, 'Interrupted (stale running state recovered)')
-       WHERE status = 'running' AND started_at < ?`,
-      [now, staleCutoff]
+    const hasStale = this.get<{ one: number }>(
+      `SELECT 1 AS one FROM sync_runs WHERE status = 'running' AND started_at < ? LIMIT 1`,
+      [staleCutoff]
     );
-
-    // Scrub legacy full IBANs from connections.metadata_json and backfill identification_hash
-    const ebConns = this.all<{ id: string; metadata_json: string | null }>(
-      `SELECT id, metadata_json FROM connections WHERE provider = 'enable_banking' AND metadata_json IS NOT NULL`
-    );
-    for (const conn of ebConns) {
-      if (!conn.metadata_json) continue;
-      try {
-        const meta = JSON.parse(conn.metadata_json) as { accounts?: unknown[] };
-        if (!Array.isArray(meta.accounts)) continue;
-        let dirty = false;
-        const scrubbed = meta.accounts.map((item) => {
-          if (typeof item !== "object" || item === null) return item;
-          const acc = item as Record<string, unknown>;
-          const hasSensitive = "account_id" in acc || "all_account_ids" in acc || "name" in acc;
-          if (!hasSensitive) return acc;
-          dirty = true;
-          const accountIdObj = (acc.account_id ?? {}) as {
-            iban?: string;
-            other?: { identification?: string };
-          };
-          const allIds = Array.isArray(acc.all_account_ids)
-            ? (acc.all_account_ids as Array<{ identification?: string }>)
-            : [];
-          const rawIban =
-            accountIdObj.iban ??
-            accountIdObj.other?.identification ??
-            allIds[0]?.identification ??
-            null;
-          const ibanLast4 =
-            typeof acc.iban_last4 === "string"
-              ? acc.iban_last4
-              : extractLast4(rawIban);
-          const identHash =
-            typeof acc.identification_hash === "string" && acc.identification_hash.trim()
-              ? acc.identification_hash.trim()
-              : null;
-          if (identHash && typeof acc.uid === "string") {
-            this.run(
-              `UPDATE accounts SET identification_hash = COALESCE(identification_hash, ?) WHERE external_id = ?`,
-              [identHash, acc.uid]
-            );
-          }
-          return {
-            uid: typeof acc.uid === "string" ? acc.uid : undefined,
-            identification_hash: identHash,
-            iban_last4: ibanLast4,
-            currency: typeof acc.currency === "string" ? acc.currency.toUpperCase() : undefined,
-            cash_account_type: typeof acc.cash_account_type === "string" ? acc.cash_account_type : undefined,
-            details: typeof acc.details === "string" ? sanitizeBankText(acc.details, 120) : undefined,
-            product: typeof acc.product === "string" ? sanitizeBankText(acc.product, 120) : undefined,
-          };
-        });
-        if (dirty) {
-          this.run(
-            `UPDATE connections SET metadata_json = ?, updated_at = ? WHERE id = ?`,
-            [JSON.stringify({ accounts: scrubbed }), now, conn.id]
-          );
-        }
-      } catch {
-        // Ignore malformed legacy metadata
-      }
+    if (hasStale) {
+      this.run(
+        `UPDATE sync_runs
+         SET status = 'error', finished_at = ?, error_message = COALESCE(error_message, 'Interrupted (stale running state recovered)')
+         WHERE status = 'running' AND started_at < ?`,
+        [now, staleCutoff]
+      );
     }
   }
 
@@ -641,15 +747,19 @@ export class BankDatabase {
   getTagsForTransactions(txIds: string[]): Map<string, string[]> {
     const map = new Map<string, string[]>();
     if (txIds.length === 0) return map;
-    const placeholders = txIds.map(() => "?").join(",");
-    const rows = this.all<{ transaction_id: string; tag: string }>(
-      `SELECT transaction_id, tag FROM transaction_tags WHERE transaction_id IN (${placeholders}) ORDER BY tag`,
-      txIds
-    );
-    for (const row of rows) {
-      const list = map.get(row.transaction_id) ?? [];
-      list.push(row.tag);
-      map.set(row.transaction_id, list);
+    const BATCH = 500;
+    for (let i = 0; i < txIds.length; i += BATCH) {
+      const slice = txIds.slice(i, i + BATCH);
+      const placeholders = slice.map(() => "?").join(",");
+      const rows = this.all<{ transaction_id: string; tag: string }>(
+        `SELECT transaction_id, tag FROM transaction_tags WHERE transaction_id IN (${placeholders}) ORDER BY tag`,
+        slice
+      );
+      for (const row of rows) {
+        const list = map.get(row.transaction_id) ?? [];
+        list.push(row.tag);
+        map.set(row.transaction_id, list);
+      }
     }
     return map;
   }

@@ -7045,6 +7045,15 @@ export function renderWizardHtml(params: {
       $("txDrawerNextBtn").disabled = idx >= txState.items.length - 1;
       $("txDrawerSaveNextBtn").classList.toggle("hidden", idx >= txState.items.length - 1);
 
+      const hasSplits = Array.isArray(t.splits) && t.splits.length > 0;
+      txState.drawerHasSplits = hasSplits;
+      txState.drawerInitialCat = t.category || "";
+      const splitSummaryHtml = hasSplits
+        ? '<div class="tx-drawer-raw" style="margin-top:6px"><strong>Split (' + t.splits.length + '):</strong> ' +
+            t.splits.map((s) => escapeHtml(s.category) + ' (' + fmtNumSafe(Math.abs(s.amount), t.currency) + ')').join(' · ') +
+            '</div>'
+        : '';
+
       $("txDrawerHero").innerHTML =
         '<div class="tx-drawer-hero-top">' +
           '<div class="tx-drawer-merchant-wrap">' +
@@ -7064,7 +7073,8 @@ export function renderWizardHtml(params: {
             (showBase ? '<div class="tx-drawer-base">' + baseSign + fmtNumSafe(t.amountBase, baseCcy) + '</div>' : '') +
           '</div>' +
         '</div>' +
-        (desc ? '<div class="tx-drawer-raw">' + escapeHtml(desc) + '</div>' : '');
+        (desc ? '<div class="tx-drawer-raw">' + escapeHtml(desc) + '</div>' : '') +
+        splitSummaryHtml;
 
       const cats = getTxDrawerCategories();
       $("txDrawerCatGrid").innerHTML = cats.map((c) => {
@@ -7082,6 +7092,9 @@ export function renderWizardHtml(params: {
       });
 
       $("txDrawerCatInput").value = t.category || "";
+      $("txDrawerCatInput").placeholder = hasSplits
+        ? "Split across " + t.splits.length + " categories (leave blank to keep)"
+        : "Type or pick a category...";
       syncTxDrawerCategoryPills(t.category || "");
       $("txDrawerTagsInput").value = (t.tags || []).join(", ");
       $("txDrawerNotesInput").value = t.notes || "";
@@ -7125,14 +7138,20 @@ export function renderWizardHtml(params: {
       $("txDrawerSaveBtn").disabled = true;
       $("txDrawerSaveNextBtn").disabled = true;
       try {
-        const res = await api("POST", "/api/transactions/update", {
+        const payload = {
           transactionId: txId,
-          category: cat || null,
           tags,
           notes: notes || null,
           isInternalTransfer,
           createRule: withRule ? { matchMerchant: rulePattern } : null,
-        });
+        };
+        // Preserve existing transaction splits unless the user explicitly enters a replacement category
+        if (txState.drawerHasSplits) {
+          if (cat) payload.category = cat;
+        } else {
+          payload.category = cat || null;
+        }
+        const res = await api("POST", "/api/transactions/update", payload);
         if (res.ruleCreated) {
           showToast(
             "Saved + rule created",
@@ -7228,12 +7247,22 @@ export function renderWizardHtml(params: {
         const amtCls = t.amount >= 0 ? "inflow" : "outflow";
         const showBase = t.currency !== base && t.amountBase !== null;
         const baseSign = (t.amountBase || 0) >= 0 ? "+" : "";
-        const catTitle = t.isInternalTransfer ? "Internal Transfer" : (t.category || "Uncategorized");
+        const hasSplits = Array.isArray(t.splits) && t.splits.length > 0;
+        const splitTip = hasSplits
+          ? "Split: " + t.splits.map((s) => s.category).join(", ")
+          : "";
+        const catTitle = t.isInternalTransfer
+          ? "Internal Transfer"
+          : hasSplits
+            ? splitTip
+            : (t.category || "Uncategorized");
         const catHtml = t.isInternalTransfer
           ? '<span class="cat-pill" title="Internal Transfer"><span>Transfer</span></span>'
-          : t.category
-            ? '<span class="cat-pill" title="' + escapeHtml(catTitle) + '"><span>' + escapeHtml(t.category) + '</span></span>'
-            : '<span class="cat-pill uncat" title="Uncategorized — click row to assign"><span>Uncat</span></span>';
+          : hasSplits
+            ? '<span class="cat-pill" title="' + escapeHtml(catTitle) + '"><span>Split (' + t.splits.length + ')</span></span>'
+            : t.category
+              ? '<span class="cat-pill" title="' + escapeHtml(catTitle) + '"><span>' + escapeHtml(t.category) + '</span></span>'
+              : '<span class="cat-pill uncat" title="Uncategorized, click row to assign"><span>Uncat</span></span>';
 
         const tagsHtml = (t.tags && t.tags.length > 0)
           ? '<span class="tx-tags"><span class="tx-tag">#' + escapeHtml(t.tags[0]) + (t.tags.length > 1 ? ' +' + (t.tags.length - 1) : '') + '</span></span>'

@@ -15,11 +15,13 @@ import {
 import {
   formatLocalDate,
   formatLocalMonth,
+  lastDayOfMonth,
   subtractMonthsClamped,
 } from "../utils/dates.js";
 import { evaluateBudgets } from "./budgets.js";
 import { buildEntityScope, listEntities } from "./entities.js";
 import { getSplitsForTransactions } from "./marking.js";
+import { computeRefundAttribution } from "./refunds.js";
 import { detectRecurringReadOnlyFallback } from "./subscriptions.js";
 
 export interface TransactionFilter {
@@ -36,6 +38,7 @@ export interface TransactionFilter {
   maxAmountBase?: number;
   includeInternalTransfers?: boolean;
   includeHidden?: boolean;
+  forceExcludeHidden?: boolean;
   onlyUncategorized?: boolean;
   limit?: number;
   offset?: number;
@@ -63,7 +66,7 @@ export function getOverview(
   db: BankDatabase,
   fx: FxRateService,
   baseCurrency: string,
-  options: { entity?: string } = {}
+  options: { entity?: string; includeHiddenAccounts?: boolean } = {}
 ) {
   const scope = buildEntityScope(db, options.entity);
   const allAccountsWithHidden = db.all<AccountWithEntityRow>(
@@ -111,11 +114,10 @@ export function getOverview(
 
   const fxWarnings = new Set<string>();
 
-  // Build consolidated per-entity breakdown across all entities
+  // Build consolidated per-entity breakdown across all entities (do NOT record out-of-scope fxWarnings here!)
   const entityTotals = new Map<string, { accountCount: number; netWorthBase: number }>();
   for (const acc of allAccounts) {
     const conv = fx.tryConvert(acc.balance, acc.currency, baseCurrency);
-    if (conv.warning) fxWarnings.add(conv.warning);
     const cur = entityTotals.get(acc.entity_id) ?? { accountCount: 0, netWorthBase: 0 };
     cur.accountCount += 1;
     if (acc.include_in_net_worth && conv.amount !== null) {
@@ -151,11 +153,36 @@ export function getOverview(
   };
 
   const accounts = allAccounts.filter(matchesScope);
-  const hiddenAccountsRaw = allHiddenAccounts.filter(matchesScope);
+  const hiddenAccountsRaw =
+    options.includeHiddenAccounts === false ? [] : allHiddenAccounts.filter(matchesScope);
 
-  const connections = db.all<ConnectionRow>(
+  const allConnections = db.all<ConnectionRow>(
     `SELECT * FROM connections ORDER BY bank_name ASC`
   );
+  const scopedEntityIds = new Set(
+    byEntity
+      .filter((ent) => {
+        if (!scope.sql) return true;
+        if (scope.entityId) return ent.id === scope.entityId;
+        if (scope.entityKind) return ent.kind === scope.entityKind;
+        if (scope.country) return (ent.country ?? "").toUpperCase() === scope.country;
+        return true;
+      })
+      .map((ent) => ent.id)
+  );
+  const scopedConnIds = new Set(accounts.map((a) => a.connection_id));
+  const hiddenOnlyConnIds = new Set(
+    allHiddenAccounts
+      .map((a) => a.connection_id)
+      .filter((cid) => !allAccounts.some((v) => v.connection_id === cid))
+  );
+  const connections = (
+    scope.sql
+      ? allConnections.filter(
+          (c) => scopedConnIds.has(c.id) || scopedEntityIds.has(c.default_entity_id)
+        )
+      : allConnections
+  ).filter((c) => options.includeHiddenAccounts !== false || !hiddenOnlyConnIds.has(c.id));
 
   let netWorthBase = 0;
   const byCurrency = new Map<
@@ -323,8 +350,10 @@ export function getOverview(
     };
   });
 
-  // Current month cashflow snapshot in local calendar time (scoped to visible accounts & entity)
+  // Current month cashflow snapshot in local calendar time (scoped to visible accounts & entity, net of refunds)
   const currentMonth = formatLocalMonth();
+  const currentMonthStart = `${currentMonth}-01`;
+  const currentMonthEnd = lastDayOfMonth(currentMonth);
   const scopeClause = scope.sql ? ` AND ${scope.sql}` : "";
   const monthStats = db.get<{ income: number; expenses: number; tx_count: number }>(
     `SELECT
@@ -341,8 +370,16 @@ export function getOverview(
     [currentMonth, ...scope.params]
   );
 
-  const income = Number((monthStats?.income ?? 0).toFixed(2));
-  const expenses = Number((monthStats?.expenses ?? 0).toFixed(2));
+  const monthRefunds = computeRefundAttribution(db, {
+    dateFrom: currentMonthStart,
+    dateTo: currentMonthEnd,
+    entity: options.entity,
+  });
+  const monthRefundIncomeExcl = monthRefunds.incomeExcludedByMonth.get(currentMonth) ?? 0;
+  const monthRefundExpenseOff = monthRefunds.offsetByMonth.get(currentMonth) ?? 0;
+
+  const income = Number(Math.max(0, (monthStats?.income ?? 0) - monthRefundIncomeExcl).toFixed(2));
+  const expenses = Number(Math.max(0, (monthStats?.expenses ?? 0) - monthRefundExpenseOff).toFixed(2));
   const netSavings = Number((income - expenses).toFixed(2));
   const savingsRatePct =
     income > 0 ? Number(((netSavings / income) * 100).toFixed(1)) : null;
@@ -473,8 +510,8 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
   const params: SQLInputValue[] = [];
   const scope = buildEntityScope(db, filter.entity);
 
-  // Exclude hidden accounts by default unless caller explicitly filtered by accountId or includeHidden
-  if (!filter.accountId && !filter.includeHidden) {
+  // Exclude hidden accounts when forceExcludeHidden is set (remote tokens), or by default unless accountId/includeHidden
+  if (filter.forceExcludeHidden || (!filter.accountId && !filter.includeHidden)) {
     conditions.push(`a.hidden = 0`);
   }
   if (scope.sql) {
@@ -524,9 +561,9 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
   if (filter.search) {
     const like = `%${filter.search.trim()}%`;
     conditions.push(
-      `(LOWER(COALESCE(t.merchant_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.description, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.notes, '')) LIKE LOWER(?))`
+      `(LOWER(COALESCE(t.merchant_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.cleaned_merchant, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.description, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.notes, '')) LIKE LOWER(?) OR EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id AND LOWER(COALESCE(s.note, '')) LIKE LOWER(?)))`
     );
-    params.push(like, like, like);
+    params.push(like, like, like, like, like);
   }
   if (filter.direction === "debit") {
     conditions.push(`t.amount < 0`);
@@ -549,6 +586,70 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
   const limit = Math.min(Math.max(filter.limit ?? 50, 1), 250);
   const offset = Math.max(filter.offset ?? 0, 0);
 
+  // Build matching v_transaction_lines predicates so split category totals & non-cashflow inflows stay 100% accurate
+  const lineConds: string[] = [];
+  const lineParams: SQLInputValue[] = [];
+  if (filter.forceExcludeHidden || (!filter.accountId && !filter.includeHidden)) {
+    lineConds.push(`a.hidden = 0`);
+  }
+  if (scope.sql) {
+    lineConds.push(scope.sql);
+    lineParams.push(...scope.params);
+  }
+  if (filter.dateFrom) {
+    lineConds.push(`t.booking_date >= ?`);
+    lineParams.push(filter.dateFrom);
+  }
+  if (filter.dateTo) {
+    lineConds.push(`t.booking_date <= ?`);
+    lineParams.push(filter.dateTo);
+  }
+  if (filter.accountId) {
+    lineConds.push(`t.account_id = ?`);
+    lineParams.push(filter.accountId);
+  }
+  if (filter.bankName) {
+    lineConds.push(`LOWER(a.bank_name) LIKE LOWER(?)`);
+    lineParams.push(`%${filter.bankName.trim()}%`);
+  }
+  if (filter.category) {
+    lineConds.push(`LOWER(COALESCE(t.category, '')) = LOWER(?)`);
+    lineParams.push(filter.category.trim());
+  }
+  if (filter.onlyUncategorized) {
+    lineConds.push(`t.category IS NULL AND t.is_internal_transfer = 0`);
+  }
+  if (filter.tag) {
+    lineConds.push(
+      `EXISTS (SELECT 1 FROM transaction_tags tt WHERE tt.transaction_id = t.transaction_id AND LOWER(tt.tag) = LOWER(?))`
+    );
+    lineParams.push(filter.tag.trim());
+  }
+  if (filter.search) {
+    const like = `%${filter.search.trim()}%`;
+    lineConds.push(
+      `(LOWER(COALESCE(t.merchant_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.cleaned_merchant, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.description, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.notes, '')) LIKE LOWER(?))`
+    );
+    lineParams.push(like, like, like, like);
+  }
+  if (filter.direction === "debit") {
+    lineConds.push(`t.amount < 0`);
+  } else if (filter.direction === "credit") {
+    lineConds.push(`t.amount > 0`);
+  }
+  if (filter.minAmountBase !== undefined) {
+    lineConds.push(`ABS(t.amount_base) >= ?`);
+    lineParams.push(filter.minAmountBase);
+  }
+  if (filter.maxAmountBase !== undefined) {
+    lineConds.push(`ABS(t.amount_base) <= ?`);
+    lineParams.push(filter.maxAmountBase);
+  }
+  if (filter.includeInternalTransfers === false) {
+    lineConds.push(`t.is_internal_transfer = 0`);
+  }
+  const lineWhere = lineConds.length > 0 ? `WHERE ${lineConds.join(" AND ")}` : "";
+
   const countRow = db.get<{
     total: number;
     sum_base: number;
@@ -557,16 +658,16 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
     uncategorized_count: number;
   }>(
     `SELECT
-       COUNT(*) AS total,
+       COUNT(DISTINCT t.transaction_id) AS total,
        COALESCE(SUM(t.amount_base), 0) AS sum_base,
-       COALESCE(SUM(CASE WHEN t.amount > 0 AND t.is_internal_transfer = 0 AND t.source != 'cash_opening' AND COALESCE(t.category, '') NOT IN ('Cash Received (Non-Income)', 'Cash Balance Adjustment') THEN t.amount_base ELSE 0 END), 0) AS inflow_base,
+       COALESCE(SUM(CASE WHEN t.amount > 0 AND t.is_internal_transfer = 0 AND t.is_non_cashflow_inflow = 0 THEN t.amount_base ELSE 0 END), 0) AS inflow_base,
        COALESCE(SUM(CASE WHEN t.amount < 0 AND t.is_internal_transfer = 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS outflow_base,
-       COALESCE(SUM(CASE WHEN t.category IS NULL AND t.is_internal_transfer = 0 AND t.is_person_transfer = 0 AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id) THEN 1 ELSE 0 END), 0) AS uncategorized_count
-     FROM transactions t
+       COUNT(DISTINCT CASE WHEN t.category IS NULL AND t.is_internal_transfer = 0 THEN t.transaction_id END) AS uncategorized_count
+     FROM v_transaction_lines t
      JOIN accounts a ON a.id = t.account_id
      JOIN entities e ON e.id = a.entity_id
-     ${where}`,
-    params
+     ${lineWhere}`,
+    lineParams
   );
 
   const rows = db.all<
@@ -668,7 +769,7 @@ export function getCashflowReport(
   const dateFrom = options.dateFrom ?? defaultFrom;
   const dateTo = options.dateTo ?? formatLocalDate(now);
 
-  const monthly = db.all<{
+  const rawMonthly = db.all<{
     month: string;
     income: number;
     expenses: number;
@@ -691,7 +792,20 @@ export function getCashflowReport(
     [dateFrom, dateTo, ...scope.params]
   );
 
-  const byCategory = db.all<{
+  const refunds = computeRefundAttribution(db, {
+    dateFrom,
+    dateTo,
+    entity: options.entity,
+  });
+
+  const monthly = rawMonthly.map((m) => ({
+    month: m.month,
+    income: Math.max(0, Number((m.income - (refunds.incomeExcludedByMonth.get(m.month) ?? 0)).toFixed(2))),
+    expenses: Math.max(0, Number((m.expenses - (refunds.offsetByMonth.get(m.month) ?? 0)).toFixed(2))),
+    tx_count: m.tx_count,
+  }));
+
+  const rawByCategory = db.all<{
     category: string;
     spent: number;
     tx_count: number;
@@ -713,13 +827,25 @@ export function getCashflowReport(
     [dateFrom, dateTo, ...scope.params]
   );
 
+  const byCategory = rawByCategory
+    .map((c) => {
+      const refundOff = refunds.offsetByCategory.get(c.category.toLowerCase()) ?? 0;
+      return {
+        category: c.category,
+        spent: Math.max(0, Number((c.spent - refundOff).toFixed(2))),
+        tx_count: c.tx_count,
+      };
+    })
+    .filter((c) => c.spent > 0)
+    .sort((a, b) => b.spent - a.spent);
+
   const topMerchants = db.all<{
     merchant: string;
     spent: number;
     tx_count: number;
   }>(
     `SELECT
-       COALESCE(t.cleaned_merchant, t.merchant_name, 'Unknown') AS merchant,
+       MIN(COALESCE(t.cleaned_merchant, t.merchant_name, 'Unknown')) AS merchant,
        COALESCE(SUM(ABS(t.amount_base)), 0) AS spent,
        COUNT(DISTINCT t.transaction_id) AS tx_count
      FROM v_transaction_lines t
@@ -730,7 +856,7 @@ export function getCashflowReport(
        AND t.amount < 0
        AND t.amount_base IS NOT NULL
        AND t.is_internal_transfer = 0${scopeClause}
-     GROUP BY COALESCE(t.cleaned_merchant, t.merchant_name, 'Unknown')
+     GROUP BY COALESCE(NULLIF(t.merchant_key, ''), LOWER(COALESCE(t.cleaned_merchant, t.merchant_name, 'Unknown')))
      ORDER BY spent DESC
      LIMIT 15`,
     [dateFrom, dateTo, ...scope.params]
@@ -823,8 +949,10 @@ export function getCashflowReport(
     const catMap = new Map<string, { latest: number; prev: number }>();
     for (const r of catMonthRows) {
       const entry = catMap.get(r.category) ?? { latest: 0, prev: 0 };
-      if (r.month === latest.month) entry.latest = r.spent;
-      else if (r.month === prev.month) entry.prev = r.spent;
+      const refundOff = refunds.offsetByMonthCategory.get(`${r.month}||${r.category.toLowerCase()}`) ?? 0;
+      const netSpent = Math.max(0, Number((r.spent - refundOff).toFixed(2)));
+      if (r.month === latest.month) entry.latest = netSpent;
+      else if (r.month === prev.month) entry.prev = netSpent;
       catMap.set(r.category, entry);
     }
     const topCategoryMovers = Array.from(catMap.entries())
@@ -1001,9 +1129,17 @@ export function getEntityPeriodBreakdown(
     [options.dateFrom, options.dateTo, ...scope.params]
   );
 
+  const refunds = computeRefundAttribution(db, {
+    dateFrom: options.dateFrom,
+    dateTo: options.dateTo,
+    entity: options.entity,
+  });
+
   return rows.map((r) => {
-    const incomeBase = Number(r.income.toFixed(2));
-    const expensesBase = Number(r.expenses.toFixed(2));
+    const incExcl = refunds.incomeExcludedByEntity.get(r.entity_id) ?? 0;
+    const expOff = refunds.offsetByEntity.get(r.entity_id) ?? 0;
+    const incomeBase = Number(Math.max(0, r.income - incExcl).toFixed(2));
+    const expensesBase = Number(Math.max(0, r.expenses - expOff).toFixed(2));
     const netBase = Number((incomeBase - expensesBase).toFixed(2));
     return {
       id: r.entity_id,
@@ -1105,15 +1241,15 @@ export function getMoneyFlowReport(
        a.id, a.alias, a.bank_name, a.account_type, a.is_primary, a.notes,
        a.currency, a.balance, a.include_in_net_worth,
        a.entity_id, e.name AS entity_name,
-       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.is_internal_transfer = 0 AND t.amount > 0 THEN t.amount_base ELSE 0 END), 0) AS ext_in,
-       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.is_internal_transfer = 0 AND t.amount < 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS ext_out,
-       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.is_internal_transfer = 1 AND t.amount > 0 THEN t.amount_base ELSE 0 END), 0) AS int_in,
-       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.is_internal_transfer = 1 AND t.amount < 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS int_out,
-       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.is_internal_transfer = 0 THEN 1 ELSE 0 END), 0) AS ext_tx_count,
-       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.is_internal_transfer = 1 THEN 1 ELSE 0 END), 0) AS int_tx_count
+       COALESCE(SUM(CASE WHEN t.transaction_id IS NOT NULL AND t.is_internal_transfer = 0 AND t.is_non_cashflow_inflow = 0 AND t.amount > 0 THEN t.amount_base ELSE 0 END), 0) AS ext_in,
+       COALESCE(SUM(CASE WHEN t.transaction_id IS NOT NULL AND t.is_internal_transfer = 0 AND t.amount < 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS ext_out,
+       COALESCE(SUM(CASE WHEN t.transaction_id IS NOT NULL AND t.is_internal_transfer = 1 AND t.source != 'cash_opening' AND t.amount > 0 THEN t.amount_base ELSE 0 END), 0) AS int_in,
+       COALESCE(SUM(CASE WHEN t.transaction_id IS NOT NULL AND t.is_internal_transfer = 1 AND t.source != 'cash_opening' AND t.amount < 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS int_out,
+       COUNT(DISTINCT CASE WHEN t.transaction_id IS NOT NULL AND t.is_internal_transfer = 0 AND t.is_non_cashflow_inflow = 0 THEN t.transaction_id END) AS ext_tx_count,
+       COUNT(DISTINCT CASE WHEN t.transaction_id IS NOT NULL AND t.is_internal_transfer = 1 AND t.source != 'cash_opening' THEN t.transaction_id END) AS int_tx_count
      FROM accounts a
      JOIN entities e ON e.id = a.entity_id
-     LEFT JOIN transactions t
+     LEFT JOIN v_transaction_lines t
        ON t.account_id = a.id
       AND t.booking_date >= ?
       AND t.booking_date <= ?

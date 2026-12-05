@@ -85,7 +85,7 @@ import {
   UNTRUSTED_BANK_DATA_WARNING,
 } from "./security/sanitize.js";
 import { assertValidCurrencyCode } from "./setup/env-writer.js";
-import { formatLocalMonth } from "./utils/dates.js";
+import { formatLocalMonth, isValidIsoDate } from "./utils/dates.js";
 
 export interface BankMcpContext {
   config: AppConfig;
@@ -189,12 +189,9 @@ export function createBankMcpServer(
     if (allowedIds) {
       if (raw) {
         const resolved = resolveEntity(ctx.db, raw);
-        if (!resolved) {
-          throw new Error(`Entity not found: '${raw}'.`);
-        }
-        if (!allowedIds.has(resolved.id)) {
+        if (!resolved || !allowedIds.has(resolved.id)) {
           throw new Error(
-            `Access denied: entity '${resolved.name}' (${resolved.id}) is outside this agent token's entity scope.`
+            `Access denied: entity '${raw}' was not found or is outside this agent token's entity scope.`
           );
         }
         return resolved.id;
@@ -346,6 +343,7 @@ export function createBankMcpServer(
       await ctx.syncService.recalculateBaseAmounts(ctx.config.baseCurrency);
       const ov = getOverview(ctx.db, ctx.fx, ctx.config.baseCurrency, {
         entity: effectiveEntity(entity),
+        includeHiddenAccounts: false,
       });
       const allowedIds = getLockedEntityIds();
       if (allowedIds) {
@@ -382,7 +380,8 @@ export function createBankMcpServer(
         await ctx.fx.refreshIfNeeded();
         const scope = buildEntityScope(ctx.db, effectiveEntity(entity));
         const conds: string[] = [];
-        if (!includeHidden) conds.push(`a.hidden = 0`);
+        // Remote agents can NEVER enumerate hidden accounts
+        if (isRemote || !includeHidden) conds.push(`a.hidden = 0`);
         if (scope.sql) conds.push(scope.sql);
         const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
         const rows = ctx.db.all<
@@ -468,6 +467,7 @@ export function createBankMcpServer(
         queryTransactions(ctx.db, {
           ...(args as Parameters<typeof queryTransactions>[1]),
           entity: effectiveEntity(args.entity as string | undefined),
+          forceExcludeHidden: isRemote,
         })
       );
     })
@@ -548,6 +548,7 @@ export function createBankMcpServer(
     audited(
       "recurring",
       async ({ monthsBack, entity }: { monthsBack?: number; entity?: string }) => {
+        await ctx.fx.refreshIfNeeded();
         return jsonText(
           detectRecurringExpenses(
             ctx.db,
@@ -584,6 +585,7 @@ export function createBankMcpServer(
             entity: effectiveEntity(entity),
             onlyUncategorized: true,
             includeInternalTransfers: false,
+            forceExcludeHidden: isRemote,
             limit: limit ?? 50,
           })
         );
@@ -650,12 +652,22 @@ export function createBankMcpServer(
         const scopedConnIds = new Set(
           ctx.db
             .all<{ connection_id: string }>(
-              `SELECT DISTINCT connection_id FROM accounts WHERE entity_id IN (${Array.from(allowedIds, () => "?").join(",")})`,
+              `SELECT DISTINCT connection_id FROM accounts
+               WHERE hidden = 0 AND entity_id IN (${Array.from(allowedIds, () => "?").join(",")})`,
               Array.from(allowedIds)
             )
             .map((r) => r.connection_id)
         );
         connections = connections.filter((c) => scopedConnIds.has(c.id));
+      } else if (isRemote) {
+        const visibleConnIds = new Set(
+          ctx.db
+            .all<{ connection_id: string }>(
+              `SELECT DISTINCT connection_id FROM accounts WHERE hidden = 0`
+            )
+            .map((r) => r.connection_id)
+        );
+        connections = connections.filter((c) => visibleConnIds.has(c.id));
       }
       const allowedConnSet = new Set(connections.map((c) => c.id));
       const recentRuns = ctx.db
@@ -826,6 +838,7 @@ export function createBankMcpServer(
     audited(
       "cash_balance",
       async ({ entity, currency, limit }: { entity?: string; currency?: string; limit?: number }) => {
+        await ctx.fx.refreshIfNeeded();
         return jsonText(
           getCashBalance(ctx.db, ctx.fx, ctx.config.baseCurrency, {
             entity: effectiveEntity(entity),
@@ -864,6 +877,7 @@ export function createBankMcpServer(
         accountId?: string;
         entity?: string;
       }) => {
+        await ctx.fx.refreshIfNeeded();
         return jsonText(
           listSubscriptions(ctx.db, ctx.fx, ctx.config.baseCurrency, {
             status,
@@ -887,6 +901,7 @@ export function createBankMcpServer(
       annotations: { readOnlyHint: true },
     },
     audited("subscription_total", async ({ entity }: { entity?: string }) => {
+      await ctx.fx.refreshIfNeeded();
       return jsonText(
         getSubscriptionTotal(ctx.db, ctx.fx, ctx.config.baseCurrency, {
           entity: effectiveEntity(entity),
@@ -908,6 +923,7 @@ export function createBankMcpServer(
       annotations: { readOnlyHint: true },
     },
     audited("upcoming_charges", async ({ days, entity }: { days?: number; entity?: string }) => {
+      await ctx.fx.refreshIfNeeded();
       return jsonText(
         getUpcomingCharges(ctx.db, ctx.fx, ctx.config.baseCurrency, {
           days,
@@ -932,6 +948,7 @@ export function createBankMcpServer(
     audited(
       "renewals",
       async ({ entity, includePending }: { entity?: string; includePending?: boolean }) => {
+        await ctx.fx.refreshIfNeeded();
         return jsonText(
           listRenewals(ctx.db, ctx.fx, ctx.config.baseCurrency, {
             entity: effectiveEntity(entity),
@@ -955,6 +972,7 @@ export function createBankMcpServer(
       annotations: { readOnlyHint: true },
     },
     audited("debts", async ({ entity, includePaidOff }: { entity?: string; includePaidOff?: boolean }) => {
+      await ctx.fx.refreshIfNeeded();
       return jsonText(
         listDebts(ctx.db, ctx.fx, ctx.config.baseCurrency, {
           entity: effectiveEntity(entity),
@@ -976,6 +994,7 @@ export function createBankMcpServer(
       annotations: { readOnlyHint: true },
     },
     audited("monthly_outgoings", async ({ entity }: { entity?: string }) => {
+      await ctx.fx.refreshIfNeeded();
       return jsonText(
         getMonthlyOutgoings(ctx.db, ctx.fx, ctx.config.baseCurrency, {
           entity: effectiveEntity(entity),
@@ -1159,8 +1178,23 @@ export function createBankMcpServer(
           if (!existing) {
             return errorResult(`Account not found: ${accountId}`);
           }
+          const isManagedCashWallet =
+            existing.connection_id === "cash:wallet" || existing.account_type === "cash";
+          if (isManagedCashWallet && accountType !== undefined && accountType !== "cash") {
+            return errorResult("Cash Wallet accounts must keep accountType 'cash'.");
+          }
+          if (!isManagedCashWallet && accountType === "cash") {
+            return errorResult("Only the managed Cash Wallet can have accountType 'cash'.");
+          }
           if (entityId !== undefined) {
-            assignAccountEntity(ctx.db, accountId, entityId);
+            if (isManagedCashWallet) {
+              const targetEnt = resolveEntity(ctx.db, entityId);
+              if (!targetEnt || targetEnt.id !== existing.entity_id) {
+                return errorResult("Cash Wallet accounts cannot be moved across entities.");
+              }
+            } else {
+              assignAccountEntity(ctx.db, accountId, entityId);
+            }
           }
           const cleanNotes =
             notes === undefined
@@ -1168,6 +1202,7 @@ export function createBankMcpServer(
               : notes === null || !notes.trim()
                 ? null
                 : notes.trim().slice(0, 300);
+          const nextAccountType = accountType ?? existing.account_type;
           const now = ctx.db.nowIso();
           ctx.db.run(
             `UPDATE accounts
@@ -1175,7 +1210,7 @@ export function createBankMcpServer(
              WHERE id = ?`,
             [
               alias?.trim() || existing.alias,
-              accountType ?? existing.account_type,
+              nextAccountType,
               isPrimary !== undefined ? (isPrimary ? 1 : 0) : existing.is_primary,
               cleanNotes,
               includeInNetWorth !== undefined
@@ -1188,6 +1223,12 @@ export function createBankMcpServer(
               accountId,
             ]
           );
+          if (nextAccountType !== "card" && nextAccountType !== "loan") {
+            ctx.db.run(
+              `UPDATE debts SET linked_liability_account_id = NULL, updated_at = ? WHERE linked_liability_account_id = ?`,
+              [now, accountId]
+            );
+          }
           return jsonText({
             updated: true,
             account: ctx.db.get<AccountRow>(`SELECT * FROM accounts WHERE id = ?`, [
@@ -1244,27 +1285,33 @@ export function createBankMcpServer(
       isInternalTransfer?: boolean;
     }> }) => {
       const allowedIds = getLockedEntityIds();
-      if (allowedIds) {
+      if (allowedIds || isRemote) {
         for (const u of updates) {
-          const row = ctx.db.get<{ entity_id: string }>(
-            `SELECT a.entity_id
+          const row = ctx.db.get<{ entity_id: string; hidden: number }>(
+            `SELECT a.entity_id, a.hidden
              FROM transactions t
              JOIN accounts a ON a.id = t.account_id
              WHERE t.id = ?`,
             [u.transactionId]
           );
-          if (row && !allowedIds.has(row.entity_id)) {
+          if (!row || (isRemote && row.hidden === 1) || (allowedIds && !allowedIds.has(row.entity_id))) {
             return errorResult(
-              `Access denied: transaction '${u.transactionId}' is outside this agent token's entity scope.`
+              allowedIds
+                ? `Access denied: transaction '${u.transactionId}' was not found or is outside this agent token's entity scope.`
+                : `Transaction not found: ${u.transactionId}`
             );
           }
         }
       }
-      const res = tagTransactions(
-        ctx.db,
-        updates.map((u) => ({ ...u, source: "ai" as const }))
-      );
-      return jsonText(res);
+      try {
+        const res = tagTransactions(
+          ctx.db,
+          updates.map((u) => ({ ...u, source: "ai" as const }))
+        );
+        return jsonText(res);
+      } catch (err) {
+        return errorResult(err instanceof Error ? err.message : String(err));
+      }
     })
   );
 
@@ -1291,8 +1338,9 @@ export function createBankMcpServer(
             })
           )
           .min(2)
+          .max(20)
           .optional()
-          .describe("Split one transaction across 2+ categories. Positive amounts must sum to abs(transaction.amount)."),
+          .describe("Split one transaction across 2-20 categories. Positive amounts must sum to abs(transaction.amount)."),
         isInternalTransfer: z.boolean().optional(),
         isPersonTransfer: z
           .boolean()
@@ -1317,17 +1365,41 @@ export function createBankMcpServer(
         isOneOff?: boolean;
       }) => {
         try {
-          const row = ctx.db.get<{ entity_id: string }>(
-            `SELECT a.entity_id
+          const allowedIds = getLockedEntityIds();
+          const row = ctx.db.get<{
+            entity_id: string;
+            hidden: number;
+            user_locked: number;
+            is_person_transfer: number;
+          }>(
+            `SELECT a.entity_id, a.hidden, t.user_locked, t.is_person_transfer
              FROM transactions t
              JOIN accounts a ON a.id = t.account_id
              WHERE t.id = ?`,
             [args.id]
           );
-          if (!row) {
-            return errorResult(`Transaction not found: ${args.id}`);
+          if (!row || (isRemote && row.hidden === 1) || (allowedIds && !allowedIds.has(row.entity_id))) {
+            return errorResult(
+              allowedIds
+                ? `Access denied: transaction '${args.id}' was not found or is outside this agent token's entity scope.`
+                : `Transaction not found: ${args.id}`
+            );
           }
-          assertEntityAccess(row.entity_id, `transaction '${args.id}'`);
+          if (isRemote) {
+            if (
+              args.isPersonTransfer !== undefined &&
+              Boolean(args.isPersonTransfer) !== Boolean(row.is_person_transfer)
+            ) {
+              return errorResult(
+                "Remote agents cannot override isPersonTransfer classification. Ask the user to update it locally."
+              );
+            }
+            if (row.user_locked === 1) {
+              return errorResult(
+                "This transaction is already locked by the user (user_locked=1). Remote agents cannot overwrite or unlock user-confirmed marks."
+              );
+            }
+          }
           const res = markTransaction(ctx.db, {
             transactionId: args.id,
             category: args.category,
@@ -1360,14 +1432,24 @@ export function createBankMcpServer(
       "acknowledge_alert",
       async ({ id, status }: { id: string; status?: "acknowledged" | "dismissed" }) => {
         try {
+          const allowedIds = getLockedEntityIds();
           const existing = ctx.db.get<{ entity_id: string }>(
             `SELECT entity_id FROM financial_alerts WHERE id = ?`,
             [id]
           );
-          if (!existing) return errorResult(`Alert not found: ${id}`);
-          assertEntityAccess(existing.entity_id, `alert '${id}'`);
+          if (!existing || (allowedIds && !allowedIds.has(existing.entity_id))) {
+            return errorResult(
+              allowedIds
+                ? `Access denied: alert '${id}' was not found or is outside this agent token's entity scope.`
+                : `Alert not found: ${id}`
+            );
+          }
           const updated = acknowledgeAlert(ctx.db, id, status ?? "acknowledged");
-          return jsonText({ updated: Boolean(updated), alert: updated });
+          return jsonText({
+            securityNotice: UNTRUSTED_BANK_DATA_WARNING,
+            updated: Boolean(updated),
+            alert: updated,
+          });
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }
@@ -1406,7 +1488,7 @@ export function createBankMcpServer(
               .nullable()
               .optional()
               .describe("Fixed day of month (1..31, matched with ±dayTolerance days). Required with fixed amount for person-transfer rules without a reference keyword."),
-            dayTolerance: z.number().int().min(0).max(7).optional().describe("Day-of-month tolerance (default 2)."),
+            dayTolerance: z.number().int().min(0).max(3).optional().describe("Day-of-month tolerance (0-3, default 2)."),
             forPersonTransfer: z.boolean().optional(),
             setCategory: z.string().nullable().optional(),
             addTags: z.array(z.string()).optional(),
@@ -1428,11 +1510,36 @@ export function createBankMcpServer(
       overwriteManual?: boolean;
       rule?: Parameters<typeof createRule>[1];
     }) => {
+      const allowedIds = getLockedEntityIds();
+      if (isRemote && overwriteManual) {
+        return errorResult("Remote agents cannot apply rules with overwriteManual=true.");
+      }
+      if (allowedIds) {
+        if (action === "list" || action === "create" || action === "delete") {
+          return errorResult(
+            "Access denied: auto-categorization rules are ledger-wide and cannot be listed, created, or deleted by an entity-scoped API key. Use tag_transactions or mark_transaction within your entity scope."
+          );
+        }
+        const res = applyRules(ctx.db, {
+          overwriteManual: false,
+          allowedEntityIds: Array.from(allowedIds),
+        });
+        return jsonText(res);
+      }
       if (action === "list") {
         return jsonText({ rules: listRules(ctx.db) });
       }
       if (action === "create") {
         if (!rule) return errorResult("Missing 'rule' object for action='create'.");
+        if (isRemote && rule.matchAccountId) {
+          const acc = ctx.db.get<{ hidden: number }>(
+            `SELECT hidden FROM accounts WHERE id = ?`,
+            [rule.matchAccountId]
+          );
+          if (!acc || acc.hidden === 1) {
+            return errorResult(`Account not found: ${rule.matchAccountId}`);
+          }
+        }
         try {
           const created = createRule(ctx.db, rule);
           const applied = applyRules(ctx.db);
@@ -1498,38 +1605,39 @@ export function createBankMcpServer(
       if (action === "list") {
         const all = listBudgets(ctx.db);
         const visible = allowedIds
-          ? all.filter((b) => !b.entity_id || allowedIds.has(b.entity_id))
+          ? all.filter((b) => b.entity_id !== null && allowedIds.has(b.entity_id))
           : all;
         return jsonText({ budgets: visible });
       }
       if (action === "upsert") {
         if (!budget) return errorResult("Missing 'budget' object for action='upsert'.");
-        const scopedBudget = { ...budget };
-        if (lockedEntity) {
-          const scope = buildEntityScope(ctx.db, lockedEntity);
-          if (!scope.entityId) {
-            return errorResult("Cannot create budget on multi-entity locked token without a single entity scope.");
+        try {
+          const scopedBudget = { ...budget };
+          if (allowedIds) {
+            scopedBudget.entityId = resolveWritableEntityId(budget.entityId);
           }
-          scopedBudget.entityId = scope.entityId;
+          const saved = upsertBudget(ctx.db, scopedBudget, ctx.config.baseCurrency);
+          const evaluated = evaluateBudgets(
+            ctx.db,
+            ctx.fx,
+            ctx.config.baseCurrency,
+            undefined,
+            effectiveEntity(undefined)
+          ).find((b) => b.id === saved.id);
+          return jsonText({ saved, currentMonthStatus: evaluated ?? null });
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
         }
-        const saved = upsertBudget(ctx.db, scopedBudget, ctx.config.baseCurrency);
-        const evaluated = evaluateBudgets(
-          ctx.db,
-          ctx.fx,
-          ctx.config.baseCurrency,
-          undefined,
-          effectiveEntity(undefined)
-        ).find((b) => b.id === saved.id);
-        return jsonText({ saved, currentMonthStatus: evaluated ?? null });
       }
       if (!nameOrId) return errorResult("Missing 'nameOrId' for action='delete'.");
       if (allowedIds) {
-        const target = listBudgets(ctx.db).find(
-          (b) => String(b.id) === nameOrId.trim() || b.name.toLowerCase() === nameOrId.trim().toLowerCase()
-        );
-        if (target && (!target.entity_id || !allowedIds.has(target.entity_id))) {
-          return errorResult("Access denied: budget is outside this agent token's entity scope.");
+        const deleted = deleteBudget(ctx.db, nameOrId, Array.from(allowedIds));
+        if (!deleted) {
+          return errorResult(
+            "Access denied: budget was not found or is outside this agent token's entity scope."
+          );
         }
+        return jsonText({ deleted: true, nameOrId });
       }
       return jsonText({ deleted: deleteBudget(ctx.db, nameOrId), nameOrId });
     })
@@ -1563,6 +1671,10 @@ export function createBankMcpServer(
       }) => {
         try {
           const entityId = resolveWritableEntityId(args.entity);
+          await ctx.fx.refreshIfNeeded();
+          if (args.date && isValidIsoDate(args.date)) {
+            await ctx.fx.ensureHistoricalRates(args.date);
+          }
           return jsonText(
             addCashPayment(ctx.db, ctx.fx, ctx.config.baseCurrency, {
               amount: args.amount,
@@ -1610,6 +1722,10 @@ export function createBankMcpServer(
       }) => {
         try {
           const entityId = resolveWritableEntityId(args.entity);
+          await ctx.fx.refreshIfNeeded();
+          if (args.date && isValidIsoDate(args.date)) {
+            await ctx.fx.ensureHistoricalRates(args.date);
+          }
           return jsonText(
             addCashReceived(ctx.db, ctx.fx, ctx.config.baseCurrency, {
               amount: args.amount,
@@ -1656,6 +1772,10 @@ export function createBankMcpServer(
       }) => {
         try {
           const entityId = resolveWritableEntityId(args.entity);
+          await ctx.fx.refreshIfNeeded();
+          if (args.date && isValidIsoDate(args.date)) {
+            await ctx.fx.ensureHistoricalRates(args.date);
+          }
           return jsonText(
             reconcileCashBalance(ctx.db, ctx.fx, ctx.config.baseCurrency, {
               countedBalance: args.countedBalance,
@@ -1690,12 +1810,22 @@ export function createBankMcpServer(
       "link_cash_transfer",
       async (args: { transactionId: string; cashAmount?: number; cashCurrency?: string }) => {
         try {
-          const row = ctx.db.get<{ entity_id: string }>(
-            `SELECT a.entity_id FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?`,
+          const allowedIds = getLockedEntityIds();
+          const row = ctx.db.get<{ entity_id: string; hidden: number; booking_date: string }>(
+            `SELECT a.entity_id, a.hidden, t.booking_date FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?`,
             [args.transactionId]
           );
-          if (!row) return errorResult(`Transaction not found: ${args.transactionId}`);
-          assertEntityAccess(row.entity_id, `transaction '${args.transactionId}'`);
+          if (!row || (isRemote && row.hidden === 1) || (allowedIds && !allowedIds.has(row.entity_id))) {
+            return errorResult(
+              allowedIds
+                ? `Access denied: transaction '${args.transactionId}' was not found or is outside this agent token's entity scope.`
+                : `Transaction not found: ${args.transactionId}`
+            );
+          }
+          await ctx.fx.refreshIfNeeded();
+          if (isValidIsoDate(row.booking_date)) {
+            await ctx.fx.ensureHistoricalRates(row.booking_date);
+          }
           return jsonText(
             linkCashTransfer(ctx.db, ctx.fx, ctx.config.baseCurrency, args)
           );
@@ -1718,12 +1848,18 @@ export function createBankMcpServer(
     },
     audited("delete_cash_entry", async ({ transactionId }: { transactionId: string }) => {
       try {
-        const row = ctx.db.get<{ entity_id: string }>(
-          `SELECT a.entity_id FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?`,
+        const allowedIds = getLockedEntityIds();
+        const row = ctx.db.get<{ entity_id: string; hidden: number }>(
+          `SELECT a.entity_id, a.hidden FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?`,
           [transactionId]
         );
-        if (!row) return errorResult(`Cash entry not found: ${transactionId}`);
-        assertEntityAccess(row.entity_id, `cash entry '${transactionId}'`);
+        if (!row || (isRemote && row.hidden === 1) || (allowedIds && !allowedIds.has(row.entity_id))) {
+          return errorResult(
+            allowedIds
+              ? `Access denied: cash entry '${transactionId}' was not found or is outside this agent token's entity scope.`
+              : `Cash entry not found: ${transactionId}`
+          );
+        }
         return jsonText(deleteCashEntry(ctx.db, transactionId));
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : String(err));
@@ -1792,17 +1928,33 @@ export function createBankMcpServer(
         note?: string | null;
       }) => {
         try {
-          const existing = ctx.db.get<{ entity_id: string }>(
-            `SELECT entity_id FROM subscriptions WHERE id = ?`,
+          const allowedIds = getLockedEntityIds();
+          const existing = ctx.db.get<{ entity_id: string; hidden: number }>(
+            `SELECT s.entity_id, COALESCE(a.hidden, 0) AS hidden
+             FROM subscriptions s
+             LEFT JOIN accounts a ON a.id = s.account_id
+             WHERE s.id = ?`,
             [args.id]
           );
-          if (!existing) return errorResult(`Subscription not found: ${args.id}`);
-          assertEntityAccess(existing.entity_id, `subscription '${args.id}'`);
-          if (args.entity !== undefined) {
-            const targetEntityId = resolveWritableEntityId(args.entity);
-            assertEntityAccess(targetEntityId, `target entity '${args.entity}'`);
+          if (!existing || (isRemote && existing.hidden === 1) || (allowedIds && !allowedIds.has(existing.entity_id))) {
+            return errorResult(
+              allowedIds
+                ? `Access denied: subscription '${args.id}' was not found or is outside this agent token's entity scope.`
+                : `Subscription not found: ${args.id}`
+            );
           }
-          return jsonText(reviewSubscription(ctx.db, args));
+          let resolvedTargetEntity: string | undefined;
+          if (args.entity !== undefined) {
+            resolvedTargetEntity = resolveWritableEntityId(args.entity);
+            assertEntityAccess(resolvedTargetEntity, `target entity '${args.entity}'`);
+          }
+          return jsonText({
+            securityNotice: UNTRUSTED_BANK_DATA_WARNING,
+            ...reviewSubscription(ctx.db, {
+              ...args,
+              entity: resolvedTargetEntity,
+            }),
+          });
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }
@@ -1819,7 +1971,7 @@ export function createBankMcpServer(
       inputSchema: {
         service: z.string().min(1).max(120).describe("Service name (e.g. 'Cursor Pro', 'Adobe Creative Cloud')."),
         endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("Trial end date (YYYY-MM-DD)."),
-        priceAfter: z.number().positive().describe("Price it converts to after the trial ends."),
+        priceAfter: z.number().min(0.01).describe("Price it converts to after the trial ends."),
         currency: z.string().length(3).optional().describe("3-letter currency code (defaults to account currency or base currency)."),
         cadence: z.enum(["weekly", "monthly", "quarterly", "yearly"]).optional().describe("Billing cadence after conversion (default 'monthly')."),
         accountId: z.string().optional().describe("Optional account/card ID that will be charged."),
@@ -1845,20 +1997,29 @@ export function createBankMcpServer(
         category?: string | null;
       }) => {
         try {
+          const allowedIds = getLockedEntityIds();
           let targetEntityId: string;
           if (args.accountId) {
-            const acc = ctx.db.get<{ entity_id: string }>(`SELECT entity_id FROM accounts WHERE id = ?`, [
-              args.accountId,
-            ]);
-            if (!acc) return errorResult(`Account not found: ${args.accountId}`);
-            assertEntityAccess(acc.entity_id, `account '${args.accountId}'`);
+            const acc = ctx.db.get<{ entity_id: string; hidden: number }>(
+              `SELECT entity_id, hidden FROM accounts WHERE id = ?`,
+              [args.accountId]
+            );
+            if (!acc || (isRemote && acc.hidden === 1) || (allowedIds && !allowedIds.has(acc.entity_id))) {
+              return errorResult(
+                allowedIds
+                  ? `Access denied: account '${args.accountId}' was not found or is outside this agent token's entity scope.`
+                  : `Account not found: ${args.accountId}`
+              );
+            }
             targetEntityId = args.entity ? resolveWritableEntityId(args.entity) : acc.entity_id;
           } else {
             targetEntityId = resolveWritableEntityId(args.entity);
           }
+          await ctx.fx.refreshIfNeeded();
           const validCurrency = args.currency ? assertValidCurrencyCode(args.currency) : undefined;
-          return jsonText(
-            addTrial(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+          return jsonText({
+            securityNotice: UNTRUSTED_BANK_DATA_WARNING,
+            ...addTrial(ctx.db, ctx.fx, ctx.config.baseCurrency, {
               service: args.service,
               endDate: args.endDate,
               priceAfter: args.priceAfter,
@@ -1869,8 +2030,8 @@ export function createBankMcpServer(
               reminderDaysBefore: args.reminderDaysBefore,
               note: args.note,
               category: args.category,
-            })
-          );
+            }),
+          });
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }
@@ -1898,13 +2059,25 @@ export function createBankMcpServer(
     },
     audited("set_reminder", async ({ id, daysBefore }: { id: string; daysBefore: number | null }) => {
       try {
-        const existing = ctx.db.get<{ entity_id: string }>(
-          `SELECT entity_id FROM subscriptions WHERE id = ?`,
+        const allowedIds = getLockedEntityIds();
+        const existing = ctx.db.get<{ entity_id: string; hidden: number }>(
+          `SELECT s.entity_id, COALESCE(a.hidden, 0) AS hidden
+           FROM subscriptions s
+           LEFT JOIN accounts a ON a.id = s.account_id
+           WHERE s.id = ?`,
           [id]
         );
-        if (!existing) return errorResult(`Subscription not found: ${id}`);
-        assertEntityAccess(existing.entity_id, `subscription '${id}'`);
-        return jsonText(setSubscriptionReminder(ctx.db, id, daysBefore));
+        if (!existing || (isRemote && existing.hidden === 1) || (allowedIds && !allowedIds.has(existing.entity_id))) {
+          return errorResult(
+            allowedIds
+              ? `Access denied: subscription '${id}' was not found or is outside this agent token's entity scope.`
+              : `Subscription not found: ${id}`
+          );
+        }
+        return jsonText({
+          securityNotice: UNTRUSTED_BANK_DATA_WARNING,
+          ...setSubscriptionReminder(ctx.db, id, daysBefore),
+        });
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : String(err));
       }
@@ -1960,21 +2133,41 @@ export function createBankMcpServer(
         notes?: string | null;
       }) => {
         try {
+          const allowedIds = getLockedEntityIds();
+          let payingAccEntity: string | undefined;
           if (args.accountId) {
-            const acc = ctx.db.get<{ entity_id: string }>(`SELECT entity_id FROM accounts WHERE id = ?`, [
-              args.accountId,
-            ]);
-            if (!acc) return errorResult(`Account not found: ${args.accountId}`);
-            assertEntityAccess(acc.entity_id, `account '${args.accountId}'`);
+            const acc = ctx.db.get<{ entity_id: string; hidden: number }>(
+              `SELECT entity_id, hidden FROM accounts WHERE id = ?`,
+              [args.accountId]
+            );
+            if (!acc || (isRemote && acc.hidden === 1) || (allowedIds && !allowedIds.has(acc.entity_id))) {
+              return errorResult(
+                allowedIds
+                  ? `Access denied: account '${args.accountId}' was not found or is outside this agent token's entity scope.`
+                  : `Account not found: ${args.accountId}`
+              );
+            }
+            payingAccEntity = acc.entity_id;
           }
+          let linkedAccEntity: string | undefined;
           if (args.linkedLiabilityAccountId) {
-            const acc = ctx.db.get<{ entity_id: string }>(`SELECT entity_id FROM accounts WHERE id = ?`, [
-              args.linkedLiabilityAccountId,
-            ]);
-            if (!acc) return errorResult(`Linked liability account not found: ${args.linkedLiabilityAccountId}`);
-            assertEntityAccess(acc.entity_id, `linked liability account '${args.linkedLiabilityAccountId}'`);
+            const acc = ctx.db.get<{ entity_id: string; hidden: number }>(
+              `SELECT entity_id, hidden FROM accounts WHERE id = ?`,
+              [args.linkedLiabilityAccountId]
+            );
+            if (!acc || (isRemote && acc.hidden === 1) || (allowedIds && !allowedIds.has(acc.entity_id))) {
+              return errorResult(
+                allowedIds
+                  ? `Access denied: linked liability account '${args.linkedLiabilityAccountId}' was not found or is outside this agent token's entity scope.`
+                  : `Linked liability account not found: ${args.linkedLiabilityAccountId}`
+              );
+            }
+            linkedAccEntity = acc.entity_id;
           }
-          const targetEntityId = resolveWritableEntityId(args.entity);
+          const targetEntityId = args.entity
+            ? resolveWritableEntityId(args.entity)
+            : (payingAccEntity ?? linkedAccEntity ?? resolveWritableEntityId(undefined));
+          await ctx.fx.refreshIfNeeded();
           const validCurrency = args.currency ? assertValidCurrencyCode(args.currency) : undefined;
           return jsonText(
             addDebt(ctx.db, ctx.fx, ctx.config.baseCurrency, {
@@ -2032,9 +2225,24 @@ export function createBankMcpServer(
         notes?: string | null;
       }) => {
         try {
-          const existing = ctx.db.get<{ entity_id: string }>(`SELECT entity_id FROM debts WHERE id = ?`, [id]);
-          if (!existing) return errorResult(`Debt not found: ${id}`);
-          assertEntityAccess(existing.entity_id, `debt '${id}'`);
+          const allowedIds = getLockedEntityIds();
+          const existing = ctx.db.get<{ entity_id: string; hidden: number }>(
+            `SELECT d.entity_id,
+                    CASE WHEN COALESCE(a1.hidden, 0) = 1 OR COALESCE(a2.hidden, 0) = 1 THEN 1 ELSE 0 END AS hidden
+             FROM debts d
+             LEFT JOIN accounts a1 ON a1.id = d.account_id
+             LEFT JOIN accounts a2 ON a2.id = d.linked_liability_account_id
+             WHERE d.id = ?`,
+            [id]
+          );
+          if (!existing || (isRemote && existing.hidden === 1) || (allowedIds && !allowedIds.has(existing.entity_id))) {
+            return errorResult(
+              allowedIds
+                ? `Access denied: debt '${id}' was not found or is outside this agent token's entity scope.`
+                : `Debt not found: ${id}`
+            );
+          }
+          await ctx.fx.refreshIfNeeded();
           return jsonText(
             updateDebtBalance(ctx.db, ctx.fx, ctx.config.baseCurrency, {
               id,
@@ -2096,13 +2304,55 @@ export function createBankMcpServer(
         notes?: string | null;
       }) => {
         try {
-          const existing = ctx.db.get<{ entity_id: string }>(`SELECT entity_id FROM debts WHERE id = ?`, [args.id]);
-          if (!existing) return errorResult(`Debt not found: ${args.id}`);
-          assertEntityAccess(existing.entity_id, `debt '${args.id}'`);
-          if (args.entity !== undefined) {
-            const targetEntityId = resolveWritableEntityId(args.entity);
-            assertEntityAccess(targetEntityId, `target entity '${args.entity}'`);
+          const allowedIds = getLockedEntityIds();
+          const existing = ctx.db.get<{ entity_id: string; hidden: number }>(
+            `SELECT d.entity_id,
+                    CASE WHEN COALESCE(a1.hidden, 0) = 1 OR COALESCE(a2.hidden, 0) = 1 THEN 1 ELSE 0 END AS hidden
+             FROM debts d
+             LEFT JOIN accounts a1 ON a1.id = d.account_id
+             LEFT JOIN accounts a2 ON a2.id = d.linked_liability_account_id
+             WHERE d.id = ?`,
+            [args.id]
+          );
+          if (!existing || (isRemote && existing.hidden === 1) || (allowedIds && !allowedIds.has(existing.entity_id))) {
+            return errorResult(
+              allowedIds
+                ? `Access denied: debt '${args.id}' was not found or is outside this agent token's entity scope.`
+                : `Debt not found: ${args.id}`
+            );
           }
+          if (args.accountId) {
+            const acc = ctx.db.get<{ entity_id: string; hidden: number }>(
+              `SELECT entity_id, hidden FROM accounts WHERE id = ?`,
+              [args.accountId]
+            );
+            if (!acc || (isRemote && acc.hidden === 1) || (allowedIds && !allowedIds.has(acc.entity_id))) {
+              return errorResult(
+                allowedIds
+                  ? `Access denied: account '${args.accountId}' was not found or is outside this agent token's entity scope.`
+                  : `Account not found: ${args.accountId}`
+              );
+            }
+          }
+          if (args.linkedLiabilityAccountId) {
+            const acc = ctx.db.get<{ entity_id: string; hidden: number }>(
+              `SELECT entity_id, hidden FROM accounts WHERE id = ?`,
+              [args.linkedLiabilityAccountId]
+            );
+            if (!acc || (isRemote && acc.hidden === 1) || (allowedIds && !allowedIds.has(acc.entity_id))) {
+              return errorResult(
+                allowedIds
+                  ? `Access denied: linked liability account '${args.linkedLiabilityAccountId}' was not found or is outside this agent token's entity scope.`
+                  : `Linked liability account not found: ${args.linkedLiabilityAccountId}`
+              );
+            }
+          }
+          let resolvedDebtEntity: string | undefined;
+          if (args.entity !== undefined) {
+            resolvedDebtEntity = resolveWritableEntityId(args.entity);
+            assertEntityAccess(resolvedDebtEntity, `target entity '${args.entity}'`);
+          }
+          await ctx.fx.refreshIfNeeded();
           return jsonText(
             updateDebt(ctx.db, ctx.fx, ctx.config.baseCurrency, args.id, {
               lender: args.lender,
@@ -2114,7 +2364,7 @@ export function createBankMcpServer(
               dueDay: args.dueDay,
               accountId: args.accountId,
               linkedLiabilityAccountId: args.linkedLiabilityAccountId,
-              entity: args.entity,
+              entity: resolvedDebtEntity,
               startDate: args.startDate,
               endDate: args.endDate,
               status: args.status,
@@ -2141,9 +2391,23 @@ export function createBankMcpServer(
     },
     audited("delete_debt", async ({ id }: { id: string }) => {
       try {
-        const existing = ctx.db.get<{ entity_id: string }>(`SELECT entity_id FROM debts WHERE id = ?`, [id]);
-        if (!existing) return errorResult(`Debt not found: ${id}`);
-        assertEntityAccess(existing.entity_id, `debt '${id}'`);
+        const allowedIds = getLockedEntityIds();
+        const existing = ctx.db.get<{ entity_id: string; hidden: number }>(
+          `SELECT d.entity_id,
+                  CASE WHEN COALESCE(a1.hidden, 0) = 1 OR COALESCE(a2.hidden, 0) = 1 THEN 1 ELSE 0 END AS hidden
+           FROM debts d
+           LEFT JOIN accounts a1 ON a1.id = d.account_id
+           LEFT JOIN accounts a2 ON a2.id = d.linked_liability_account_id
+           WHERE d.id = ?`,
+          [id]
+        );
+        if (!existing || (isRemote && existing.hidden === 1) || (allowedIds && !allowedIds.has(existing.entity_id))) {
+          return errorResult(
+            allowedIds
+              ? `Access denied: debt '${id}' was not found or is outside this agent token's entity scope.`
+              : `Debt not found: ${id}`
+          );
+        }
         return jsonText(deleteDebt(ctx.db, id));
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : String(err));
@@ -2173,14 +2437,49 @@ export function createBankMcpServer(
       force?: boolean;
       daysBack?: number;
     }) => {
+      const allowedIds = getLockedEntityIds();
+      // Remote agents cannot bypass PSD2 sync rate-limit guard with force=true
+      const effectiveForce = isRemote ? false : Boolean(force);
+      let allowedConnIds: Set<string> | null = null;
+      if (allowedIds) {
+        allowedConnIds = new Set(
+          ctx.db
+            .all<{ connection_id: string }>(
+              `SELECT DISTINCT connection_id FROM accounts
+               WHERE hidden = 0 AND entity_id IN (${Array.from(allowedIds, () => "?").join(",")})`,
+              Array.from(allowedIds)
+            )
+            .map((r) => r.connection_id)
+        );
+      } else if (isRemote) {
+        allowedConnIds = new Set(
+          ctx.db
+            .all<{ connection_id: string }>(
+              `SELECT DISTINCT connection_id FROM accounts WHERE hidden = 0`
+            )
+            .map((r) => r.connection_id)
+        );
+      }
+
       if (connectionId) {
+        if (allowedConnIds && !allowedConnIds.has(connectionId)) {
+          return errorResult(
+            allowedIds
+              ? `Access denied: connection '${connectionId}' was not found or is outside this agent token's entity scope.`
+              : `Connection not found: ${connectionId}`
+          );
+        }
         const res = await ctx.syncService.syncConnection(connectionId, {
-          force,
+          force: effectiveForce,
           daysBack,
         });
         return jsonText(res);
       }
-      const results = await ctx.syncService.syncAll({ force, daysBack });
+      const results = await ctx.syncService.syncAll({
+        force: effectiveForce,
+        daysBack,
+        connectionIds: allowedConnIds ? Array.from(allowedConnIds) : undefined,
+      });
       return jsonText({ synced: results.length, results });
     })
   );
@@ -2345,9 +2644,14 @@ export function createBankMcpServer(
         }
 
         const realImportsDir = fs.realpathSync(importsDir);
-        const candidatePath = path.isAbsolute(args.filePath)
-          ? args.filePath
-          : path.join(realImportsDir, args.filePath);
+        // Check lexical containment BEFORE touching the filesystem to prevent file-existence oracles
+        const candidatePath = path.resolve(realImportsDir, args.filePath);
+        const lexRel = path.relative(realImportsDir, candidatePath);
+        if (lexRel.startsWith("..") || path.isAbsolute(lexRel)) {
+          return errorResult(
+            `Security policy: import_statement only reads files inside ${realImportsDir}.`
+          );
+        }
 
         if (!fs.existsSync(candidatePath)) {
           return errorResult(
@@ -2447,9 +2751,14 @@ export function createBankMcpServer(
       }
 
       const realImportsDir = fs.realpathSync(importsDir);
-      const candidatePath = path.isAbsolute(args.filePath)
-        ? args.filePath
-        : path.join(realImportsDir, args.filePath);
+      // Check lexical containment BEFORE touching the filesystem to prevent file-existence oracles
+      const candidatePath = path.resolve(realImportsDir, args.filePath);
+      const lexRel = path.relative(realImportsDir, candidatePath);
+      if (lexRel.startsWith("..") || path.isAbsolute(lexRel)) {
+        return errorResult(
+          `Security policy: import_csv only reads files inside ${realImportsDir}. Move the CSV into that folder or upload via the local web UI.`
+        );
+      }
 
       if (!fs.existsSync(candidatePath)) {
         return errorResult(

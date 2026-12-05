@@ -1,9 +1,4 @@
 export const SCHEMA_SQL = `
-PRAGMA busy_timeout = 10000;
-PRAGMA foreign_keys = ON;
-PRAGMA journal_mode = WAL;
-PRAGMA synchronous = NORMAL;
-
 CREATE TABLE IF NOT EXISTS entities (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
@@ -91,8 +86,8 @@ CREATE TABLE IF NOT EXISTS transactions (
 CREATE TABLE IF NOT EXISTS transaction_splits (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   transaction_id TEXT NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
-  category TEXT NOT NULL,
-  amount REAL NOT NULL,
+  category TEXT NOT NULL CHECK (length(trim(category)) > 0),
+  amount REAL NOT NULL CHECK (amount != 0),
   amount_base REAL,
   note TEXT,
   created_at TEXT NOT NULL,
@@ -128,7 +123,7 @@ CREATE TABLE IF NOT EXISTS rules (
 
 CREATE TABLE IF NOT EXISTS budgets (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
   target_type TEXT NOT NULL,
   target_value TEXT,
   monthly_limit REAL NOT NULL,
@@ -140,6 +135,9 @@ CREATE TABLE IF NOT EXISTS budgets (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_budgets_entity_name
+  ON budgets(COALESCE(entity_id, ''), LOWER(name));
 
 CREATE TABLE IF NOT EXISTS fx_rates (
   rate_date TEXT NOT NULL,
@@ -212,11 +210,12 @@ CREATE TABLE IF NOT EXISTS financial_alerts (
   message TEXT NOT NULL,
   related_type TEXT,
   related_id TEXT,
-  dedup_key TEXT NOT NULL UNIQUE,
+  dedup_key TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'open',
   metadata_json TEXT,
   created_at TEXT NOT NULL,
-  resolved_at TEXT
+  resolved_at TEXT,
+  UNIQUE (entity_id, dedup_key)
 );
 
 CREATE TABLE IF NOT EXISTS statement_imports (
@@ -268,11 +267,11 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
   merchant_clean TEXT NOT NULL,
   merchant_key TEXT NOT NULL,
-  amount_native REAL NOT NULL,
+  amount_native REAL NOT NULL CHECK (amount_native > 0),
   currency TEXT NOT NULL,
-  cadence TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'active',
-  source TEXT NOT NULL DEFAULT 'detected',
+  cadence TEXT NOT NULL CHECK (cadence IN ('weekly', 'monthly', 'quarterly', 'yearly')),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'pending_confirmation', 'possibly_cancelled', 'ignored', 'trial')),
+  source TEXT NOT NULL DEFAULT 'detected' CHECK (source IN ('detected', 'manual', 'trial')),
   detection_reason TEXT,
   price_anchor_cents INTEGER,
   first_seen_date TEXT,
@@ -342,6 +341,7 @@ CREATE INDEX IF NOT EXISTS idx_tx_booking_date ON transactions(booking_date DESC
 CREATE INDEX IF NOT EXISTS idx_tx_account_date ON transactions(account_id, booking_date DESC);
 CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions(category);
 CREATE INDEX IF NOT EXISTS idx_tx_internal ON transactions(is_internal_transfer);
+CREATE INDEX IF NOT EXISTS idx_tx_internal_date ON transactions(is_internal_transfer, booking_date DESC);
 CREATE INDEX IF NOT EXISTS idx_tx_tags_tag ON transaction_tags(tag);
 CREATE INDEX IF NOT EXISTS idx_tx_splits_tx_cat ON transaction_splits(transaction_id, category);
 CREATE INDEX IF NOT EXISTS idx_tx_splits_cat ON transaction_splits(category);

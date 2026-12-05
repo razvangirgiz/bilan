@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { SQLInputValue } from "node:sqlite";
 import type { BankDatabase } from "../db/database.js";
-import { sanitizeBankText } from "../security/sanitize.js";
+import { redactSensitivePatterns, sanitizeBankText } from "../security/sanitize.js";
 import { buildEntityScope, DEFAULT_ENTITY_ID } from "./entities.js";
 
 export type AlertKind =
@@ -19,7 +19,7 @@ export type AlertKind =
   | "import_needs_review";
 
 export type AlertSeverity = "info" | "warning" | "action_required";
-export type AlertStatus = "open" | "acknowledged" | "dismissed";
+export type AlertStatus = "open" | "acknowledged" | "dismissed" | "resolved";
 
 export interface FinancialAlertRow {
   id: string;
@@ -49,40 +49,62 @@ export interface FinancialAlertInput {
   metadata?: Record<string, unknown> | null;
 }
 
+function redactMetadata(value: unknown): unknown {
+  if (typeof value === "string") {
+    return redactSensitivePatterns(sanitizeBankText(value, 300)) ?? "";
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactMetadata(item));
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = redactMetadata(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+function safeParseJson(raw: string | null): Record<string, unknown> | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function upsertFinancialAlert(
   db: BankDatabase,
   input: FinancialAlertInput
 ): FinancialAlertRow {
-  const existing = db.get<FinancialAlertRow>(
-    `SELECT * FROM financial_alerts WHERE dedup_key = ?`,
-    [input.dedupKey]
-  );
-
+  const entityId = input.entityId ?? DEFAULT_ENTITY_ID;
   const now = db.nowIso();
-  const title = sanitizeBankText(input.title, 180) ?? input.kind;
-  const message = sanitizeBankText(input.message, 600) ?? title;
-  const metaJson = input.metadata ? JSON.stringify(input.metadata) : null;
-
-  if (existing) {
-    // Keep acknowledged/dismissed status so recurring syncs never re-spam dismissed alerts
-    db.run(
-      `UPDATE financial_alerts
-       SET title = ?, message = ?, severity = ?, metadata_json = COALESCE(?, metadata_json)
-       WHERE id = ?`,
-      [title, message, input.severity ?? existing.severity, metaJson, existing.id]
-    );
-    return db.get<FinancialAlertRow>(`SELECT * FROM financial_alerts WHERE id = ?`, [existing.id])!;
-  }
-
+  const title = redactSensitivePatterns(sanitizeBankText(input.title, 180)) ?? input.kind;
+  const message = redactSensitivePatterns(sanitizeBankText(input.message, 600)) ?? title;
+  const metaJson = input.metadata ? JSON.stringify(redactMetadata(input.metadata)) : null;
   const id = `alert_${crypto.randomBytes(6).toString("hex")}`;
+
+  // Atomic entity-scoped upsert: preserves user 'acknowledged'/'dismissed', reopens auto-'resolved' alerts
   db.run(
     `INSERT INTO financial_alerts (
       id, entity_id, kind, severity, title, message, related_type, related_id,
       dedup_key, status, metadata_json, created_at, resolved_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, NULL)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, NULL)
+    ON CONFLICT(entity_id, dedup_key) DO UPDATE SET
+      title = excluded.title,
+      message = excluded.message,
+      severity = excluded.severity,
+      related_type = COALESCE(excluded.related_type, financial_alerts.related_type),
+      related_id = COALESCE(excluded.related_id, financial_alerts.related_id),
+      metadata_json = COALESCE(excluded.metadata_json, financial_alerts.metadata_json),
+      status = CASE WHEN financial_alerts.status = 'resolved' THEN 'open' ELSE financial_alerts.status END,
+      resolved_at = CASE WHEN financial_alerts.status = 'resolved' THEN NULL ELSE financial_alerts.resolved_at END`,
     [
       id,
-      input.entityId ?? DEFAULT_ENTITY_ID,
+      entityId,
       input.kind,
       input.severity ?? "info",
       title,
@@ -95,18 +117,36 @@ export function upsertFinancialAlert(
     ]
   );
 
-  return db.get<FinancialAlertRow>(`SELECT * FROM financial_alerts WHERE id = ?`, [id])!;
+  return db.get<FinancialAlertRow>(
+    `SELECT * FROM financial_alerts WHERE entity_id = ? AND dedup_key = ?`,
+    [entityId, input.dedupKey]
+  )!;
 }
 
 /**
  * Auto-resolves an open alert by `dedup_key` once its underlying condition clears
  * (e.g. missed debt paid, yearly subscription confirmed, import mismatch cleared, drift recovered).
+ * Uses status = 'resolved' so if the condition genuinely recurs later it can reopen cleanly,
+ * whereas user 'acknowledged' / 'dismissed' stays suppressed.
  */
-export function resolveAlertByDedupKey(db: BankDatabase, dedupKey: string): boolean {
+export function resolveAlertByDedupKey(
+  db: BankDatabase,
+  dedupKey: string,
+  entityId?: string
+): boolean {
   const now = db.nowIso();
+  if (entityId) {
+    const res = db.run(
+      `UPDATE financial_alerts
+       SET status = 'resolved', resolved_at = ?
+       WHERE entity_id = ? AND dedup_key = ? AND status = 'open'`,
+      [now, entityId, dedupKey]
+    );
+    return res.changes > 0;
+  }
   const res = db.run(
     `UPDATE financial_alerts
-     SET status = 'acknowledged', resolved_at = ?
+     SET status = 'resolved', resolved_at = ?
      WHERE dedup_key = ? AND status = 'open'`,
     [now, dedupKey]
   );
@@ -117,22 +157,25 @@ export function resolveAlertsByRelated(
   db: BankDatabase,
   relatedType: string,
   relatedId: string,
-  kind?: AlertKind
+  kind?: AlertKind,
+  entityId?: string
 ): number {
   const now = db.nowIso();
+  const conds = [`related_type = ?`, `related_id = ?`, `status = 'open'`];
+  const params: SQLInputValue[] = [now, relatedType, relatedId];
   if (kind) {
-    return db.run(
-      `UPDATE financial_alerts
-       SET status = 'acknowledged', resolved_at = ?
-       WHERE related_type = ? AND related_id = ? AND kind = ? AND status = 'open'`,
-      [now, relatedType, relatedId, kind]
-    ).changes;
+    conds.push(`kind = ?`);
+    params.push(kind);
+  }
+  if (entityId) {
+    conds.push(`entity_id = ?`);
+    params.push(entityId);
   }
   return db.run(
     `UPDATE financial_alerts
-     SET status = 'acknowledged', resolved_at = ?
-     WHERE related_type = ? AND related_id = ? AND status = 'open'`,
-    [now, relatedType, relatedId]
+     SET status = 'resolved', resolved_at = ?
+     WHERE ${conds.join(" AND ")}`,
+    params
   ).changes;
 }
 
@@ -182,6 +225,25 @@ export function listFinancialAlerts(
     params.push(options.kind);
   }
 
+  // Exclude alerts referencing hidden accounts, transactions, subscriptions, or debts linked to hidden accounts
+  conds.push(
+    `NOT (fa.related_type = 'account' AND EXISTS (SELECT 1 FROM accounts ha WHERE ha.id = fa.related_id AND ha.hidden = 1))`
+  );
+  conds.push(
+    `NOT (fa.related_type = 'transaction' AND EXISTS (SELECT 1 FROM transactions ht JOIN accounts ha ON ha.id = ht.account_id WHERE ht.id = fa.related_id AND ha.hidden = 1))`
+  );
+  conds.push(
+    `NOT (fa.related_type = 'subscription' AND EXISTS (SELECT 1 FROM subscriptions hs JOIN accounts ha ON ha.id = hs.account_id WHERE hs.id = fa.related_id AND ha.hidden = 1))`
+  );
+  conds.push(
+    `NOT (fa.related_type = 'debt' AND EXISTS (
+      SELECT 1 FROM debts hd
+      LEFT JOIN accounts ha1 ON ha1.id = hd.account_id
+      LEFT JOIN accounts ha2 ON ha2.id = hd.linked_liability_account_id
+      WHERE hd.id = fa.related_id AND (ha1.hidden = 1 OR ha2.hidden = 1)
+    ))`
+  );
+
   const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
 
@@ -208,7 +270,7 @@ export function listFinancialAlerts(
     relatedType: r.related_type,
     relatedId: r.related_id,
     status: r.status,
-    metadata: r.metadata_json ? (JSON.parse(r.metadata_json) as Record<string, unknown>) : null,
+    metadata: safeParseJson(r.metadata_json),
     createdAt: r.created_at,
     resolvedAt: r.resolved_at,
   }));

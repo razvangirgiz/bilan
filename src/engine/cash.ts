@@ -11,6 +11,7 @@ import { assertValidCurrencyCode } from "../setup/env-writer.js";
 import { formatLocalDate, isValidIsoDate } from "../utils/dates.js";
 import { buildEntityScope, DEFAULT_ENTITY_ID, resolveEntity } from "./entities.js";
 import { isAtmWithdrawal, isCashDeposit, normalizeMerchant } from "./merchants.js";
+import { purgeOrphanDetectedSubscriptions } from "./subscriptions.js";
 
 export const CASH_CONNECTION_ID = "cash:wallet";
 
@@ -34,6 +35,11 @@ export function ensureCashWalletAccount(
   const now = db.nowIso();
 
   if (existing) {
+    if (existing.entity_id !== entityId || existing.connection_id !== CASH_CONNECTION_ID) {
+      throw new Error(
+        `Cash wallet '${accId}' ownership mismatch (owned by '${existing.entity_id}', expected '${entityId}').`
+      );
+    }
     db.run(
       `INSERT INTO entity_settings (entity_id, cash_wallet_enabled, updated_at)
        VALUES (?, 1, ?)
@@ -74,6 +80,15 @@ export function ensureCashWalletAccount(
   });
 
   return db.get<AccountRow>(`SELECT * FROM accounts WHERE id = ?`, [accId])!;
+}
+
+function getLatestOpeningDate(db: BankDatabase, accountId: string): string | null {
+  return (
+    db.get<{ max_date: string | null }>(
+      `SELECT MAX(booking_date) AS max_date FROM transactions WHERE account_id = ? AND source = 'cash_opening'`,
+      [accountId]
+    )?.max_date ?? null
+  );
 }
 
 function adjustCashAccountBalance(db: BankDatabase, accountId: string, delta: number, now: string): number {
@@ -123,6 +138,7 @@ export function addCashPayment(
   let txId = "";
   let newBalance = 0;
   let accountId = "";
+  let beforeOpeningAnchor = false;
 
   db.transaction(() => {
     const acc = ensureCashWalletAccount(db, entityId, currency);
@@ -156,7 +172,13 @@ export function addCashPayment(
         now,
       ]
     );
-    newBalance = adjustCashAccountBalance(db, acc.id, signedAmount, now);
+    const latestOpening = getLatestOpeningDate(db, acc.id);
+    if (latestOpening && date < latestOpening) {
+      beforeOpeningAnchor = true;
+      newBalance = Number(acc.balance.toFixed(2));
+    } else {
+      newBalance = adjustCashAccountBalance(db, acc.id, signedAmount, now);
+    }
   });
 
   return {
@@ -171,6 +193,12 @@ export function addCashPayment(
     category,
     note: cleanNote,
     cashBalanceAfter: newBalance,
+    ...(beforeOpeningAnchor
+      ? {
+          noteBalance:
+            "Logged prior to your cash opening balance date; current physical cash balance was left unchanged.",
+        }
+      : {}),
     ...(newBalance < 0
       ? {
           warning: `Cash wallet ${currency} balance is now negative (${newBalance.toFixed(2)} ${currency}). Record an opening balance, ATM withdrawal, or cash received to bring it up to date.`,
@@ -218,6 +246,7 @@ export function addCashReceived(
   let txId = "";
   let newBalance = 0;
   let accountId = "";
+  let beforeOpeningAnchor = false;
 
   db.transaction(() => {
     const acc = ensureCashWalletAccount(db, entityId, currency);
@@ -251,7 +280,13 @@ export function addCashReceived(
         now,
       ]
     );
-    newBalance = adjustCashAccountBalance(db, acc.id, signedAmount, now);
+    const latestOpening = getLatestOpeningDate(db, acc.id);
+    if (latestOpening && date < latestOpening) {
+      beforeOpeningAnchor = true;
+      newBalance = Number(acc.balance.toFixed(2));
+    } else {
+      newBalance = adjustCashAccountBalance(db, acc.id, signedAmount, now);
+    }
   });
 
   return {
@@ -268,6 +303,12 @@ export function addCashReceived(
     category,
     note: cleanNote,
     cashBalanceAfter: newBalance,
+    ...(beforeOpeningAnchor
+      ? {
+          noteBalance:
+            "Logged prior to your cash opening balance date; current physical cash balance was left unchanged.",
+        }
+      : {}),
   };
 }
 
@@ -341,10 +382,23 @@ export function reconcileCashBalance(
 
     const isOpening = Boolean(input.isOpeningBalance) || (priorEntryCount === 0 && prevBal === 0 && diff > 0);
     const txId = `${acc.id}::${isOpening ? "open" : "adj"}_${crypto.randomBytes(6).toString("hex")}`;
-    const fxConv = fx.tryConvert(diff, currency, baseCurrency, date);
     const cleanNote = input.note?.trim() ? sanitizeBankText(input.note, 300) : null;
 
     if (isOpening) {
+      // Compute balance as-of `date` so backdated opening balances account for entries dated AFTER `date` cleanly
+      const postDateSum =
+        db.get<{ s: number }>(
+          `SELECT COALESCE(SUM(amount), 0) AS s FROM transactions WHERE account_id = ? AND booking_date > ?`,
+          [acc.id, date]
+        )?.s ?? 0;
+      const asOfBal = Number((prevBal - postDateSum).toFixed(2));
+      const openingDelta = Number((targetBal - asOfBal).toFixed(2));
+      if (openingDelta < 0) {
+        throw new Error(
+          `Opening balance (${targetBal.toFixed(2)} ${currency}) cannot be lower than existing as-of balance (${asOfBal.toFixed(2)} ${currency}). Use a regular balance reconciliation instead.`
+        );
+      }
+      const openFx = fx.tryConvert(openingDelta, currency, baseCurrency, date);
       db.run(
         `INSERT INTO transactions (
           id, account_id, booking_date, value_date, amount, currency,
@@ -357,30 +411,32 @@ export function reconcileCashBalance(
           acc.id,
           date,
           date,
-          diff,
+          openingDelta,
           currency,
-          fxConv.amount,
+          openFx.amount,
           baseCurrency,
-          fxConv.rate,
+          openFx.rate,
           cleanNote ?? "Initial cash in hand",
           cleanNote ?? "Initial cash in hand",
           now,
           now,
         ]
       );
-      adjustCashAccountBalance(db, acc.id, diff, now);
+      const nextBal = adjustCashAccountBalance(db, acc.id, openingDelta, now);
       result = {
         accountId: acc.id,
         adjusted: true,
         mode: "opening_balance",
         previousBalance: prevBal,
-        countedBalance: targetBal,
-        diff,
+        countedBalance: nextBal,
+        diff: openingDelta,
         currency,
         transactionId: txId,
       };
       return;
     }
+
+    const fxConv = fx.tryConvert(diff, currency, baseCurrency, date);
 
     if (diff < 0) {
       // Spec: "The difference is recorded as cash spending with no category."
@@ -484,18 +540,28 @@ export function deleteCashEntry(
 
   db.transaction(() => {
     if (tx.transfer_pair_id) {
+      // Lock the unpaired bank leg (user_locked = 1) so syncBankCashMovements will NEVER resurrect the deleted cash leg!
       db.run(
         `UPDATE transactions
          SET is_internal_transfer = 0, transfer_pair_id = NULL,
              category = CASE WHEN category = 'Internal Transfer' THEN NULL ELSE category END,
              categorized_by = CASE WHEN categorized_by = 'auto_transfer' THEN NULL ELSE categorized_by END,
+             user_locked = 1,
              updated_at = ?
          WHERE id = ?`,
         [now, tx.transfer_pair_id]
       );
     }
+    const latestOpening = tx.source === "cash" ? getLatestOpeningDate(db, tx.account_id) : null;
     db.run(`DELETE FROM transactions WHERE id = ?`, [tx.id]);
-    newBalance = adjustCashAccountBalance(db, tx.account_id, -tx.amount, now);
+    purgeOrphanDetectedSubscriptions(db);
+    if (latestOpening && tx.booking_date < latestOpening) {
+      newBalance = Number(
+        (db.get<{ balance: number }>(`SELECT balance FROM accounts WHERE id = ?`, [tx.account_id])?.balance ?? 0).toFixed(2)
+      );
+    } else {
+      newBalance = adjustCashAccountBalance(db, tx.account_id, -tx.amount, now);
+    }
   });
 
   return {
@@ -533,6 +599,12 @@ export function linkCashTransfer(
   if (bankTx.account_type === "cash") {
     throw new Error("Target transaction is already on a Cash Wallet.");
   }
+  if (bankTx.status === "pending") {
+    throw new Error("Cannot pair a pending bank transaction with Cash Wallet until it settles as booked.");
+  }
+  if (Math.abs(bankTx.amount) < 0.01) {
+    throw new Error("Cannot pair a zero-amount bank transaction with Cash Wallet.");
+  }
   if (bankTx.transfer_pair_id) {
     throw new Error(`Transaction '${bankTx.id}' is already paired as an internal transfer.`);
   }
@@ -550,6 +622,9 @@ export function linkCashTransfer(
             }
             return conv.amount;
           })();
+  if (!Number.isFinite(cashMag) || cashMag <= 0) {
+    throw new Error("cashAmount must be a positive finite number.");
+  }
 
   // Bank debit (-500 ATM withdrawal) -> Cash credit (+500); Bank credit (+500 deposit) -> Cash debit (-500)
   const cashSigned = bankTx.amount < 0 ? Number(cashMag.toFixed(2)) : -Number(cashMag.toFixed(2));
@@ -566,13 +641,16 @@ export function linkCashTransfer(
     cashTxId = `${cashAcc.id}::xfer_${crypto.randomBytes(6).toString("hex")}`;
     const label = bankTx.amount < 0 ? "ATM Cash Withdrawal" : "Bank Cash Deposit";
 
+    // Clear any stale splits on the bank leg when turning it into an internal cash transfer
+    db.run(`DELETE FROM transaction_splits WHERE transaction_id = ?`, [bankTx.id]);
+
     db.run(
       `INSERT INTO transactions (
         id, account_id, booking_date, value_date, amount, currency,
         amount_base, base_currency, fx_rate, merchant_name, cleaned_merchant, merchant_key,
         description, status, category, notes, is_internal_transfer, transfer_pair_id,
         categorized_by, source, user_locked, is_person_transfer, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', 'Internal Transfer', ?, 1, ?, 'auto_transfer', 'cash', 0, 0, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'booked', 'Internal Transfer', ?, 1, ?, 'auto_transfer', 'cash', 1, 0, ?, ?)`,
       [
         cashTxId,
         cashAcc.id,
@@ -639,19 +717,21 @@ export function syncBankCashMovements(
 
   for (const { entity_id } of enabledEntities) {
     const wallets = db.all<AccountRow>(
-      `SELECT * FROM accounts WHERE entity_id = ? AND account_type = 'cash' AND hidden = 0`,
-      [entity_id]
+      `SELECT * FROM accounts
+       WHERE entity_id = ?
+         AND connection_id = ?
+         AND account_type = 'cash'
+         AND hidden = 0`,
+      [entity_id, CASH_CONNECTION_ID]
     );
     for (const wallet of wallets) {
-      const openingRow = db.get<{ max_date: string | null }>(
-        `SELECT MAX(booking_date) AS max_date FROM transactions
-         WHERE account_id = ? AND source = 'cash_opening'`,
-        [wallet.id]
-      );
-      const openingDate = openingRow?.max_date ?? null;
-      const createdDate = wallet.created_at.slice(0, 10);
+      const openingDate = getLatestOpeningDate(db, wallet.id);
+      const createdMs = Date.parse(wallet.created_at);
+      const createdDate = Number.isFinite(createdMs)
+        ? formatLocalDate(new Date(createdMs))
+        : wallet.created_at.slice(0, 10);
 
-      // Strict > openingDate when opening balance exists; >= createdDate otherwise!
+      // Strict > openingDate when opening balance exists; >= local createdDate otherwise!
       const datePredicate = openingDate ? `t.booking_date > ?` : `t.booking_date >= ?`;
       const cutoffParam = openingDate ?? createdDate;
 
@@ -659,23 +739,35 @@ export function syncBankCashMovements(
         `SELECT t.*
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id
+         JOIN connections c ON c.id = a.connection_id
          WHERE a.entity_id = ?
+           AND a.connection_id != ?
            AND a.account_type != 'cash'
            AND a.hidden = 0
+           AND c.provider != 'mock'
            AND UPPER(t.currency) = UPPER(?)
            AND t.status != 'pending'
            AND t.is_internal_transfer = 0
            AND t.transfer_pair_id IS NULL
            AND t.user_locked = 0
+           AND (
+             t.categorized_by IS NULL
+             OR (t.categorized_by NOT IN ('manual', 'ai') AND t.categorized_by NOT LIKE 'rule:%')
+           )
            AND ${datePredicate}
          ORDER BY t.booking_date ASC`,
-        [entity_id, wallet.currency, cutoffParam]
+        [entity_id, CASH_CONNECTION_ID, wallet.currency, cutoffParam]
       );
 
       for (const btx of bankTxs) {
         const isAtm = isAtmWithdrawal(btx.amount, btx.merchant_name, btx.description);
         const isDep = isCashDeposit(btx.amount, btx.merchant_name, btx.description);
         if (!isAtm && !isDep) continue;
+        // Skip foreign-currency ATM withdrawals (e.g. EUR mentioned on a RON bank debit) so user can link_cash_transfer into EUR wallet
+        const descText = `${btx.merchant_name ?? ""} ${btx.description ?? ""}`;
+        const mentionedCcy = descText.match(/\b(EUR|USD|GBP|CHF|HUF|PLN|RON)\b/i)?.[1]?.toUpperCase();
+        if (mentionedCcy && mentionedCcy !== wallet.currency.toUpperCase()) continue;
+
         linkCashTransfer(db, fx, baseCurrency, {
           transactionId: btx.id,
           cashAmount: Math.abs(btx.amount),
@@ -717,9 +809,11 @@ export function getCashBalance(
   );
 
   let totalBase = 0;
+  const fxWarnings: string[] = [];
   const walletSummaries = wallets.map((w) => {
     const conv = fx.tryConvert(w.balance, w.currency, baseCurrency);
     if (conv.amount !== null) totalBase += conv.amount;
+    if (conv.warning) fxWarnings.push(conv.warning);
     return {
       accountId: w.id,
       entityId: w.entity_id,
@@ -777,6 +871,7 @@ export function getCashBalance(
     entityScope: scope.label,
     baseCurrency,
     totalCashBase: Number(totalBase.toFixed(2)),
+    ...(fxWarnings.length > 0 ? { fxWarnings } : {}),
     wallets: walletSummaries,
     recentEntries,
   };

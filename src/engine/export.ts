@@ -32,8 +32,16 @@ export interface ExportableTransaction {
   bankName: string;
   accountAlias: string;
   merchant: string | null;
+  cleanedMerchant?: string | null;
   description: string | null;
   category: string | null;
+  effectiveCategory?: string | null;
+  splits?: Array<{
+    category: string;
+    amount: number;
+    amountBase: number | null;
+    note: string | null;
+  }>;
   tags: string[];
   amount: number;
   currency: string;
@@ -63,26 +71,57 @@ export function formatTransactionsCsv(rows: ExportableTransaction[]): string {
     "Notes",
   ].join(",");
 
-  const lines = rows.map((r) =>
-    [
-      csvCell(r.date),
-      csvCell(r.entityName),
-      csvCell(r.entityCountry ?? ""),
-      csvCell(r.bankName),
-      csvCell(r.accountAlias),
-      csvCell(r.merchant ?? ""),
-      csvCell(r.description ?? ""),
-      csvCell(r.category ?? "Uncategorized"),
-      csvCell(r.tags.join("; ")),
-      csvCell(r.amount >= 0 ? "credit" : "debit"),
-      csvCell(r.amount.toFixed(2), true),
-      csvCell(r.currency),
-      csvCell(r.amountBase !== null ? r.amountBase.toFixed(2) : "", true),
-      csvCell(r.baseCurrency),
-      csvCell(r.isInternalTransfer ? "yes" : "no"),
-      csvCell(r.notes ?? ""),
-    ].join(",")
-  );
+  const lines: string[] = [];
+  for (const r of rows) {
+    const merchantDisplay = r.merchant ?? r.cleanedMerchant ?? "";
+    if (r.splits && r.splits.length > 0) {
+      for (const s of r.splits) {
+        lines.push(
+          [
+            csvCell(r.date),
+            csvCell(r.entityName),
+            csvCell(r.entityCountry ?? ""),
+            csvCell(r.bankName),
+            csvCell(r.accountAlias),
+            csvCell(merchantDisplay),
+            csvCell(r.description ?? ""),
+            csvCell(s.category),
+            csvCell(r.tags.join("; ")),
+            csvCell(s.amount >= 0 ? "credit" : "debit"),
+            csvCell(s.amount.toFixed(2), true),
+            csvCell(r.currency),
+            csvCell(s.amountBase !== null ? s.amountBase.toFixed(2) : "", true),
+            csvCell(r.baseCurrency),
+            csvCell(r.isInternalTransfer ? "yes" : "no"),
+            csvCell(s.note ?? r.notes ?? ""),
+          ].join(",")
+        );
+      }
+      continue;
+    }
+
+    const catDisplay = r.effectiveCategory ?? r.category ?? "Uncategorized";
+    lines.push(
+      [
+        csvCell(r.date),
+        csvCell(r.entityName),
+        csvCell(r.entityCountry ?? ""),
+        csvCell(r.bankName),
+        csvCell(r.accountAlias),
+        csvCell(merchantDisplay),
+        csvCell(r.description ?? ""),
+        csvCell(catDisplay),
+        csvCell(r.tags.join("; ")),
+        csvCell(r.amount >= 0 ? "credit" : "debit"),
+        csvCell(r.amount.toFixed(2), true),
+        csvCell(r.currency),
+        csvCell(r.amountBase !== null ? r.amountBase.toFixed(2) : "", true),
+        csvCell(r.baseCurrency),
+        csvCell(r.isInternalTransfer ? "yes" : "no"),
+        csvCell(r.notes ?? ""),
+      ].join(",")
+    );
+  }
 
   // Prefix UTF-8 BOM so Excel / Numbers display RO diacritics cleanly
   return `\uFEFF${header}\n${lines.join("\n")}\n`;

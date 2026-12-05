@@ -4,6 +4,7 @@ import type { FxRateService } from "../fx/rates.js";
 import { assertValidCurrencyCode } from "../setup/env-writer.js";
 import { formatLocalMonth, isValidYearMonth, lastDayOfMonth } from "../utils/dates.js";
 import { buildEntityScope, resolveEntity } from "./entities.js";
+import { computeRefundAttribution, type RefundAttributionResult } from "./refunds.js";
 
 export interface BudgetInput {
   name: string;
@@ -68,50 +69,103 @@ export function upsertBudget(
     resolvedEntityId = ent.id;
   }
 
-  db.run(
-    `INSERT INTO budgets (
-      name, target_type, target_value, monthly_limit, currency,
-      alert_threshold_pct, entity_id, is_demo, enabled, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(name) DO UPDATE SET
-      target_type = excluded.target_type,
-      target_value = excluded.target_value,
-      monthly_limit = excluded.monthly_limit,
-      currency = excluded.currency,
-      alert_threshold_pct = excluded.alert_threshold_pct,
-      entity_id = excluded.entity_id,
-      is_demo = CASE WHEN excluded.is_demo = 1 THEN 1 ELSE 0 END,
-      enabled = excluded.enabled,
-      updated_at = excluded.updated_at`,
-    [
-      input.name.trim(),
-      input.targetType,
-      targetValue,
-      input.monthlyLimit,
-      currency,
-      input.alertThresholdPct ?? 80,
-      resolvedEntityId,
-      input.isDemo ? 1 : 0,
-      input.enabled === false ? 0 : 1,
-      now,
-      now,
-    ]
-  );
+  const trimmedName = input.name.trim();
+  if (!trimmedName) {
+    throw new Error("Budget name is required.");
+  }
 
-  return db.get<BudgetRow>(`SELECT * FROM budgets WHERE name = ?`, [input.name.trim()])!;
+  return db.transaction(() => {
+    const existing = db.get<BudgetRow>(
+      `SELECT * FROM budgets
+       WHERE COALESCE(entity_id, '') = COALESCE(?, '')
+         AND LOWER(name) = LOWER(?)`,
+      [resolvedEntityId, trimmedName]
+    );
+    if (existing) {
+      db.run(
+        `UPDATE budgets
+         SET name = ?,
+             target_type = ?,
+             target_value = ?,
+             monthly_limit = ?,
+             currency = ?,
+             alert_threshold_pct = ?,
+             is_demo = CASE WHEN ? = 1 THEN 1 ELSE 0 END,
+             enabled = ?,
+             updated_at = ?
+         WHERE id = ?`,
+        [
+          trimmedName,
+          input.targetType,
+          targetValue,
+          input.monthlyLimit,
+          currency,
+          input.alertThresholdPct ?? 80,
+          input.isDemo ? 1 : 0,
+          input.enabled === false ? 0 : 1,
+          now,
+          existing.id,
+        ]
+      );
+      return db.get<BudgetRow>(`SELECT * FROM budgets WHERE id = ?`, [existing.id])!;
+    }
+
+    const res = db.run(
+      `INSERT INTO budgets (
+        name, target_type, target_value, monthly_limit, currency,
+        alert_threshold_pct, entity_id, is_demo, enabled, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        trimmedName,
+        input.targetType,
+        targetValue,
+        input.monthlyLimit,
+        currency,
+        input.alertThresholdPct ?? 80,
+        resolvedEntityId,
+        input.isDemo ? 1 : 0,
+        input.enabled === false ? 0 : 1,
+        now,
+        now,
+      ]
+    );
+    return db.get<BudgetRow>(`SELECT * FROM budgets WHERE id = ?`, [
+      Number(res.lastInsertRowid),
+    ])!;
+  });
 }
 
-export function deleteBudget(db: BankDatabase, nameOrId: string | number): boolean {
+export function deleteBudget(
+  db: BankDatabase,
+  nameOrId: string | number,
+  allowedEntityIds?: string[]
+): boolean {
+  const scopeClause =
+    allowedEntityIds && allowedEntityIds.length > 0
+      ? ` AND entity_id IN (${allowedEntityIds.map(() => "?").join(",")})`
+      : "";
+  const scopeParams: SQLInputValue[] =
+    allowedEntityIds && allowedEntityIds.length > 0 ? allowedEntityIds : [];
+
   if (typeof nameOrId === "number") {
-    return db.run(`DELETE FROM budgets WHERE id = ?`, [nameOrId]).changes > 0;
+    return (
+      db.run(`DELETE FROM budgets WHERE id = ?${scopeClause}`, [nameOrId, ...scopeParams])
+        .changes > 0
+    );
   }
-  const asNum = Number(nameOrId);
-  if (Number.isInteger(asNum) && String(asNum) === nameOrId.trim()) {
-    return db.run(`DELETE FROM budgets WHERE id = ?`, [asNum]).changes > 0;
+  const trimmed = nameOrId.trim();
+  const asNum = Number(trimmed);
+  if (Number.isInteger(asNum) && String(asNum) === trimmed) {
+    return (
+      db.run(`DELETE FROM budgets WHERE id = ?${scopeClause}`, [asNum, ...scopeParams])
+        .changes > 0
+    );
   }
   return (
-    db.run(`DELETE FROM budgets WHERE LOWER(name) = LOWER(?)`, [nameOrId.trim()])
-      .changes > 0
+    db.run(`DELETE FROM budgets WHERE LOWER(name) = LOWER(?)${scopeClause}`, [
+      trimmed,
+      ...scopeParams,
+    ]).changes > 0
   );
 }
 
@@ -209,6 +263,22 @@ export function evaluateBudgets(
     return true;
   });
 
+  const refundCache = new Map<string, RefundAttributionResult>();
+  const getRefundsForBudget = (budgetEntityId: string | null): RefundAttributionResult => {
+    const scopeArg = budgetEntityId ?? entity;
+    const key = scopeArg ?? "__all__";
+    let cached = refundCache.get(key);
+    if (!cached) {
+      cached = computeRefundAttribution(db, {
+        dateFrom: monthStart,
+        dateTo: monthEnd,
+        entity: scopeArg,
+      });
+      refundCache.set(key, cached);
+    }
+    return cached;
+  };
+
   return budgets.map((b) => {
     let limitBase: number | null = null;
     let fxWarning: string | undefined;
@@ -281,7 +351,19 @@ export function evaluateBudgets(
       );
     }
 
-    const spentBase = Number((row?.spent ?? 0).toFixed(2));
+    let rawSpent = row?.spent ?? 0;
+    if (b.target_type === "total") {
+      const refunds = getRefundsForBudget(b.entity_id ?? null);
+      const refundOffset = refunds.offsetByMonth.get(targetMonth) ?? 0;
+      rawSpent = Math.max(0, rawSpent - refundOffset);
+    } else if (b.target_type === "category" && b.target_value) {
+      const refunds = getRefundsForBudget(b.entity_id ?? null);
+      const refundOffset =
+        refunds.offsetByMonthCategory.get(`${targetMonth}||${b.target_value.trim().toLowerCase()}`) ?? 0;
+      rawSpent = Math.max(0, rawSpent - refundOffset);
+    }
+
+    const spentBase = Number(rawSpent.toFixed(2));
     const roundedLimit = limitBase !== null ? Number(limitBase.toFixed(2)) : null;
     const remainingBase =
       roundedLimit !== null ? Number((roundedLimit - spentBase).toFixed(2)) : null;

@@ -37,6 +37,7 @@ const DEFAULT_GATEWAY_PORT = 8789;
 const MAX_SSE_SESSIONS = 25;
 const MAX_HTTP_BODY_BYTES = 512 * 1024;
 const SSE_KEEPALIVE_MS = 25_000;
+const MAX_FAILED_AUTH_PER_MINUTE = 30;
 
 /**
  * Isolated loopback HTTP MCP Gateway supporting both:
@@ -95,11 +96,11 @@ export class McpHttpGateway {
     }
 
     const server = http.createServer((req, res) => {
-      this.handleRequest(req, res).catch((err) => {
+      this.handleRequest(req, res).catch(() => {
         if (!res.headersSent) {
           this.sendJson(res, 500, {
-            error: err instanceof Error ? err.message : "Internal gateway error",
-          });
+            error: "Internal gateway error",
+          }, req);
         } else if (!res.writableEnded) {
           res.end();
         }
@@ -148,8 +149,26 @@ export class McpHttpGateway {
     });
   }
 
-  private setCommonHeaders(res: http.ServerResponse, isSse = false): void {
-    res.setHeader("Access-Control-Allow-Origin", "*");
+  private setCommonHeaders(
+    res: http.ServerResponse,
+    isSse = false,
+    req?: http.IncomingMessage
+  ): void {
+    const origin = typeof req?.headers.origin === "string" ? req.headers.origin.trim() : "";
+    if (origin) {
+      try {
+        const parsed = new URL(origin);
+        if (
+          (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+          (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost")
+        ) {
+          res.setHeader("Access-Control-Allow-Origin", origin);
+          res.setHeader("Vary", "Origin");
+        }
+      } catch {
+        // Ignore malformed Origin header
+      }
+    }
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
@@ -164,8 +183,13 @@ export class McpHttpGateway {
     }
   }
 
-  private sendJson(res: http.ServerResponse, status: number, payload: unknown): void {
-    this.setCommonHeaders(res);
+  private sendJson(
+    res: http.ServerResponse,
+    status: number,
+    payload: unknown,
+    req?: http.IncomingMessage
+  ): void {
+    this.setCommonHeaders(res, false, req);
     res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify(payload));
   }
@@ -215,22 +239,36 @@ export class McpHttpGateway {
   ): VerifiedAgentToken | null {
     const rawToken = this.extractHeaderToken(req);
     const ctx = this.getContext();
+    const remoteIp = req.socket.remoteAddress ?? "local";
+
+    const rejectRateLimitedAuth = (): null => {
+      this.setCommonHeaders(res, false, req);
+      res.setHeader("Retry-After", "60");
+      res.writeHead(429, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(
+        JSON.stringify({
+          error: "Too many authentication failures. Retry in 60 seconds.",
+        })
+      );
+      return null;
+    };
 
     if (!rawToken) {
+      if (!this.checkRateLimit(`authfail:${remoteIp}`, MAX_FAILED_AUTH_PER_MINUTE)) {
+        return rejectRateLimitedAuth();
+      }
       const usedQueryToken =
         url.searchParams.has("token") ||
         url.searchParams.has("api_key") ||
         url.searchParams.has("key");
-      if (this.checkRateLimit(`denied:${req.socket.remoteAddress ?? "local"}`, 30)) {
-        recordAgentAudit(ctx.db, {
-          tokenId: null,
-          tokenName: "unauthenticated",
-          transport: transportLabel,
-          method: `${req.method ?? "GET"} ${url.pathname}`,
-          status: "denied",
-        });
-      }
-      this.setCommonHeaders(res);
+      recordAgentAudit(ctx.db, {
+        tokenId: null,
+        tokenName: "unauthenticated",
+        transport: transportLabel,
+        method: `${req.method ?? "GET"} ${url.pathname}`,
+        status: "denied",
+      });
+      this.setCommonHeaders(res, false, req);
       res.setHeader("WWW-Authenticate", 'Bearer realm="bilan-mcp"');
       res.writeHead(401, { "Content-Type": "application/json; charset=utf-8" });
       res.end(
@@ -245,16 +283,17 @@ export class McpHttpGateway {
 
     const verified = verifyAgentToken(ctx.db, rawToken);
     if (!verified) {
-      if (this.checkRateLimit(`denied:${req.socket.remoteAddress ?? "local"}`, 30)) {
-        recordAgentAudit(ctx.db, {
-          tokenId: null,
-          tokenName: "invalid_key",
-          transport: transportLabel,
-          method: `${req.method ?? "GET"} ${url.pathname}`,
-          status: "denied",
-        });
+      if (!this.checkRateLimit(`authfail:${remoteIp}`, MAX_FAILED_AUTH_PER_MINUTE)) {
+        return rejectRateLimitedAuth();
       }
-      this.setCommonHeaders(res);
+      recordAgentAudit(ctx.db, {
+        tokenId: null,
+        tokenName: "invalid_key",
+        transport: transportLabel,
+        method: `${req.method ?? "GET"} ${url.pathname}`,
+        status: "denied",
+      });
+      this.setCommonHeaders(res, false, req);
       res.setHeader("WWW-Authenticate", 'Bearer realm="bilan-mcp", error="invalid_token"');
       res.writeHead(401, { "Content-Type": "application/json; charset=utf-8" });
       res.end(
@@ -266,7 +305,7 @@ export class McpHttpGateway {
     }
 
     if (!this.checkRateLimit(`tok:${verified.id}`, this.rateLimitPerMinute)) {
-      this.setCommonHeaders(res);
+      this.setCommonHeaders(res, false, req);
       res.setHeader("Retry-After", "60");
       res.writeHead(429, { "Content-Type": "application/json; charset=utf-8" });
       res.end(
@@ -289,7 +328,7 @@ export class McpHttpGateway {
     const pathname = url.pathname;
 
     if (method === "OPTIONS") {
-      this.setCommonHeaders(res);
+      this.setCommonHeaders(res, false, req);
       res.writeHead(204);
       res.end();
       return;
@@ -304,7 +343,7 @@ export class McpHttpGateway {
           sse: "/sse",
         },
         auth: "Authorization: Bearer bilan_sk_...",
-      });
+      }, req);
       return;
     }
 
@@ -314,7 +353,7 @@ export class McpHttpGateway {
       if (!token) return;
 
       if (method !== "POST") {
-        this.setCommonHeaders(res);
+        this.setCommonHeaders(res, false, req);
         res.setHeader("Allow", "POST, OPTIONS");
         res.writeHead(405, { "Content-Type": "application/json; charset=utf-8" });
         res.end(
@@ -346,7 +385,7 @@ export class McpHttpGateway {
         maxRequestBodySize: MAX_HTTP_BODY_BYTES,
       });
 
-      this.setCommonHeaders(res);
+      this.setCommonHeaders(res, false, req);
 
       let cleaned = false;
       const cleanup = () => {
@@ -360,17 +399,17 @@ export class McpHttpGateway {
       try {
         await mcpServer.connect(transport);
         await transport.handleRequest(req, res);
-      } catch (err) {
+      } catch {
         cleanup();
         if (!res.headersSent) {
           this.sendJson(res, 500, {
             jsonrpc: "2.0",
             error: {
               code: -32603,
-              message: err instanceof Error ? err.message : "MCP transport error",
+              message: "MCP transport error",
             },
             id: null,
-          });
+          }, req);
         }
       }
       return;
@@ -397,7 +436,7 @@ export class McpHttpGateway {
         tokenName: token.name,
       });
 
-      this.setCommonHeaders(res, true);
+      this.setCommonHeaders(res, true, req);
       const transport = new SSEServerTransport("/messages", res);
       const sessionId = transport.sessionId;
 
@@ -463,7 +502,7 @@ export class McpHttpGateway {
         return;
       }
 
-      this.setCommonHeaders(res);
+      this.setCommonHeaders(res, false, req);
       await session.transport.handlePostMessage(req, res);
       return;
     }

@@ -67,7 +67,7 @@ export function prorateAmountsExact(
     cents[byRem[i % byRem.length].idx] += 1;
   }
 
-  return cents.map((c) => Number(((sign * c) / 100).toFixed(2)));
+  return cents.map((c) => (c === 0 ? 0 : Number(((sign * c) / 100).toFixed(2))));
 }
 
 /**
@@ -96,30 +96,38 @@ export function recomputeSplitBaseAmounts(
   db: BankDatabase,
   options: { transactionIds?: string[]; reconcileNativeAmount?: boolean } = {}
 ): number {
-  let parentRows: Array<{ id: string; amount: number; amount_base: number | null }>;
-  if (options.transactionIds && options.transactionIds.length > 0) {
-    const placeholders = options.transactionIds.map(() => "?").join(",");
-    parentRows = db.all<{ id: string; amount: number; amount_base: number | null }>(
-      `SELECT DISTINCT t.id, t.amount, t.amount_base
-       FROM transactions t
-       JOIN transaction_splits s ON s.transaction_id = t.id
-       WHERE t.id IN (${placeholders})`,
-      options.transactionIds
-    );
-  } else {
-    parentRows = db.all<{ id: string; amount: number; amount_base: number | null }>(
-      `SELECT DISTINCT t.id, t.amount, t.amount_base
-       FROM transactions t
-       JOIN transaction_splits s ON s.transaction_id = t.id`
-    );
-  }
-
-  if (parentRows.length === 0) return 0;
-
   const now = db.nowIso();
   let updatedRows = 0;
 
   db.transaction(() => {
+    const parentRows: Array<{ id: string; amount: number; amount_base: number | null }> = [];
+    if (options.transactionIds && options.transactionIds.length > 0) {
+      const BATCH = 500;
+      for (let i = 0; i < options.transactionIds.length; i += BATCH) {
+        const slice = options.transactionIds.slice(i, i + BATCH);
+        const placeholders = slice.map(() => "?").join(",");
+        parentRows.push(
+          ...db.all<{ id: string; amount: number; amount_base: number | null }>(
+            `SELECT DISTINCT t.id, t.amount, t.amount_base
+             FROM transactions t
+             JOIN transaction_splits s ON s.transaction_id = t.id
+             WHERE t.id IN (${placeholders})`,
+            slice
+          )
+        );
+      }
+    } else {
+      parentRows.push(
+        ...db.all<{ id: string; amount: number; amount_base: number | null }>(
+          `SELECT DISTINCT t.id, t.amount, t.amount_base
+           FROM transactions t
+           JOIN transaction_splits s ON s.transaction_id = t.id`
+        )
+      );
+    }
+
+    if (parentRows.length === 0) return;
+
     for (const parent of parentRows) {
       const splits = db.all<TransactionSplitRow>(
         `SELECT * FROM transaction_splits WHERE transaction_id = ? ORDER BY id ASC`,
@@ -182,22 +190,26 @@ export function getSplitsForTransactions(
   >();
   if (txIds.length === 0) return map;
 
-  const placeholders = txIds.map(() => "?").join(",");
-  const rows = db.all<TransactionSplitRow>(
-    `SELECT * FROM transaction_splits WHERE transaction_id IN (${placeholders}) ORDER BY id ASC`,
-    txIds
-  );
+  const BATCH = 500;
+  for (let i = 0; i < txIds.length; i += BATCH) {
+    const slice = txIds.slice(i, i + BATCH);
+    const placeholders = slice.map(() => "?").join(",");
+    const rows = db.all<TransactionSplitRow>(
+      `SELECT * FROM transaction_splits WHERE transaction_id IN (${placeholders}) ORDER BY id ASC`,
+      slice
+    );
 
-  for (const r of rows) {
-    const list = map.get(r.transaction_id) ?? [];
-    list.push({
-      id: r.id,
-      category: r.category,
-      amount: Number(r.amount.toFixed(2)),
-      amountBase: r.amount_base !== null ? Number(r.amount_base.toFixed(2)) : null,
-      note: redactSensitivePatterns(r.note),
-    });
-    map.set(r.transaction_id, list);
+    for (const r of rows) {
+      const list = map.get(r.transaction_id) ?? [];
+      list.push({
+        id: r.id,
+        category: r.category,
+        amount: Number(r.amount.toFixed(2)),
+        amountBase: r.amount_base !== null ? Number(r.amount_base.toFixed(2)) : null,
+        note: redactSensitivePatterns(r.note),
+      });
+      map.set(r.transaction_id, list);
+    }
   }
   return map;
 }
@@ -226,67 +238,84 @@ export function markTransaction(
     note: string | null;
   }>;
 } {
-  const existing = db.get<TransactionRow>(
-    `SELECT * FROM transactions WHERE id = ?`,
-    [input.transactionId]
-  );
-  if (!existing) {
-    throw new Error(`Transaction not found: ${input.transactionId}`);
-  }
-
   const now = db.nowIso();
-  const sign = existing.amount < 0 ? -1 : 1;
-  const absTotal = Math.abs(existing.amount);
 
-  if (input.splits && input.splits.length > 0) {
+  if (input.splits !== undefined) {
     if (input.splits.length < 2) {
       throw new Error("A split requires at least 2 category lines.");
     }
-    for (const s of input.splits) {
-      if (!s.category?.trim()) {
-        throw new Error("Every split line requires a non-empty category.");
-      }
-      if (!Number.isFinite(s.amount) || s.amount <= 0) {
-        throw new Error(`Split amount for '${s.category}' must be a positive number.`);
-      }
-    }
-    const sumSplits = input.splits.reduce((acc, s) => acc + s.amount, 0);
-    if (Math.abs(sumSplits - absTotal) > 0.015) {
-      throw new Error(
-        `Split amounts sum to ${sumSplits.toFixed(2)} ${existing.currency}, which does not match transaction total ${absTotal.toFixed(2)} ${existing.currency}.`
-      );
+    if (input.splits.length > 20) {
+      throw new Error("A transaction can have at most 20 split lines.");
     }
   }
 
-  const nextNotes =
-    input.note !== undefined
-      ? input.note === null || input.note.trim() === ""
-        ? null
-        : sanitizeBankText(input.note, 500)
-      : existing.notes;
-
-  const nextInternal =
-    input.isInternalTransfer !== undefined
-      ? input.isInternalTransfer
-        ? 1
-        : 0
-      : existing.is_internal_transfer;
-
-  const nextPerson =
-    input.isPersonTransfer !== undefined
-      ? input.isPersonTransfer
-        ? 1
-        : 0
-      : existing.is_person_transfer;
-
-  const nextOneOff =
-    input.isOneOff !== undefined ? (input.isOneOff ? 1 : 0) : existing.is_one_off;
-
-  const unmarkingPair =
-    input.isInternalTransfer === false && Boolean(existing.transfer_pair_id);
-  const nextPairId = unmarkingPair ? null : existing.transfer_pair_id;
-
   db.transaction(() => {
+    const existing = db.get<TransactionRow & { entity_id: string }>(
+      `SELECT t.*, a.entity_id
+       FROM transactions t
+       JOIN accounts a ON a.id = t.account_id
+       WHERE t.id = ?`,
+      [input.transactionId]
+    );
+    if (!existing) {
+      throw new Error(`Transaction not found: ${input.transactionId}`);
+    }
+
+    const absTotal = Math.abs(existing.amount);
+    const nextNotes =
+      input.note !== undefined
+        ? input.note === null || input.note.trim() === ""
+          ? null
+          : sanitizeBankText(input.note, 500)
+        : existing.notes;
+
+    const nextInternal =
+      input.isInternalTransfer !== undefined
+        ? input.isInternalTransfer
+          ? 1
+          : 0
+        : existing.is_internal_transfer;
+
+    const nextPerson =
+      input.isPersonTransfer !== undefined
+        ? input.isPersonTransfer
+          ? 1
+          : 0
+        : existing.is_person_transfer;
+
+    const nextOneOff =
+      input.isOneOff !== undefined ? (input.isOneOff ? 1 : 0) : existing.is_one_off;
+
+    if (input.splits && input.splits.length >= 2) {
+      if (nextInternal === 1) {
+        throw new Error(
+          "Cannot split an internal transfer. Set isInternalTransfer: false first if this is a real expense or income."
+        );
+      }
+      if (absTotal < 0.01) {
+        throw new Error("Cannot split a zero-amount transaction.");
+      }
+      for (const s of input.splits) {
+        const cleanSplitCat = sanitizeBankText(s.category, 80);
+        if (!cleanSplitCat) {
+          throw new Error("Every split line requires a non-empty category.");
+        }
+        if (!Number.isFinite(s.amount) || s.amount <= 0) {
+          throw new Error(`Split amount for '${s.category}' must be a positive number.`);
+        }
+      }
+      const sumSplits = input.splits.reduce((acc, s) => acc + s.amount, 0);
+      if (Math.abs(sumSplits - absTotal) > 0.015) {
+        throw new Error(
+          `Split amounts sum to ${sumSplits.toFixed(2)} ${existing.currency}, which does not match transaction total ${absTotal.toFixed(2)} ${existing.currency}.`
+        );
+      }
+    }
+
+    const unmarkingPair =
+      input.isInternalTransfer === false && Boolean(existing.transfer_pair_id);
+    const nextPairId = unmarkingPair ? null : existing.transfer_pair_id;
+
     if (input.splits && input.splits.length >= 2) {
       const signedNative = prorateAmountsExact(
         existing.amount,
@@ -300,6 +329,7 @@ export function markTransaction(
       db.run(`DELETE FROM transaction_splits WHERE transaction_id = ?`, [existing.id]);
       for (let i = 0; i < input.splits.length; i++) {
         const s = input.splits[i];
+        const cleanSplitCat = sanitizeBankText(s.category, 80)!;
         const cleanSplitNote = s.note?.trim() ? sanitizeBankText(s.note, 300) : null;
         db.run(
           `INSERT INTO transaction_splits (
@@ -307,7 +337,7 @@ export function markTransaction(
           ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
           [
             existing.id,
-            s.category.trim(),
+            cleanSplitCat,
             signedNative[i],
             signedBase[i],
             cleanSplitNote,
@@ -333,15 +363,20 @@ export function markTransaction(
       );
     } else {
       const hasCategoryParam = input.category !== undefined;
-      const cleanCat =
+      let cleanCat =
         input.category === undefined
           ? existing.category
           : input.category === null || input.category.trim() === ""
             ? null
-            : input.category.trim();
+            : sanitizeBankText(input.category, 80);
 
-      // Clear splits if caller explicitly sets a single category (or clears category)
-      if (hasCategoryParam) {
+      // Clear stale 'Internal Transfer' category on primary leg when unmarking an internal transfer
+      if (input.isInternalTransfer === false && !hasCategoryParam && cleanCat === "Internal Transfer") {
+        cleanCat = null;
+      }
+
+      // Clear splits if caller explicitly sets/clears a single category OR marks as internal transfer
+      if (hasCategoryParam || nextInternal === 1) {
         db.run(`DELETE FROM transaction_splits WHERE transaction_id = ?`, [existing.id]);
       }
 
@@ -349,7 +384,11 @@ export function markTransaction(
         hasCategoryParam &&
         cleanCat === null &&
         input.note === undefined &&
-        input.isInternalTransfer === undefined;
+        input.isInternalTransfer === undefined &&
+        input.isPersonTransfer === undefined &&
+        input.isOneOff === undefined &&
+        input.addTags === undefined &&
+        input.replaceTags === undefined;
 
       const nextUserLocked = explicitlyClearingMark ? 0 : 1;
       const nextCategorizedBy = explicitlyClearingMark ? null : "manual";
@@ -382,16 +421,34 @@ export function markTransaction(
     }
 
     if (unmarkingPair && existing.transfer_pair_id) {
-      db.run(
-        `UPDATE transactions
-         SET is_internal_transfer = 0,
-             transfer_pair_id = NULL,
-             category = CASE WHEN category = 'Internal Transfer' THEN NULL ELSE category END,
-             categorized_by = CASE WHEN categorized_by = 'auto_transfer' THEN NULL ELSE categorized_by END,
-             updated_at = ?
-         WHERE id = ?`,
-        [now, existing.transfer_pair_id]
+      const partner = db.get<TransactionRow & { entity_id: string }>(
+        `SELECT t.*, a.entity_id
+         FROM transactions t
+         JOIN accounts a ON a.id = t.account_id
+         WHERE t.id = ?`,
+        [existing.transfer_pair_id]
       );
+      if (partner && partner.entity_id === existing.entity_id) {
+        if (partner.source === "cash") {
+          // Delete paired auto-created cash transfer leg and reverse wallet balance instead of turning it into income
+          db.run(
+            `UPDATE accounts SET balance = ROUND(balance - ?, 2), balance_updated_at = ?, updated_at = ? WHERE id = ?`,
+            [partner.amount, now, now, partner.account_id]
+          );
+          db.run(`DELETE FROM transactions WHERE id = ?`, [partner.id]);
+        } else {
+          db.run(
+            `UPDATE transactions
+             SET is_internal_transfer = 0,
+                 transfer_pair_id = NULL,
+                 category = CASE WHEN user_locked = 0 AND category = 'Internal Transfer' THEN NULL ELSE category END,
+                 categorized_by = CASE WHEN categorized_by = 'auto_transfer' THEN NULL ELSE categorized_by END,
+                 updated_at = ?
+             WHERE id = ?`,
+            [now, partner.id]
+          );
+        }
+      }
     }
 
     if (input.replaceTags !== undefined) {
@@ -402,9 +459,9 @@ export function markTransaction(
   });
 
   const updated = db.get<TransactionRow>(`SELECT * FROM transactions WHERE id = ?`, [
-    existing.id,
+    input.transactionId,
   ])!;
-  const splits = getSplitsForTransactions(db, [existing.id]).get(existing.id) ?? [];
+  const splits = getSplitsForTransactions(db, [input.transactionId]).get(input.transactionId) ?? [];
 
   return {
     transactionId: updated.id,

@@ -565,23 +565,6 @@ export function parseStatementCsvText(
 
   const { rows, headerRowIdx, headers, dateIdx, amountIdx, debitIdx, creditIdx } = detected;
 
-  // Inspect preamble lines (above header) for opening/closing balance metadata (BT/ING/Revolut)
-  let preambleOpening: number | null = null;
-  let preambleClosing: number | null = null;
-  for (let i = 0; i < headerRowIdx; i++) {
-    const lineJoined = rows[i].join(" ");
-    const normLine = normalizeHeader(lineJoined);
-    const nums = rows[i]
-      .map((c) => parseFlexibleAmount(c))
-      .filter((n): n is number => n !== null);
-    if (nums.length === 0) continue;
-    if (/(?:sold\s+initial|opening\s+balance|previous\s+balance|starting\s+balance)/.test(normLine)) {
-      preambleOpening = nums[nums.length - 1];
-    } else if (/(?:sold\s+final|closing\s+balance|ending\s+balance)/.test(normLine)) {
-      preambleClosing = nums[nums.length - 1];
-    }
-  }
-
   // Validate any additional explicit column mappings requested by the caller
   const ccyIdx = findHeaderIndex(headers, mapping.currencyColumn, CURRENCY_CANDIDATES, {
     exclude: mapping.currencyColumn ? undefined : ["data", "date"],
@@ -630,22 +613,40 @@ export function parseStatementCsvText(
   }
   const decimalHint = inferDecimalSeparator(numericSamples);
 
+  // Inspect preamble lines (above header) AFTER decimalHint is inferred so EU "1.200" is never misread as 1.2
+  let preambleOpening: number | null = null;
+  let preambleClosing: number | null = null;
+  for (let i = 0; i < headerRowIdx; i++) {
+    const lineJoined = rows[i].join(" ");
+    const normLine = normalizeHeader(lineJoined);
+    const nums = rows[i]
+      .map((c) => parseFlexibleAmount(c, decimalHint))
+      .filter((n): n is number => n !== null);
+    if (nums.length === 0) continue;
+    if (/(?:sold\s+initial|opening\s+balance|previous\s+balance|starting\s+balance)/.test(normLine)) {
+      preambleOpening = nums[nums.length - 1];
+    } else if (/(?:sold\s+final(?!\s+zi)|closing\s+balance|ending\s+balance)/.test(normLine)) {
+      preambleClosing = nums[nums.length - 1];
+    }
+  }
+
   const defaultCurrency = (mapping.defaultCurrency ?? "RON").trim().toUpperCase();
   const transactions: NormalizedTransaction[] = [];
-  const runningBalances: Array<{ date: string; amount: number; balance: number; order: number }> = [];
+  const runningBalances: Array<{ date: string; amount: number; balance: number; currency: string; order: number }> = [];
   let rowOrder = 0;
 
   for (const cols of dataRows) {
-    // Check footer summary rows (e.g. BT "Sold final" / "Sold initial" rows below table)
+    // Check footer summary rows (only when date column is blank OR matches non-daily BT summary, never skipping normal memos)
     const rowNorm = normalizeHeader(cols.join(" "));
-    if (/(?:^|\s)(?:sold\s+initial|opening\s+balance)(?:\s|$)/.test(rowNorm)) {
+    const dateCellEmpty = !(cols[dateIdx] ?? "").trim() || !parseFlexibleDate(cols[dateIdx] ?? "", dateOrder);
+    if (dateCellEmpty && /(?:^|\s)(?:sold\s+initial|opening\s+balance)(?:\s|$)/.test(rowNorm)) {
       const nums = cols.map((c) => parseFlexibleAmount(c, decimalHint)).filter((n): n is number => n !== null);
       if (nums.length > 0 && preambleOpening === null) preambleOpening = nums[nums.length - 1];
       continue;
     }
-    if (/(?:^|\s)(?:sold\s+final|closing\s+balance)(?:\s|$)/.test(rowNorm)) {
+    if (dateCellEmpty && /(?:^|\s)(?:sold\s+final(?!\s+zi)|closing\s+balance)(?:\s|$)/.test(rowNorm)) {
       const nums = cols.map((c) => parseFlexibleAmount(c, decimalHint)).filter((n): n is number => n !== null);
-      if (nums.length > 0 && preambleClosing === null) preambleClosing = nums[nums.length - 1];
+      if (nums.length > 0) preambleClosing = nums[nums.length - 1];
       continue;
     }
 
@@ -708,7 +709,7 @@ export function parseStatementCsvText(
     if (balanceIdx !== -1 && status === "booked") {
       const runBal = parseFlexibleAmount(cols[balanceIdx], decimalHint);
       if (runBal !== null) {
-        runningBalances.push({ date: bookingDate, amount, balance: runBal, order: rowOrder++ });
+        runningBalances.push({ date: bookingDate, amount, balance: runBal, currency, order: rowOrder++ });
       }
     }
 
@@ -724,14 +725,21 @@ export function parseStatementCsvText(
     });
   }
 
-  // Infer opening/closing balance from running balance column when preamble didn't supply both
+  // Infer opening/closing balance from running balance column only when single-currency
   let openingBalance = preambleOpening;
   let closingBalance = preambleClosing;
-  if (runningBalances.length > 0 && (openingBalance === null || closingBalance === null)) {
+  const runningCurrencies = new Set(runningBalances.map((r) => r.currency));
+  if (runningBalances.length > 0 && runningCurrencies.size === 1 && (openingBalance === null || closingBalance === null)) {
     const first = runningBalances[0];
     const last = runningBalances[runningBalances.length - 1];
-    // Determine whether CSV is chronological ascending or descending
-    const isDesc = first.date > last.date;
+    // Determine whether CSV is chronological ascending or descending (handles single-day descending via balance equation)
+    let isDesc = first.date > last.date;
+    if (!isDesc && first.date === last.date && runningBalances.length >= 2) {
+      const second = runningBalances[1];
+      const ascConsistent = Math.abs(first.balance + second.amount - second.balance) <= 0.02;
+      const descConsistent = Math.abs(second.balance + first.amount - first.balance) <= 0.02;
+      if (descConsistent && !ascConsistent) isDesc = true;
+    }
     const earliest = isDesc ? last : first;
     const latest = isDesc ? first : last;
     if (openingBalance === null) {
@@ -744,7 +752,9 @@ export function parseStatementCsvText(
 
   let periodStart: string | null = null;
   let periodEnd: string | null = null;
-  for (const t of transactions) {
+  const bookedTxs = transactions.filter((t) => t.status !== "pending");
+  const periodSource = bookedTxs.length > 0 ? bookedTxs : transactions;
+  for (const t of periodSource) {
     if (!periodStart || t.bookingDate < periodStart) periodStart = t.bookingDate;
     if (!periodEnd || t.bookingDate > periodEnd) periodEnd = t.bookingDate;
   }
