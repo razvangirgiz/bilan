@@ -4,168 +4,1555 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; base-uri 'none';" />
-  <title>bilan · Local Open Banking Ledger &amp; Universal MCP</title>
+  <meta name="description" content="Local SQLite Open Banking ledger. Read-only EU banks, multi-entity workspaces, stdio and HTTPS MCP for any AI agent." />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; script-src 'unsafe-inline'; base-uri 'none';" />
+  <title>bilan · Local Open Banking ledger &amp; MCP</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2028%2028%22%3E%3Crect%20width%3D%2228%22%20height%3D%2228%22%20rx%3D%226%22%20fill%3D%22%230A0A0A%22%2F%3E%3Crect%20x%3D%227%22%20y%3D%226%22%20width%3D%223.5%22%20height%3D%2216%22%20rx%3D%221%22%20fill%3D%22%23FFF%22%2F%3E%3Crect%20x%3D%2210.5%22%20y%3D%2213%22%20width%3D%228.5%22%20height%3D%223%22%20rx%3D%221%22%20fill%3D%22%23FFF%22%2F%3E%3Crect%20x%3D%2210.5%22%20y%3D%2219%22%20width%3D%228.5%22%20height%3D%223%22%20rx%3D%221%22%20fill%3D%22%23FFF%22%2F%3E%3Crect%20x%3D%2217.5%22%20y%3D%2213%22%20width%3D%223.5%22%20height%3D%229%22%20rx%3D%221%22%20fill%3D%22%23FFF%22%2F%3E%3Crect%20x%3D%2219%22%20y%3D%225%22%20width%3D%224%22%20height%3D%224%22%20rx%3D%221%22%20fill%3D%22%23A1A1AA%22%2F%3E%3C%2Fsvg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #fafafa;
+      --canvas: #fafafa;
       --surface: #ffffff;
       --subtle: #f4f4f5;
+      --hairline: #e4e4e7;
+      --hairline-strong: #d4d4d8;
+      --obsidian: #0a0a0a;
+      --obsidian-surface: #141417;
+      --obsidian-border: #27272a;
       --ink: #0a0a0a;
-      --muted: #71717a;
-      --border: #e4e4e7;
+      --muted: #63636c;
+      --silver: #a1a1aa;
+      --live: #16a34a;
+      --err: #dc2626;
+      --font-display: "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-body: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --text-h2: clamp(1.75rem, 3.2vw, 2.35rem);
+      --text-body: 0.9375rem;
+      --text-sm: 0.8125rem;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --container: 1120px;
     }
+
     * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; overflow-x: clip; }
+    ::selection { background: var(--obsidian); color: #ffffff; }
+    *:focus-visible { outline: 2px solid var(--obsidian); outline-offset: 2px; }
+
     body {
       margin: 0;
       min-height: 100dvh;
-      display: grid;
-      place-items: center;
-      padding: 24px;
-      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-      background-color: var(--bg);
+      background-color: var(--canvas);
       background-image: radial-gradient(#d4d4d8 1px, transparent 1px);
       background-size: 20px 20px;
       color: var(--ink);
+      font-family: var(--font-body);
+      font-size: var(--text-body);
+      line-height: 1.55;
       -webkit-font-smoothing: antialiased;
+      overflow-x: clip;
     }
-    main {
+
+    body.dot-ready { background-image: none; }
+
+    #dotField {
+      position: fixed;
+      inset: 0;
       width: 100%;
-      max-width: 580px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 32px;
-      box-shadow: 0 1px 2px rgba(10, 10, 10, 0.04), 0 16px 40px -20px rgba(10, 10, 10, 0.14);
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--font-mono); }
+
+    /* Top Header: borderless over canvas at y = 0, clean frosted bar on scroll */
+    header.nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      width: 100%;
+      border-bottom: 1px solid transparent;
+      background: transparent;
+      transition: background-color 180ms var(--ease), border-color 180ms var(--ease), backdrop-filter 180ms var(--ease);
+    }
+    header.nav.scrolled {
+      background: rgba(250, 250, 250, 0.97);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom-color: var(--hairline);
+    }
+    .nav-inner {
+      max-width: var(--container);
+      margin: 0 auto;
+      padding: 0 24px;
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
     }
     .brand {
       display: inline-flex;
       align-items: center;
       gap: 10px;
-      font-family: "Bricolage Grotesque", sans-serif;
-      font-size: 1.15rem;
-      font-weight: 700;
-      letter-spacing: -0.03em;
-      margin-bottom: 18px;
-    }
-    h1 {
-      margin: 0 0 10px;
-      font-family: "Bricolage Grotesque", sans-serif;
-      font-size: 1.75rem;
-      letter-spacing: -0.03em;
-      line-height: 1.18;
-    }
-    p {
-      margin: 0 0 16px;
-      color: var(--muted);
-      font-size: 0.95rem;
-      line-height: 1.55;
-    }
-    .code {
-      background: #0a0a0a;
-      color: #f4f4f5;
-      border-radius: 8px;
-      padding: 14px 16px;
-      font-family: "JetBrains Mono", ui-monospace, monospace;
-      font-size: 0.82rem;
-      line-height: 1.65;
-      overflow-x: auto;
-      margin: 16px 0;
-    }
-    .pill-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin: 18px 0 22px;
-    }
-    .pill {
-      padding: 4px 10px;
-      border-radius: 9999px;
-      background: var(--subtle);
-      border: 1px solid var(--border);
-      font-size: 0.78rem;
-      font-weight: 600;
+      text-decoration: none;
       color: var(--ink);
+      flex-shrink: 0;
     }
-    .actions {
+    .brand-word {
+      font-family: var(--font-display);
+      font-size: 1.3rem;
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1;
+    }
+    .nav-right {
       display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      margin-top: 20px;
+      align-items: center;
+      gap: 26px;
     }
-    a.btn {
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+    .nav-links a {
+      text-decoration: none;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--muted);
+      transition: color 140ms var(--ease);
+      white-space: nowrap;
+    }
+    .nav-links a:hover { color: var(--ink); }
+
+    .btn-gh {
       display: inline-flex;
       align-items: center;
-      height: 38px;
-      padding: 0 16px;
+      gap: 6px;
+      height: 34px;
+      padding: 0 14px;
       border-radius: 8px;
-      text-decoration: none;
-      font-size: 0.875rem;
-      font-weight: 600;
-      border: 1px solid var(--border);
-      color: var(--ink);
-      background: var(--surface);
-    }
-    a.btn.primary {
-      background: var(--ink);
-      border-color: var(--ink);
+      background: var(--obsidian);
       color: #ffffff;
+      text-decoration: none;
+      font-size: var(--text-sm);
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background-color 140ms var(--ease), transform 140ms var(--ease);
     }
-    a.btn:hover { opacity: 0.88; }
-    .meta {
-      margin-top: 22px;
-      padding-top: 16px;
-      border-top: 1px solid var(--border);
-      font-size: 0.8rem;
+    .btn-gh:hover { background: #27272a; }
+    .btn-gh:active { transform: translateY(1px); }
+
+    main, footer { position: relative; z-index: 1; }
+
+    .wrap {
+      max-width: var(--container);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 52px 0 64px;
+    }
+    .hero-head {
+      max-width: 920px;
+      margin: 0 auto;
+      text-align: center;
+    }
+    h1 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: clamp(2.75rem, 6.2vw, 4.5rem);
+      font-weight: 700;
+      letter-spacing: -0.045em;
+      line-height: 0.98;
+      color: var(--ink);
+      text-wrap: balance;
+    }
+    .hero-sub {
+      margin: 18px auto 0;
+      max-width: 56ch;
+      font-size: var(--text-body);
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    /* Single centered Obsidian command CTA */
+    .cmd-wrap {
+      margin-top: 28px;
+      display: flex;
+      justify-content: center;
+    }
+    .cmd-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      max-width: 100%;
+      padding: 8px 10px 8px 16px;
+      border-radius: 10px;
+      background: linear-gradient(180deg, #141417 0%, #09090b 100%);
+      border: 1px solid var(--obsidian-border);
+      box-shadow: 0 12px 28px -14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .cmd-prompt {
+      color: var(--silver);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      user-select: none;
+    }
+    .cmd-code {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: #f4f4f5;
+      white-space: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .cmd-code::-webkit-scrollbar { display: none; }
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--silver);
+      font-family: var(--font-body);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+    }
+    .icon-btn:hover { background: #27272a; color: #ffffff; }
+    .icon-btn.copied { color: #ffffff; background: #27272a; }
+
+    /* Above-the-Fold Interactive Product Stage */
+    .stage {
+      margin-top: 40px;
+      border-radius: 14px;
+      border: 1px solid var(--hairline);
+      background: var(--surface);
+      box-shadow: 0 24px 56px -22px rgba(10, 10, 10, 0.14), 0 1px 2px rgba(10, 10, 10, 0.04);
+      overflow: hidden;
+    }
+    .stage-bar {
+      padding: 11px 18px;
+      border-bottom: 1px solid var(--hairline);
+      background: var(--canvas);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .win-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .win-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--hairline-strong);
+    }
+    .win-host {
+      margin-left: 8px;
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
       color: var(--muted);
     }
-    .meta code {
-      font-family: "JetBrains Mono", ui-monospace, monospace;
-      color: var(--ink);
+
+    /* Connected segmented control (non-button cluster) */
+    .seg {
+      display: inline-flex;
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding: 3px;
+      border-radius: 8px;
       background: var(--subtle);
-      padding: 2px 6px;
-      border-radius: 4px;
+      border: 1px solid var(--hairline);
+      gap: 2px;
+    }
+    .seg::-webkit-scrollbar { display: none; }
+    .seg button {
+      border: 0;
+      background: transparent;
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-family: var(--font-body);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--muted);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 140ms var(--ease), color 140ms var(--ease), box-shadow 140ms var(--ease);
+    }
+    .seg button:hover { color: var(--ink); }
+    .seg button[aria-selected="true"] {
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(10, 10, 10, 0.08);
+    }
+
+    .live-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--muted);
+    }
+    .dot-live {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--live);
+      flex-shrink: 0;
+    }
+
+    .stage-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 7.6fr) minmax(0, 4.4fr);
+    }
+    .stage-main {
+      padding: 22px;
+      border-right: 1px solid var(--hairline);
+    }
+    .obsidian {
+      background: linear-gradient(180deg, #141417 0%, #09090b 100%);
+      border: 1px solid var(--obsidian-border);
+      color: #ffffff;
+      border-radius: 12px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    }
+    .balance-band {
+      padding: 20px 22px;
+    }
+    .balance-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .band-lbl {
+      font-size: var(--text-sm);
+      color: var(--silver);
+      font-weight: 500;
+    }
+    .hero-num {
+      margin-top: 4px;
+      font-family: var(--font-display);
+      font-size: clamp(1.75rem, 3vw, 2.35rem);
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.05;
+      color: #ffffff;
+    }
+    .band-flows {
+      display: flex;
+      gap: 22px;
+      text-align: right;
+    }
+    .flow-val {
+      margin-top: 2px;
+      font-size: var(--text-body);
+      font-weight: 600;
+      color: #ffffff;
+    }
+    .flow-val.out { color: var(--silver); }
+
+    .ccy-track {
+      margin-top: 18px;
+      height: 7px;
+      border-radius: 9999px;
+      background: #27272a;
+      overflow: hidden;
+      display: flex;
+      gap: 2px;
+    }
+    .ccy-seg {
+      height: 100%;
+      transition: width 220ms var(--ease);
+    }
+    .ccy-legend {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--silver);
+    }
+    .ccy-key {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .ccy-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+
+    /* Accounts table inside stage */
+    .acct-head {
+      margin-top: 18px;
+      padding-bottom: 9px;
+      border-bottom: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: var(--text-sm);
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .acct-list {
+      display: flex;
+      flex-direction: column;
+    }
+    .acct-row {
+      padding: 12px 0;
+      border-bottom: 1px solid var(--subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .acct-row:last-child { border-bottom: 0; padding-bottom: 2px; }
+    .acct-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .bank-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 7px;
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px;
+      flex-shrink: 0;
+    }
+    .bank-mark svg { width: 100%; height: 100%; display: block; }
+    .acct-name {
+      font-size: var(--text-body);
+      font-weight: 600;
+      color: var(--ink);
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .acct-sub {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--muted);
+    }
+    .acct-right {
+      text-align: right;
+      flex-shrink: 0;
+    }
+    .acct-bal {
+      font-size: var(--text-body);
+      font-weight: 600;
+      color: var(--ink);
+      line-height: 1.25;
+    }
+    .acct-tx {
+      font-size: var(--text-sm);
+      color: var(--muted);
+    }
+
+    /* Right MCP inspector rail */
+    .stage-side {
+      padding: 22px;
+      background: var(--canvas);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .side-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .side-title {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .seg-sm button { padding: 3px 9px; font-family: var(--font-mono); }
+
+    .mcp-invoke {
+      margin-top: 12px;
+      padding: 13px 14px;
+      border-radius: 10px;
+      background: var(--obsidian);
+      border: 1px solid var(--obsidian-border);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: #ffffff;
+      line-height: 1.5;
+      overflow-x: auto;
+    }
+    .mcp-comment { color: #71717a; }
+    .mcp-arg { color: #d4d4d8; }
+    .mcp-json {
+      margin: 12px 0 0;
+      padding: 14px;
+      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--hairline);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      line-height: 1.55;
+      color: #27272a;
+      overflow-x: auto;
+    }
+    .side-foot {
+      padding-top: 12px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--muted);
+    }
+
+    /* Sections */
+    section.band {
+      padding: 76px 0;
+      border-top: 1px solid var(--hairline);
+    }
+    h2 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: var(--text-h2);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+      color: var(--ink);
+    }
+    .sec-sub {
+      margin: 8px 0 0;
+      max-width: 56ch;
+      font-size: var(--text-body);
+      color: var(--muted);
+    }
+
+    /* Architecture Pipeline */
+    .pipeline {
+      margin-top: 36px;
+      display: grid;
+      grid-template-columns: minmax(0, 3.5fr) 44px minmax(0, 3fr) 44px minmax(0, 4fr);
+      align-items: center;
+      gap: 0;
+    }
+    .pipe-panel {
+      border-radius: 12px;
+      border: 1px solid var(--hairline);
+      background: var(--surface);
+      padding: 18px 20px;
+    }
+    .pipe-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 11px;
+      border-bottom: 1px solid var(--subtle);
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .pipe-meta {
+      font-family: var(--font-mono);
+      font-weight: 400;
+      color: var(--muted);
+    }
+    .logo-grid {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 14px;
+    }
+    .logo-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--ink);
+      min-width: 0;
+    }
+    .logo-item svg { width: 18px; height: 18px; flex-shrink: 0; display: block; }
+    .pipe-note {
+      margin-top: 14px;
+      padding-top: 11px;
+      border-top: 1px solid var(--subtle);
+      font-size: var(--text-sm);
+      color: var(--muted);
+    }
+
+    .connector {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 6px;
+    }
+    .connector-line {
+      width: 100%;
+      height: 1px;
+      background: var(--hairline-strong);
+      position: relative;
+    }
+    .connector-line::after {
+      content: "";
+      position: absolute;
+      right: 0;
+      top: -3.5px;
+      width: 7px;
+      height: 7px;
+      border-top: 1.5px solid #a1a1aa;
+      border-right: 1.5px solid #a1a1aa;
+      transform: rotate(45deg);
+    }
+
+    .core-node {
+      padding: 26px 22px;
+      text-align: center;
+    }
+    .core-host {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--silver);
+    }
+    .core-title {
+      margin-top: 10px;
+      font-family: var(--font-display);
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+    }
+    .core-path {
+      margin-top: 4px;
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--silver);
+    }
+
+    .pipe-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .agent-names {
+      margin: 10px 0 0;
+      font-size: var(--text-sm);
+      color: var(--muted);
+      line-height: 1.6;
+    }
+    .agent-icons {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .agent-icons svg { width: 17px; height: 17px; display: block; opacity: 0.92; }
+
+    /* Asymmetric 2-Column Sections (Hairline Rows + Obsidian Surface) */
+    .split-12 {
+      margin-top: 36px;
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: 44px;
+      align-items: start;
+    }
+
+    .hairline-list {
+      border-top: 1px solid var(--hairline);
+      border-bottom: 1px solid var(--hairline);
+    }
+    .hairline-row {
+      padding: 16px 10px;
+      border-bottom: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      transition: background-color 140ms var(--ease);
+    }
+    .hairline-row:last-child { border-bottom: 0; }
+    .hairline-row.selectable {
+      width: 100%;
+      border-left: 0;
+      border-right: 0;
+      border-top: 0;
+      background: transparent;
+      text-align: left;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .hairline-row.selectable:hover { background: var(--subtle); }
+    .hairline-row.selectable[aria-pressed="true"] { background: var(--surface); }
+    .row-title {
+      font-size: var(--text-body);
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .row-desc {
+      margin-top: 2px;
+      font-size: var(--text-sm);
+      color: var(--muted);
+    }
+    .row-meta {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--muted);
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    /* Obsidian Remote Gateway Card */
+    .gw-card {
+      padding: 22px 24px;
+    }
+    .gw-top {
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--obsidian-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .gw-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: var(--text-body);
+      font-weight: 600;
+      color: #ffffff;
+    }
+    .gw-field { margin-top: 16px; }
+    .gw-lbl {
+      font-size: var(--text-sm);
+      color: var(--silver);
+    }
+    .gw-box {
+      margin-top: 6px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #141417;
+      border: 1px solid var(--obsidian-border);
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: #f4f4f5;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+    .gw-bottom {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid var(--obsidian-border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .gw-key-line {
+      margin-top: 4px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: #e4e4e7;
+    }
+    .gw-scope {
+      color: var(--silver);
+      font-family: var(--font-body);
+    }
+    .btn-dark {
+      height: 34px;
+      padding: 0 14px;
+      border-radius: 8px;
+      border: 1px solid #3f3f46;
+      background: transparent;
+      color: #f4f4f5;
+      font-family: var(--font-body);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      cursor: pointer;
+      transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+    }
+    .btn-dark:hover { background: #27272a; border-color: #71717a; }
+    .btn-dark.revoked { border-color: #7f1d1d; color: #fca5a5; }
+
+    /* Terminal + Callback Box */
+    .term-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .term-card {
+      padding: 20px 22px;
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      line-height: 1.7;
+      overflow-x: auto;
+    }
+    .term-dim { color: #71717a; }
+    .term-cmd { color: #f4f4f5; }
+    .term-gap { margin-top: 10px; }
+
+    .cb-box {
+      border-radius: 12px;
+      border: 1px solid var(--hairline);
+      background: var(--surface);
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .cb-url {
+      display: block;
+      margin-top: 2px;
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--muted);
+      word-break: break-all;
+    }
+    .btn-light {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 13px;
+      border-radius: 8px;
+      border: 1px solid var(--hairline);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: var(--text-sm);
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+    }
+    .btn-light:hover { background: var(--subtle); border-color: var(--hairline-strong); }
+
+    /* Footer */
+    footer.foot {
+      border-top: 1px solid var(--hairline);
+      padding: 28px 0 40px;
+    }
+    .foot-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: var(--text-sm);
+      color: var(--muted);
+    }
+    .foot-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+    .foot-links a {
+      color: var(--muted);
+      text-decoration: none;
+      transition: color 140ms var(--ease);
+    }
+    .foot-links a:hover { color: var(--ink); }
+
+    /* Responsive */
+    @media (max-width: 960px) {
+      .stage-grid { grid-template-columns: 1fr; }
+      .stage-main { border-right: 0; border-bottom: 1px solid var(--hairline); }
+      .pipeline {
+        grid-template-columns: 1fr;
+        gap: 14px;
+      }
+      .connector { height: 22px; padding: 0; }
+      .connector-line { width: 1px; height: 100%; }
+      .connector-line::after {
+        right: -3.5px;
+        top: auto;
+        bottom: 0;
+        transform: rotate(135deg);
+      }
+      .split-12 { grid-template-columns: 1fr; gap: 28px; }
+    }
+    @media (max-width: 680px) {
+      .nav-links { display: none; }
+      .hero { padding: 36px 0 48px; }
+      section.band { padding: 56px 0; }
+      .stage-bar { padding: 10px 12px; gap: 8px; }
+      .seg button { padding: 5px 8px; font-size: 0.78rem; }
+      .stage-main, .stage-side { padding: 16px; }
+      .band-flows { text-align: left; }
+      .hairline-row { flex-direction: column; align-items: flex-start; gap: 6px; }
+      .row-meta { text-align: left; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
     }
   </style>
 </head>
 <body>
+  <canvas id="dotField" aria-hidden="true"></canvas>
+
+  <header class="nav" id="topNav">
+    <div class="nav-inner">
+      <a class="brand" href="#">
+        <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect width="28" height="28" rx="6" fill="#0A0A0A"/>
+          <rect x="7" y="6" width="3.5" height="16" rx="1" fill="#FFFFFF"/>
+          <rect x="10.5" y="13" width="8.5" height="3" rx="1" fill="#FFFFFF"/>
+          <rect x="10.5" y="19" width="8.5" height="3" rx="1" fill="#FFFFFF"/>
+          <rect x="17.5" y="13" width="3.5" height="9" rx="1" fill="#FFFFFF"/>
+          <rect x="19" y="5" width="4" height="4" rx="1" fill="#A1A1AA"/>
+        </svg>
+        <span class="brand-word">bilan</span>
+      </a>
+      <div class="nav-right">
+        <nav class="nav-links" aria-label="Page sections">
+          <a href="#architecture">How it works</a>
+          <a href="#remote-mcp">Remote MCP</a>
+          <a href="#security">Security</a>
+          <a href="./callback.html">Callback</a>
+        </nav>
+        <a class="btn-gh" href="https://github.com/razvangirgiz/bilan" target="_blank" rel="noopener noreferrer">
+          <span>GitHub</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M7 7h10v10"/></svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
   <main>
-    <div class="brand">
-      <svg width="26" height="26" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-        <rect width="28" height="28" rx="6" fill="#0A0A0A"/>
-        <rect x="7" y="6" width="3.5" height="16" rx="1" fill="#FFFFFF"/>
-        <rect x="10.5" y="13" width="8.5" height="3" rx="1" fill="#FFFFFF"/>
-        <rect x="10.5" y="19" width="8.5" height="3" rx="1" fill="#FFFFFF"/>
-        <rect x="17.5" y="13" width="3.5" height="9" rx="1" fill="#FFFFFF"/>
-        <rect x="19" y="5" width="4" height="4" rx="1" fill="#A1A1AA"/>
-      </svg>
-      <span>bilan</span>
-    </div>
-    <h1>Local Open Banking ledger for every AI agent.</h1>
-    <p>
-      Strictly read-only EU/EEA PSD2 bank sync (Enable Banking) + CSV import, multi-currency FX,
-      Personal &amp; Business workspaces, local stdio MCP, and an isolated HTTPS Streamable HTTP/SSE
-      MCP Gateway for cloud agents.
-    </p>
-    <div class="pill-row">
-      <span class="pill">100% Local SQLite</span>
-      <span class="pill">Read-Only PSD2</span>
-      <span class="pill">Streamable HTTP + SSE + stdio</span>
-      <span class="pill">Scoped Bearer Keys</span>
-    </div>
-    <div class="code">git clone https://github.com/razvangirgiz/bilan.git
-cd bilan &amp;&amp; npm install &amp;&amp; npm run build
-npm run setup</div>
-    <div class="actions">
-      <a class="btn primary" href="https://github.com/razvangirgiz/bilan">View on GitHub</a>
-      <a class="btn" href="./callback.html">OAuth Callback Endpoint</a>
-    </div>
-    <div class="meta">
-      Enable Banking Redirect URL: <code>https://razvangirgiz.github.io/bilan/callback.html</code>
-    </div>
+    <!-- Hero + Interactive Product Stage -->
+    <section class="hero">
+      <div class="wrap">
+        <div class="hero-head">
+          <h1>Your banks, readable by any AI.</h1>
+          <p class="hero-sub">Local SQLite ledger. Read-only EU banks. Local stdio and HTTPS MCP.</p>
+          <div class="cmd-wrap">
+            <div class="cmd-bar">
+              <span class="cmd-prompt" aria-hidden="true">$</span>
+              <code class="cmd-code" id="heroCmd">git clone https://github.com/razvangirgiz/bilan.git &amp;&amp; cd bilan &amp;&amp; npm i &amp;&amp; npm run setup</code>
+              <button type="button" class="icon-btn" data-copy-target="heroCmd" aria-label="Copy install command">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <span>Copy</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Ledger + MCP Showcase -->
+        <div class="stage" aria-label="Interactive bilan preview">
+          <div class="stage-bar">
+            <div class="win-dots">
+              <span class="win-dot"></span>
+              <span class="win-dot"></span>
+              <span class="win-dot"></span>
+              <span class="win-host tabular">127.0.0.1:8788</span>
+            </div>
+
+            <div class="seg" role="tablist" aria-label="Preview entity filter" id="entityTabs">
+              <button type="button" role="tab" aria-selected="true" data-entity="all">All</button>
+              <button type="button" role="tab" aria-selected="false" data-entity="personal">Personal</button>
+              <button type="button" role="tab" aria-selected="false" data-entity="ro-srl">Firma RO SRL</button>
+              <button type="button" role="tab" aria-selected="false" data-entity="uk-ltd">Acme UK Ltd</button>
+            </div>
+
+            <div class="live-meta">
+              <span class="dot-live" aria-hidden="true"></span>
+              <span>Read-only PSD2</span>
+            </div>
+          </div>
+
+          <div class="stage-grid">
+            <div class="stage-main">
+              <div class="obsidian balance-band">
+                <div class="balance-top">
+                  <div>
+                    <div class="band-lbl">Net worth (<span id="scopeLabel">All entities</span>)</div>
+                    <div class="hero-num tabular" id="netWorthVal">248,420.00 RON</div>
+                  </div>
+                  <div class="band-flows tabular">
+                    <div>
+                      <div class="band-lbl">Inflow</div>
+                      <div class="flow-val" id="inflowVal">+42,150.00</div>
+                    </div>
+                    <div>
+                      <div class="band-lbl">Outflow</div>
+                      <div class="flow-val out" id="outflowVal">-18,920.40</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="ccy-track" id="ccyTrack">
+                  <div class="ccy-seg" id="barRon" style="width:52%;background:#ffffff"></div>
+                  <div class="ccy-seg" id="barEur" style="width:31%;background:#a1a1aa"></div>
+                  <div class="ccy-seg" id="barGbp" style="width:17%;background:#52525b"></div>
+                </div>
+                <div class="ccy-legend tabular" id="ccyLegend">
+                  <span class="ccy-key"><span class="ccy-dot" style="background:#ffffff"></span>RON 52%</span>
+                  <span class="ccy-key"><span class="ccy-dot" style="background:#a1a1aa"></span>EUR 31%</span>
+                  <span class="ccy-key"><span class="ccy-dot" style="background:#52525b"></span>GBP 17%</span>
+                </div>
+              </div>
+
+              <div class="acct-head">
+                <span>Connected accounts</span>
+                <span class="mono tabular" id="acctCountLabel">4 institutions</span>
+              </div>
+              <div class="acct-list" id="acctList"></div>
+            </div>
+
+            <div class="stage-side">
+              <div>
+                <div class="side-top">
+                  <span class="side-title">Live MCP call</span>
+                  <div class="seg seg-sm" role="tablist" aria-label="MCP transport" id="transportTabs">
+                    <button type="button" role="tab" aria-selected="true" data-transport="stdio">stdio</button>
+                    <button type="button" role="tab" aria-selected="false" data-transport="http">/mcp</button>
+                  </div>
+                </div>
+                <div class="mcp-invoke" id="mcpInvoke"></div>
+                <pre class="mcp-json tabular" id="mcpOutput"></pre>
+              </div>
+              <div class="side-foot">
+                <span>SQLite 0.4ms</span>
+                <span id="mcpAuthFoot">Local process</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture -->
+    <section class="band" id="architecture">
+      <div class="wrap">
+        <h2>One ledger. Every agent.</h2>
+        <p class="sec-sub">Direct PSD2 bank feeds into local SQLite, exposed over stdio and HTTPS.</p>
+
+        <div class="pipeline">
+          <div class="pipe-panel">
+            <div class="pipe-head">
+              <span>Banks &amp; CSV</span>
+              <span class="pipe-meta">PSD2 AIS</span>
+            </div>
+            <div class="logo-grid">
+              <div class="logo-item">
+                <svg viewBox="0 0 24 24" fill="#191C1F" aria-hidden="true"><path d="M20.9133 6.9566C20.9133 3.1208 17.7898 0 13.9503 0H2.424v3.8605h10.9782c1.7376 0 3.177 1.3651 3.2087 3.043.016.84-.2994 1.633-.8878 2.2324-.5886.5998-1.375.9303-2.2144.9303H9.2322a.2756.2756 0 0 0-.2755.2752v3.431c0 .0585.018.1142.052.1612L16.2646 24h5.3114l-7.2727-10.094c3.6625-.1838 6.61-3.2612 6.61-6.9494zM6.8943 5.9229H2.424V24h4.4704z"/></svg>
+                <span>Revolut</span>
+              </div>
+              <div class="logo-item">
+                <svg viewBox="0 0 36 36" aria-hidden="true"><path fill="#FFF0BD" d="M18,34.9c-1.6-0.7-3.1-1.5-4.6-2.5c-1.5-1.1-2.9-2.3-4.2-3.7c-2.6-2.8-4.6-6-6-9.6C4.9,13.5,5,9,3.5,4.1C5.7,3.2,8,2.5,10.3,2c5.1-1,10.3-1,15.4,0c2.3,0.5,4.6,1.2,6.8,2.1C31,9,31.1,13.5,32.7,19.1c-1.4,3.6-3.4,6.8-6,9.6c-1.3,1.4-2.7,2.6-4.2,3.7C21.1,33.4,19.6,34.3,18,34.9z"/><path fill="#ED1C24" d="M22.6,32.7c4.7-3.4,8.4-8.1,10.4-13.6c-1.4-4.6-1.6-8.5-0.8-12.5L32,6.1L28.9,5l-0.3,0.3c-0.7,4.2-0.5,8.5,0.7,12.5c-3,6.9-8.1,11.1-11.8,12.7V31l4.3,1.9L22.6,32.7z"/><path fill="#0090EF" d="M18,1C13.4,1,8.8,1.8,4.5,3.4L4.3,3.6c0.8,2.2,1.3,4.5,1.5,6.8c0.1,2.7-0.1,5.3-0.8,7.9v0.1v0.1c0.4,0.8,0.8,1.6,1.3,2.4c0.5,0.8,1,1.5,1.6,2.2c0.6,0.7,1.2,1.4,1.8,2.1c0.7,0.7,1.3,1.3,2.1,1.9c0.7,0.6,1.5,1.2,2.3,1.7c0.8,0.5,1.7,1.1,2.6,1.6l0.5,0.2h0.3v-0.1c0.2-0.1,0.4-0.2,0.6-0.3c-3.6-1.8-8.3-5.9-11.2-12.4C8,13.7,8.2,9.5,7.5,5.3c3.4-1,7-1.6,10.5-1.6c4.9,0,9.7,0.9,14.2,2.8c0.2-0.9,0.4-1.8,0.7-2.7C28.1,1.9,23.1,1,18,1z"/><path fill="#FFC20E" d="M22.6,32.7C14.3,29.7,8.3,25,5.2,18.4c1.5-6.2,0.9-10.1-0.7-15C4,3.5,3.6,3.7,3.1,3.9c1.6,5,1.5,9.6-0.1,15.2c2.7,7.3,8.5,13.5,15,16.1C19.6,34.6,21.2,33.8,22.6,32.7"/></svg>
+                <span>Banca Transilvania</span>
+              </div>
+              <div class="logo-item">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#9FE870"/><path fill="#163300" transform="translate(3.6 3.6) scale(0.7)" d="M6.488 7.469 0 15.05h11.585l1.301-3.576H7.922l3.033-3.507.01-.092L8.993 4.48h8.873l-6.878 18.925h4.706L24 .595H2.543l3.945 6.874Z"/></svg>
+                <span>Wise</span>
+              </div>
+              <div class="logo-item">
+                <svg viewBox="0 0 1024 926" aria-hidden="true"><path fill="#00819f" d="M0 675c0 12.6 5.1 24.6 13.9 33.4l212.8 212c2.6 2.6 6 4.4 9.8 5.2 3.8.8 7.5.3 10.9-1.1 3.4-1.5 6.5-3.9 8.5-7a18 18 0 0 0 3.1-10.6V432L2.9 178.1 0 176.3V675z"/><path fill="#e33739" d="m1023.6 176.3-2.9 1.8L764.6 432v474.9a18 18 0 0 0 3.1 10.6c2 3.1 5.1 5.5 8.5 7a17 17 0 0 0 10.9 1.1c3.8-.8 7.2-2.6 9.8-5.2l212.8-212a47.5 47.5 0 0 0 13.9-33.4V176.3z"/><path fill="#bbf42e" d="M1020.3 169.3 857.3 5.6a19.7 19.7 0 0 0-6.2-4.1 20.2 20.2 0 0 0-14.6 0c-2.3 1-4.4 2.4-6.2 4.1l-315.2 316c-1.2 1.2-2.2 1.7-3.3 1.7v362.3c4 0 8-1.6 11.3-4.8l244.4-244.1 252.8-251.6a11.2 11.2 0 0 0 0-15.8z"/><path fill="#48d3b2" d="M508.4 321.6 193.2 5.6a19.7 19.7 0 0 0-6.2-4.1 20.2 20.2 0 0 0-14.6 0c-2.3 1-4.4 2.4-6.2 4.1L3.3 169.3a11.3 11.3 0 0 0 0 15.9l252.8 251.6 244.4 244.1c3.2 3.2 7.2 4.8 11.3 4.8V323.4c-1.1 0-2.2-.6-3.4-1.8z"/></svg>
+                <span>Monzo</span>
+              </div>
+              <div class="logo-item">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="10" rx="1.5" fill="#E9041E"/><rect x="2" y="12" width="20" height="10" rx="1.5" fill="#111111"/><rect x="5" y="11.2" width="14" height="1.6" fill="#FFFFFF"/></svg>
+                <span>BRD</span>
+              </div>
+              <div class="logo-item">
+                <svg viewBox="0 0 24 24" fill="#48AC98" aria-hidden="true"><path d="M0 3.803v1.195h7.436V3.803H0zM.075 7.389v9.228h1.33v-6.312l3.732 6.412h1.69V7.39H6.04v6.31L1.783 7.389H.076zM0 19.008v1.19h7.436v-1.19H0z"/><path d="M12.69 7.29c-2.034 0-3.038 1.252-3.038 2.684 0 .234.027.468.092.728l1.393.135a3.697 3.697 0 0 1-.09-.793c0-1.072.71-1.586 1.598-1.586.866 0 1.507.485 1.507 1.652 0 1.186-.58 1.995-1.464 2.88-.925.923-2.4 2.027-3.112 2.534v1.092h6.135v-1.195h-4.168c.695-.48 1.69-1.279 2.133-1.72.502-.503 1.931-1.794 1.931-3.636 0-1.903-1.24-2.775-2.918-2.775zm8.34 0c-1.976 0-3.454 1.517-3.454 4.916 0 3.017 1.233 4.508 3.356 4.508 1.754 0 3.068-1.198 3.068-3.172 0-1.542-.823-3.066-2.793-3.066-1.1 0-1.884.51-2.281 1.263 0-1.78.62-3.33 2.094-3.33.937 0 1.309.538 1.507 1.422l1.366-.271c-.321-1.527-1.292-2.27-2.864-2.27z"/></svg>
+                <span>N26</span>
+              </div>
+            </div>
+            <div class="pipe-note">2,500+ EU banks via Enable Banking + CSV import</div>
+          </div>
+
+          <div class="connector" aria-hidden="true"><div class="connector-line"></div></div>
+
+          <div class="obsidian core-node">
+            <div class="core-host">
+              <span class="dot-live" aria-hidden="true"></span>
+              <span>127.0.0.1</span>
+            </div>
+            <div class="core-title">bilan local SQLite</div>
+            <div class="core-path">~/.bilan/data/bilan.db</div>
+          </div>
+
+          <div class="connector" aria-hidden="true"><div class="connector-line"></div></div>
+
+          <div class="pipe-stack">
+            <div class="pipe-panel">
+              <div class="pipe-head">
+                <span>Local desktop</span>
+                <span class="pipe-meta">stdio</span>
+              </div>
+              <div class="agent-icons" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="#14120B"><path d="M11.503.131 1.891 5.678a.84.84 0 0 0-.42.726v11.188c0 .3.162.575.42.724l9.609 5.55a1 1 0 0 0 .998 0l9.61-5.55a.84.84 0 0 0 .42-.724V6.404a.84.84 0 0 0-.42-.726L12.497.131a1.01 1.01 0 0 0-.996 0M2.657 6.338h18.55c.263 0 .43.287.297.515L12.23 22.918c-.062.107-.229.064-.229-.06V12.335a.59.59 0 0 0-.295-.51l-9.11-5.257c-.109-.063-.064-.23.061-.23"/></svg>
+                <svg viewBox="28 28 124 124" fill="#0B1320"><path d="M75.91 73.628V62.232c0-.96.36-1.68 1.199-2.16l22.912-13.194c3.119-1.8 6.838-2.639 10.676-2.639 14.394 0 23.511 11.157 23.511 23.032 0 .839 0 1.799-.12 2.758l-23.752-13.914c-1.439-.84-2.879-.84-4.318 0L75.91 73.627Zm53.499 44.383v-27.23c0-1.68-.72-2.88-2.159-3.719L97.142 69.55l9.836-5.638c.839-.48 1.559-.48 2.399 0l22.912 13.195c6.598 3.839 11.035 11.995 11.035 19.912 0 9.116-5.397 17.513-13.915 20.992v.001Zm-60.577-23.99-9.836-5.758c-.84-.48-1.2-1.2-1.2-2.16v-26.39c0-12.834 9.837-22.55 23.152-22.55 5.039 0 9.716 1.679 13.676 4.678L70.993 55.516c-1.44.84-2.16 2.039-2.16 3.719v34.787-.002Zm21.173 12.234L75.91 98.339V81.546l14.095-7.917 14.094 7.917v16.793l-14.094 7.916Zm9.056 36.467c-5.038 0-9.716-1.68-13.675-4.678l23.631-13.676c1.439-.839 2.159-2.038 2.159-3.718V85.863l9.956 5.757c.84.48 1.2 1.2 1.2 2.16v26.389c0 12.835-9.957 22.552-23.27 22.552v.001Zm-28.43-26.75L47.72 102.778c-6.599-3.84-11.036-11.996-11.036-19.913 0-9.236 5.518-17.513 14.034-20.992v27.35c0 1.68.72 2.879 2.16 3.718l29.989 17.393-9.837 5.638c-.84.48-1.56.48-2.399 0Zm-1.318 19.673c-13.555 0-23.512-10.196-23.512-22.792 0-.959.12-1.919.24-2.879l23.63 13.675c1.44.84 2.88.84 4.32 0l30.108-17.392v11.395c0 .96-.361 1.68-1.2 2.16l-22.912 13.194c-3.119 1.8-6.837 2.639-10.675 2.639Z"/></svg>
+                <svg viewBox="0 0 24 24" fill="#0B100F"><path d="M23.55 5.067c-1.2038-.002-2.1806.973-2.1806 2.1765v4.8676c0 .972-.8035 1.7594-1.7597 1.7594-.568 0-1.1352-.286-1.4718-.7659l-4.9713-7.1003c-.4125-.5896-1.0837-.941-1.8103-.941-1.1334 0-2.1533.9635-2.1533 2.153v4.8957c0 .972-.7969 1.7594-1.7596 1.7594-.57 0-1.1363-.286-1.4728-.7658L.4076 5.1598C.2822 4.9798 0 5.0688 0 5.2882v4.2452c0 .2147.0656.4228.1884.599l5.4748 7.8183c.3234.462.8006.8052 1.3509.9298 1.3771.313 2.6446-.747 2.6446-2.0977v-4.893c0-.972.7875-1.7593 1.7596-1.7593h.003a1.798 1.798 0 0 1 1.4718.7658l4.9723 7.0994c.4135.5905 1.05.941 1.8093.941 1.1587 0 2.1515-.9645 2.1515-2.153v-4.8948c0-.972.7875-1.7594 1.7596-1.7594h.194a.22.22 0 0 0 .2204-.2202v-4.622a.22.22 0 0 0-.2203-.2203Z"/></svg>
+                <svg viewBox="0 0 24 24" fill="#084CCF"><path d="M2.25 1.5a.75.75 0 0 0-.75.75v16.5H0V2.25A2.25 2.25 0 0 1 2.25 0h20.095c1.002 0 1.504 1.212.795 1.92L10.764 14.298h3.486V12.75h1.5v1.922a1.125 1.125 0 0 1-1.125 1.125H9.264l-2.578 2.578h11.689V9h1.5v9.375a1.5 1.5 0 0 1-1.5 1.5H5.185L2.562 22.5H21.75a.75.75 0 0 0 .75-.75V5.25H24v16.5A2.25 2.25 0 0 1 21.75 24H1.655C.653 24 .151 22.788.86 22.08L13.19 9.75H9.75v1.5h-1.5V9.375A1.125 1.125 0 0 1 9.375 8.25h5.314l2.625-2.625H5.625V15h-1.5V5.625a1.5 1.5 0 0 1 1.5-1.5h13.19L21.438 1.5z"/></svg>
+              </div>
+              <p class="agent-names">Antigravity, Claude, Codex, Cursor, Windsurf, VS Code, Zed</p>
+            </div>
+            <div class="pipe-panel">
+              <div class="pipe-head">
+                <span>Cloud &amp; remote</span>
+                <span class="pipe-meta">HTTPS /mcp &amp; /sse</span>
+              </div>
+              <p class="agent-names">Hark, Grokbot, ChatGPT, Claude web, OpenClaw, n8n, custom apps</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Multi-Entity & Scoped Remote Gateway -->
+    <section class="band" id="remote-mcp">
+      <div class="wrap">
+        <h2>Separate companies. Scoped keys.</h2>
+        <p class="sec-sub">Isolate personal and business accounts, then issue revocable per-entity keys.</p>
+
+        <div class="split-12">
+          <div class="hairline-list" id="gwEntityList">
+            <button type="button" class="hairline-row selectable" data-gw-entity="personal" aria-pressed="false">
+              <div>
+                <div class="row-title">Personal</div>
+                <div class="row-desc">RO · ING, Revolut · RON / EUR</div>
+              </div>
+              <span class="row-meta">entity: personal</span>
+            </button>
+            <button type="button" class="hairline-row selectable" data-gw-entity="ro-srl" aria-pressed="false">
+              <div>
+                <div class="row-title">Firma RO SRL</div>
+                <div class="row-desc">RO · Banca Transilvania · CUI RO41...</div>
+              </div>
+              <span class="row-meta">entity: ro-srl</span>
+            </button>
+            <button type="button" class="hairline-row selectable" data-gw-entity="uk-ltd" aria-pressed="true">
+              <div>
+                <div class="row-title">Acme UK Ltd</div>
+                <div class="row-desc">UK · Wise, Monzo · GBP</div>
+              </div>
+              <span class="row-meta">entity: uk-ltd</span>
+            </button>
+          </div>
+
+          <div class="obsidian gw-card">
+            <div class="gw-top">
+              <div class="gw-title">
+                <span class="dot-live" id="gwLiveDot" aria-hidden="true"></span>
+                <span>Remote MCP Gateway</span>
+              </div>
+              <span class="mono" style="font-size:var(--text-sm);color:var(--silver)">Cloudflare HTTPS · :8789</span>
+            </div>
+
+            <div class="gw-field">
+              <div class="gw-lbl">Endpoint</div>
+              <div class="gw-box" id="gwEndpoint">https://bilan-uk-node.trycloudflare.com/mcp</div>
+            </div>
+
+            <div class="gw-bottom">
+              <div>
+                <div class="gw-lbl">Scoped Bearer key</div>
+                <div class="gw-key-line">
+                  <code id="gwTokenCode">bilan_sk_9f8a...31c4</code>
+                  <span class="gw-scope" id="gwTokenScope">Read-only · Acme UK Ltd</span>
+                </div>
+              </div>
+              <button type="button" class="btn-dark" id="gwRevokeBtn">Revoke</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Security & Quick Start -->
+    <section class="band" id="security">
+      <div class="wrap">
+        <h2>Local by design.</h2>
+        <p class="sec-sub">Financial data never leaves your machine.</p>
+
+        <div class="split-12">
+          <div class="hairline-list">
+            <div class="hairline-row">
+              <span class="row-title">Read-only PSD2</span>
+              <span class="row-desc">Zero payment scopes.</span>
+            </div>
+            <div class="hairline-row">
+              <span class="row-title">Owner-only SQLite</span>
+              <span class="row-desc">0600 file permissions on disk.</span>
+            </div>
+            <div class="hairline-row">
+              <span class="row-title">Masked IBANs</span>
+              <span class="row-desc">Account numbers redacted automatically.</span>
+            </div>
+            <div class="hairline-row">
+              <span class="row-title">Isolated gateway</span>
+              <span class="row-desc">Port 8789 never exposes Setup UI.</span>
+            </div>
+          </div>
+
+          <div class="term-stack">
+            <div class="obsidian term-card">
+              <div class="term-dim"># Clone &amp; build</div>
+              <div class="term-cmd">git clone https://github.com/razvangirgiz/bilan.git &amp;&amp; cd bilan &amp;&amp; npm i &amp;&amp; npm run build</div>
+              <div class="term-dim term-gap"># Open visual Setup UI + local MCP Gateway</div>
+              <div class="term-cmd">npm run setup</div>
+              <div class="term-dim term-gap"># Or run standalone HTTPS gateway for cloud agents</div>
+              <div class="term-cmd">npm run gateway -- --tunnel --create-key "Hark"</div>
+            </div>
+
+            <div class="cb-box" id="callback">
+              <div style="min-width:0">
+                <div class="row-title" style="font-size:var(--text-sm)">Public OAuth redirect URL</div>
+                <code class="cb-url" id="callbackUrl">https://razvangirgiz.github.io/bilan/callback.html</code>
+              </div>
+              <button type="button" class="btn-light" data-copy-target="callbackUrl">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <span>Copy</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <footer class="foot">
+    <div class="wrap foot-inner">
+      <div style="display:inline-flex;align-items:center;gap:10px">
+        <svg width="20" height="20" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect width="28" height="28" rx="6" fill="#0A0A0A"/>
+          <rect x="7" y="6" width="3.5" height="16" rx="1" fill="#FFFFFF"/>
+          <rect x="10.5" y="13" width="8.5" height="3" rx="1" fill="#FFFFFF"/>
+          <rect x="10.5" y="19" width="8.5" height="3" rx="1" fill="#FFFFFF"/>
+          <rect x="17.5" y="13" width="3.5" height="9" rx="1" fill="#FFFFFF"/>
+          <rect x="19" y="5" width="4" height="4" rx="1" fill="#A1A1AA"/>
+        </svg>
+        <strong style="color:var(--ink);font-family:var(--font-display)">bilan</strong>
+        <span>· MIT License</span>
+      </div>
+      <div class="foot-links">
+        <a href="https://github.com/razvangirgiz/bilan" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/razvangirgiz/bilan/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
+        <a href="./callback.html">callback.html</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const BANK_ICONS = {
+        revolut: '<svg viewBox="0 0 24 24" fill="#191C1F"><path d="M20.9133 6.9566C20.9133 3.1208 17.7898 0 13.9503 0H2.424v3.8605h10.9782c1.7376 0 3.177 1.3651 3.2087 3.043.016.84-.2994 1.633-.8878 2.2324-.5886.5998-1.375.9303-2.2144.9303H9.2322a.2756.2756 0 0 0-.2755.2752v3.431c0 .0585.018.1142.052.1612L16.2646 24h5.3114l-7.2727-10.094c3.6625-.1838 6.61-3.2612 6.61-6.9494zM6.8943 5.9229H2.424V24h4.4704z"/></svg>',
+        bt: '<svg viewBox="0 0 36 36"><path fill="#FFF0BD" d="M18,34.9c-1.6-0.7-3.1-1.5-4.6-2.5c-1.5-1.1-2.9-2.3-4.2-3.7c-2.6-2.8-4.6-6-6-9.6C4.9,13.5,5,9,3.5,4.1C5.7,3.2,8,2.5,10.3,2c5.1-1,10.3-1,15.4,0c2.3,0.5,4.6,1.2,6.8,2.1C31,9,31.1,13.5,32.7,19.1c-1.4,3.6-3.4,6.8-6,9.6c-1.3,1.4-2.7,2.6-4.2,3.7C21.1,33.4,19.6,34.3,18,34.9z"/><path fill="#ED1C24" d="M22.6,32.7c4.7-3.4,8.4-8.1,10.4-13.6c-1.4-4.6-1.6-8.5-0.8-12.5L32,6.1L28.9,5l-0.3,0.3c-0.7,4.2-0.5,8.5,0.7,12.5c-3,6.9-8.1,11.1-11.8,12.7V31l4.3,1.9L22.6,32.7z"/><path fill="#0090EF" d="M18,1C13.4,1,8.8,1.8,4.5,3.4L4.3,3.6c0.8,2.2,1.3,4.5,1.5,6.8c0.1,2.7-0.1,5.3-0.8,7.9v0.1v0.1c0.4,0.8,0.8,1.6,1.3,2.4c0.5,0.8,1,1.5,1.6,2.2c0.6,0.7,1.2,1.4,1.8,2.1c0.7,0.7,1.3,1.3,2.1,1.9c0.7,0.6,1.5,1.2,2.3,1.7c0.8,0.5,1.7,1.1,2.6,1.6l0.5,0.2h0.3v-0.1c0.2-0.1,0.4-0.2,0.6-0.3c-3.6-1.8-8.3-5.9-11.2-12.4C8,13.7,8.2,9.5,7.5,5.3c3.4-1,7-1.6,10.5-1.6c4.9,0,9.7,0.9,14.2,2.8c0.2-0.9,0.4-1.8,0.7-2.7C28.1,1.9,23.1,1,18,1z"/><path fill="#FFC20E" d="M22.6,32.7C14.3,29.7,8.3,25,5.2,18.4c1.5-6.2,0.9-10.1-0.7-15C4,3.5,3.6,3.7,3.1,3.9c1.6,5,1.5,9.6-0.1,15.2c2.7,7.3,8.5,13.5,15,16.1C19.6,34.6,21.2,33.8,22.6,32.7"/></svg>',
+        wise: '<svg viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#9FE870"/><path fill="#163300" transform="translate(3.6 3.6) scale(0.7)" d="M6.488 7.469 0 15.05h11.585l1.301-3.576H7.922l3.033-3.507.01-.092L8.993 4.48h8.873l-6.878 18.925h4.706L24 .595H2.543l3.945 6.874Z"/></svg>',
+        monzo: '<svg viewBox="0 0 1024 926"><path fill="#00819f" d="M0 675c0 12.6 5.1 24.6 13.9 33.4l212.8 212c2.6 2.6 6 4.4 9.8 5.2 3.8.8 7.5.3 10.9-1.1 3.4-1.5 6.5-3.9 8.5-7a18 18 0 0 0 3.1-10.6V432L2.9 178.1 0 176.3V675z"/><path fill="#e33739" d="m1023.6 176.3-2.9 1.8L764.6 432v474.9a18 18 0 0 0 3.1 10.6c2 3.1 5.1 5.5 8.5 7a17 17 0 0 0 10.9 1.1c3.8-.8 7.2-2.6 9.8-5.2l212.8-212a47.5 47.5 0 0 0 13.9-33.4V176.3z"/><path fill="#bbf42e" d="M1020.3 169.3 857.3 5.6a19.7 19.7 0 0 0-6.2-4.1 20.2 20.2 0 0 0-14.6 0c-2.3 1-4.4 2.4-6.2 4.1l-315.2 316c-1.2 1.2-2.2 1.7-3.3 1.7v362.3c4 0 8-1.6 11.3-4.8l244.4-244.1 252.8-251.6a11.2 11.2 0 0 0 0-15.8z"/><path fill="#48d3b2" d="M508.4 321.6 193.2 5.6a19.7 19.7 0 0 0-6.2-4.1 20.2 20.2 0 0 0-14.6 0c-2.3 1-4.4 2.4-6.2 4.1L3.3 169.3a11.3 11.3 0 0 0 0 15.9l252.8 251.6 244.4 244.1c3.2 3.2 7.2 4.8 11.3 4.8V323.4c-1.1 0-2.2-.6-3.4-1.8z"/></svg>',
+        brd: '<svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="10" rx="1.5" fill="#E9041E"/><rect x="2" y="12" width="20" height="10" rx="1.5" fill="#111111"/><rect x="5" y="11.2" width="14" height="1.6" fill="#FFFFFF"/></svg>'
+      };
+
+      const ACCOUNTS = [
+        { entity: "ro-srl", icon: "revolut", name: "Revolut Business", sub: "EUR · ****4821", bal: "15,420.00 EUR", tx: "AWS EMEA -240.00" },
+        { entity: "ro-srl", icon: "bt", name: "Banca Transilvania", sub: "RON · ****1104", bal: "97,277.88 RON", tx: "ANAF Trezorerie -4,120.00" },
+        { entity: "uk-ltd", icon: "wise", name: "Wise Business", sub: "GBP · ****9032", bal: "7,250.00 GBP", tx: "Client Retainer +3,500.00" },
+        { entity: "personal", icon: "brd", name: "BRD Personal", sub: "RON · ****6671", bal: "31,840.12 RON", tx: "Mega Image -184.50" }
+      ];
+
+      const ENTITIES = {
+        all: {
+          label: "All entities",
+          netWorth: "248,420.00 RON",
+          inflow: "+42,150.00",
+          outflow: "-18,920.40",
+          bars: [["RON", 52, "#ffffff"], ["EUR", 31, "#a1a1aa"], ["GBP", 17, "#52525b"]],
+          arg: "all",
+          json: { entity: "All entities", netWorthRON: 248420.0, accounts: 4, currencies: ["RON", "EUR", "GBP"], readOnly: true }
+        },
+        personal: {
+          label: "Personal",
+          netWorth: "31,840.12 RON",
+          inflow: "+12,400.00",
+          outflow: "-5,810.20",
+          bars: [["RON", 100, "#ffffff"]],
+          arg: "personal",
+          json: { entity: "Personal", currency: "RON", netWorthRON: 31840.12, accounts: [{ bank: "BRD", masked: "****6671" }], readOnly: true }
+        },
+        "ro-srl": {
+          label: "Firma RO SRL",
+          netWorth: "173,990.88 RON",
+          inflow: "+24,500.00",
+          outflow: "-11,940.20",
+          bars: [["RON", 56, "#ffffff"], ["EUR", 44, "#a1a1aa"]],
+          arg: "ro-srl",
+          json: { entity: "Firma RO SRL", country: "RO", netWorthRON: 173990.88, accounts: [{ bank: "BT", masked: "****1104" }, { bank: "Revolut", masked: "****4821" }], readOnly: true }
+        },
+        "uk-ltd": {
+          label: "Acme UK Ltd",
+          netWorth: "42,589.00 RON",
+          inflow: "+5,250.00",
+          outflow: "-1,170.00",
+          bars: [["GBP", 100, "#ffffff"]],
+          arg: "uk-ltd",
+          json: { entity: "Acme UK Ltd", country: "GB", currency: "GBP", balance: 7250.0, accounts: [{ bank: "Wise", masked: "****9032" }], readOnly: true }
+        }
+      };
+
+      const GW_PROFILES = {
+        personal: { url: "https://bilan-home-edge.trycloudflare.com/mcp", token: "bilan_sk_3c19...8e0a", scope: "Read-only · Personal" },
+        "ro-srl": { url: "https://bilan-ro-srl.trycloudflare.com/mcp", token: "bilan_sk_7d4b...a210", scope: "Read + tag · Firma RO SRL" },
+        "uk-ltd": { url: "https://bilan-uk-node.trycloudflare.com/mcp", token: "bilan_sk_9f8a...31c4", scope: "Read-only · Acme UK Ltd" }
+      };
+
+      let activeEntity = "all";
+      let activeTransport = "stdio";
+      let activeGwEntity = "uk-ltd";
+      let gwRevoked = false;
+
+      function renderStage() {
+        const data = ENTITIES[activeEntity];
+        document.getElementById("scopeLabel").textContent = data.label;
+        document.getElementById("netWorthVal").textContent = data.netWorth;
+        document.getElementById("inflowVal").textContent = data.inflow;
+        document.getElementById("outflowVal").textContent = data.outflow;
+
+        document.getElementById("ccyTrack").innerHTML = data.bars
+          .map((b) => '<div class="ccy-seg" style="width:' + b[1] + '%;background:' + b[2] + '"></div>')
+          .join("");
+        document.getElementById("ccyLegend").innerHTML = data.bars
+          .map((b) => '<span class="ccy-key"><span class="ccy-dot" style="background:' + b[2] + '"></span>' + b[0] + " " + b[1] + "%</span>")
+          .join("");
+
+        const rows = activeEntity === "all" ? ACCOUNTS : ACCOUNTS.filter((a) => a.entity === activeEntity);
+        document.getElementById("acctCountLabel").textContent = rows.length + (rows.length === 1 ? " institution" : " institutions");
+        document.getElementById("acctList").innerHTML = rows.map((r) =>
+          '<div class="acct-row">' +
+            '<div class="acct-left">' +
+              '<span class="bank-mark">' + BANK_ICONS[r.icon] + "</span>" +
+              '<div style="min-width:0">' +
+                '<div class="acct-name">' + r.name + "</div>" +
+                '<div class="acct-sub">' + r.sub + "</div>" +
+              "</div>" +
+            "</div>" +
+            '<div class="acct-right tabular">' +
+              '<div class="acct-bal">' + r.bal + "</div>" +
+              '<div class="acct-tx">' + r.tx + "</div>" +
+            "</div>" +
+          "</div>"
+        ).join("");
+
+        const invokeEl = document.getElementById("mcpInvoke");
+        const footEl = document.getElementById("mcpAuthFoot");
+        if (activeTransport === "http") {
+          invokeEl.innerHTML =
+            '<div class="mcp-comment">POST /mcp · Bearer bilan_sk_...</div>' +
+            '<div>overview({ entity: <span class="mcp-arg">"' + data.arg + '"</span> })</div>';
+          footEl.textContent = "HTTPS · SHA-256 key";
+        } else {
+          invokeEl.innerHTML =
+            '<div class="mcp-comment">// MCP tool call</div>' +
+            '<div>overview({ entity: <span class="mcp-arg">"' + data.arg + '"</span> })</div>';
+          footEl.textContent = "Local stdio";
+        }
+        document.getElementById("mcpOutput").textContent = JSON.stringify(data.json, null, 2);
+      }
+
+      document.querySelectorAll("#entityTabs button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeEntity = btn.dataset.entity;
+          document.querySelectorAll("#entityTabs button").forEach((b) =>
+            b.setAttribute("aria-selected", b === btn ? "true" : "false")
+          );
+          renderStage();
+        });
+      });
+
+      document.querySelectorAll("#transportTabs button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeTransport = btn.dataset.transport;
+          document.querySelectorAll("#transportTabs button").forEach((b) =>
+            b.setAttribute("aria-selected", b === btn ? "true" : "false")
+          );
+          renderStage();
+        });
+      });
+
+      function renderGatewayPreview() {
+        const p = GW_PROFILES[activeGwEntity];
+        document.getElementById("gwEndpoint").textContent = p.url;
+        document.getElementById("gwTokenCode").textContent = gwRevoked ? "revoked (HTTP 401)" : p.token;
+        document.getElementById("gwTokenScope").textContent = p.scope;
+        const dot = document.getElementById("gwLiveDot");
+        dot.style.background = gwRevoked ? "#dc2626" : "#16a34a";
+        const btn = document.getElementById("gwRevokeBtn");
+        btn.textContent = gwRevoked ? "Mint new key" : "Revoke";
+        btn.classList.toggle("revoked", gwRevoked);
+      }
+
+      document.querySelectorAll("#gwEntityList button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeGwEntity = btn.dataset.gwEntity;
+          gwRevoked = false;
+          document.querySelectorAll("#gwEntityList button").forEach((b) =>
+            b.setAttribute("aria-pressed", b === btn ? "true" : "false")
+          );
+          renderGatewayPreview();
+        });
+      });
+
+      document.getElementById("gwRevokeBtn").addEventListener("click", () => {
+        gwRevoked = !gwRevoked;
+        renderGatewayPreview();
+      });
+
+      document.querySelectorAll("[data-copy-target]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const el = document.getElementById(btn.dataset.copyTarget);
+          if (!el) return;
+          const label = btn.querySelector("span");
+          const orig = label ? label.textContent : "";
+          try {
+            await navigator.clipboard.writeText(el.textContent.trim());
+            if (label) label.textContent = "Copied";
+            btn.classList.add("copied");
+            setTimeout(() => {
+              if (label) label.textContent = orig;
+              btn.classList.remove("copied");
+            }, 1600);
+          } catch {}
+        });
+      });
+
+      // Scroll header separation
+      const nav = document.getElementById("topNav");
+      const onScroll = () => nav.classList.toggle("scrolled", window.scrollY > 10);
+      window.addEventListener("scroll", onScroll, { passive: true });
+      onScroll();
+
+      renderStage();
+      renderGatewayPreview();
+
+      // Subtle interactive silver dot field (idle-paused, respects reduced motion)
+      const canvas = document.getElementById("dotField");
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (canvas && !reduced) {
+        const ctx = canvas.getContext("2d", { alpha: true });
+        if (ctx) {
+          document.body.classList.add("dot-ready");
+          const STEP = 20;
+          const RADIUS = 138;
+          const R2 = RADIUS * RADIUS;
+          let w = 0, h = 0, cols = 0, rows = 0, dpr = 1, raf = null;
+          let heat = new Float32Array(0);
+          const ptr = { x: -9999, y: -9999, active: false };
+
+          function resize() {
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            w = window.innerWidth;
+            h = window.innerHeight;
+            canvas.width = Math.round(w * dpr);
+            canvas.height = Math.round(h * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            cols = Math.ceil(w / STEP) + 1;
+            rows = Math.ceil(h / STEP) + 1;
+            heat = new Float32Array(cols * rows);
+            drawStatic();
+          }
+          function drawStatic() {
+            ctx.clearRect(0, 0, w, h);
+            ctx.fillStyle = "rgba(212,212,216,0.88)";
+            for (let r = 0; r < rows; r++) {
+              const y = r * STEP + 10;
+              for (let c = 0; c < cols; c++) {
+                ctx.beginPath();
+                ctx.arc(c * STEP + 10, y, 1, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+          }
+          let last = performance.now();
+          function frame(now) {
+            const dt = Math.min(0.05, (now - last) / 1000);
+            last = now;
+            const decay = Math.exp(-dt * 3.5);
+            let alive = false;
+            ctx.clearRect(0, 0, w, h);
+            for (let r = 0; r < rows; r++) {
+              const by = r * STEP + 10;
+              const off = r * cols;
+              for (let c = 0; c < cols; c++) {
+                const bx = c * STEP + 10;
+                const i = off + c;
+                let dx = 0, dy = 0, p = 0;
+                if (ptr.active) {
+                  const vx = bx - ptr.x, vy = by - ptr.y, d2 = vx * vx + vy * vy;
+                  if (d2 < R2 && d2 > 0.01) {
+                    const d = Math.sqrt(d2);
+                    const u = 1 - d / RADIUS;
+                    p = u * u * (3 - 2 * u);
+                    dx = (vx / d) * p * 4.8;
+                    dy = (vy / d) * p * 4.8;
+                    if (p > heat[i]) heat[i] = p;
+                  }
+                }
+                if (heat[i] > 0.005) { heat[i] *= decay; alive = true; } else heat[i] = 0;
+                const e = Math.min(1, Math.max(p, heat[i] * 0.8));
+                const cr = Math.round(212 + (18 - 212) * e);
+                ctx.fillStyle = "rgba(" + cr + "," + cr + "," + (cr + 2) + "," + (0.85 + e * 0.15).toFixed(2) + ")";
+                ctx.beginPath();
+                ctx.arc(bx + dx, by + dy, 1 + e * 1.1, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+            if (ptr.active || alive) { raf = requestAnimationFrame(frame); } else { raf = null; }
+          }
+          window.addEventListener("pointermove", (e) => {
+            ptr.x = e.clientX; ptr.y = e.clientY; ptr.active = true;
+            if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
+          }, { passive: true });
+          window.addEventListener("pointerleave", () => { ptr.active = false; });
+          window.addEventListener("resize", resize);
+          resize();
+        }
+      }
+    })();
+  </script>
 </body>
 </html>
