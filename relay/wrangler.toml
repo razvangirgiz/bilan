@@ -1,0 +1,21 @@
+# bilan relay (see worker.js). Deploy with: npx wrangler deploy
+# Live at https://bilan-relay.razvangirgiz.workers.dev. The same URL is in RELAY_URL
+# (docs/callback.html, also its connect-src) and DEFAULT_RELAY_URL (src/wizard/relay.ts).
+name = "bilan-relay"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+# Pages allowed to write a slot from a browser: the bilan redirect page.
+ALLOWED_ORIGINS = "https://razvangirgiz.github.io"
+
+[[durable_objects.bindings]]
+name = "SLOT"
+class_name = "Slot"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Slot"]
+
+[observability]
+enabled = false

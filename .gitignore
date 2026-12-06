@@ -13,3 +13,6 @@ imports/
 .env
 .env.local
 .DS_Store
+
+# Local state of the relay dev server
+.wrangler/

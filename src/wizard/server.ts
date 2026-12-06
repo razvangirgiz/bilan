@@ -112,6 +112,7 @@ import {
   isValidYearMonth,
 } from "../utils/dates.js";
 import { renderWizardHtml } from "./ui.js";
+import { takeRelaySlot } from "./relay.js";
 
 interface PendingWizardAuth {
   state: string;
@@ -149,6 +150,8 @@ const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB
 const MAX_LOGO_CACHE_FILES = 200;
 const APP_INFO_CACHE_TTL_MS = 5 * 60 * 1000;
 const AUTH_TTL_MS = 15 * 60 * 1000;
+const RELAY_POLL_MS = 2000;
+const RELAY_WATCH_MS = 10 * 60 * 1000;
 const MAX_COMPLETED_AUTHS = 100;
 const MAX_EXPORT_ROWS = 25_000;
 
@@ -406,6 +409,9 @@ export class SetupWizardServer {
   private readonly csrfToken = crypto.randomBytes(24).toString("hex");
   private readonly pendingAuths = new Map<string, PendingWizardAuth>();
   private readonly completedAuths = new Map<string, CompletedWizardAuth>();
+  /** Exchanges in flight, so a code that arrives twice (relay and direct redirect) is used once. */
+  private readonly settlingAuths = new Map<string, Promise<CompletedWizardAuth>>();
+  private readonly relayWatchers = new Map<string, NodeJS.Timeout>();
   private appInfoCache: {
     info: EnableBankingAppInfo | null;
     error: string | null;
@@ -716,6 +722,8 @@ export class SetupWizardServer {
   async stop(): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;
+    for (const timer of this.relayWatchers.values()) clearTimeout(timer);
+    this.relayWatchers.clear();
     this.ctx.authServer.close();
     await this.tunnelManager.stop();
     await this.mcpGateway.stop();
@@ -930,6 +938,17 @@ export class SetupWizardServer {
       }
       if (method === "GET" && pathname === "/api/export") {
         this.handleExport(url, res);
+        return;
+      }
+      if (method === "GET" && pathname === "/api/setup/phone-qr") {
+        // Lets the Enable Banking activation step be done on the phone, where the bank apps are.
+        const target = "https://enablebanking.com/sign-in/";
+        const qrSvg = await QRCode.toString(target, {
+          type: "svg",
+          margin: 1,
+          color: { dark: "#0A0A0A", light: "#FFFFFF" },
+        });
+        sendJson(res, 200, { url: target, qrSvg });
         return;
       }
       if (method === "GET" && pathname === "/api/banks/connect-status") {
@@ -2035,6 +2054,7 @@ export class SetupWizardServer {
       defaultEntityId: targetEntity?.id,
       createdAt: Date.now(),
     });
+    this.watchRelay(state);
 
     const qrSvg = await QRCode.toString(url, {
       type: "svg",
@@ -2049,11 +2069,97 @@ export class SetupWizardServer {
       validUntil,
       redirectUri: this.config.enableBanking.redirectUri,
       autoCallbackActive: this.isAutoCallbackReady(),
+      // With the relay, an approval finished on the phone comes back by itself: lead with the QR code.
+      phoneReady: this.relayActive(),
     });
+  }
+
+  /** The relay only serves the hosted redirect page; a custom redirect URL never goes through it. */
+  private relayActive(): boolean {
+    return Boolean(
+      this.config.relayUrl &&
+        this.config.enableBanking.redirectUri.trim().startsWith(DEFAULT_REDIRECT_URI)
+    );
+  }
+
+  /**
+   * Waits for the approval to come back through the relay: that is the path when the user
+   * finishes at the bank on another device, where the redirect page cannot reach 127.0.0.1.
+   * Stops as soon as the approval is no longer pending (done, failed, expired or cancelled).
+   */
+  private watchRelay(state: string): void {
+    if (!this.relayActive()) return;
+    const relayUrl = this.config.relayUrl;
+    const startedAt = Date.now();
+    const tick = async (): Promise<void> => {
+      this.relayWatchers.delete(state);
+      if (this.stopped || !this.pendingAuths.has(state)) return;
+      if (Date.now() - startedAt > RELAY_WATCH_MS) return;
+      try {
+        const arrived = await takeRelaySlot(relayUrl, state);
+        if (arrived && !this.stopped && this.pendingAuths.has(state)) {
+          if ("code" in arrived) {
+            await this.settleAuth(state, arrived.code);
+          } else {
+            // The approval ended on the other device without a code: stop the wait and say why.
+            this.pendingAuths.delete(state);
+            this.completedAuths.set(state, {
+              status: "error",
+              error:
+                arrived.error === "access_denied"
+                  ? "The approval was cancelled. Nothing was shared."
+                  : `The bank did not finish the approval (${arrived.detail || arrived.error}). Try again; if it happens twice, the bank's connection is having trouble.`,
+              completedAt: Date.now(),
+            });
+          }
+          return;
+        }
+      } catch {
+        // Relay unreachable for a moment: the next tick tries again, and the direct redirect still works.
+      }
+      if (this.stopped || !this.pendingAuths.has(state)) return;
+      const timer = setTimeout(() => void tick(), RELAY_POLL_MS);
+      timer.unref();
+      this.relayWatchers.set(state, timer);
+    };
+    const first = setTimeout(() => void tick(), RELAY_POLL_MS);
+    first.unref();
+    this.relayWatchers.set(state, first);
+  }
+
+  /** Exchanges the code once and records the outcome the UI is polling for. */
+  private settleAuth(state: string, code: string): Promise<CompletedWizardAuth> {
+    const running = this.settlingAuths.get(state);
+    if (running) return running;
+    const settle = (async (): Promise<CompletedWizardAuth> => {
+      let done: CompletedWizardAuth;
+      try {
+        const result = await this.completeExchange(code, state);
+        done = {
+          status: "success",
+          bankName: result.bankName,
+          accountsSynced: result.accountsSynced,
+          transactionsAdded: result.transactionsAdded,
+          completedAt: Date.now(),
+        };
+      } catch (err) {
+        done = {
+          status: "error",
+          error: err instanceof Error ? err.message : String(err),
+          completedAt: Date.now(),
+        };
+      }
+      this.completedAuths.set(state, done);
+      this.settlingAuths.delete(state);
+      return done;
+    })();
+    this.settlingAuths.set(state, settle);
+    return settle;
   }
 
   private isAutoCallbackReady(): boolean {
     if (this.httpsCallbackUrl) return true;
+    if (this.relayActive()) return true;
     const uri = this.config.enableBanking.redirectUri.trim();
     return (
       uri.startsWith(DEFAULT_REDIRECT_URI) &&
@@ -2168,7 +2274,11 @@ export class SetupWizardServer {
       return;
     }
 
-    if (!state || !this.pendingAuths.has(state)) {
+    // The same approval may already have arrived through the relay: show its outcome instead of an error.
+    const already = state
+      ? (await this.settlingAuths.get(state)) ?? this.completedAuths.get(state)
+      : undefined;
+    if (!state || (!already && !this.pendingAuths.has(state))) {
       const msg = encodeURIComponent(
         "Expired or unknown OAuth state. Please start the bank connection again from bilan."
       );
@@ -2177,34 +2287,20 @@ export class SetupWizardServer {
       return;
     }
 
-    try {
-      const result = await this.completeExchange(code, state);
-      this.completedAuths.set(state, {
-        status: "success",
-        bankName: result.bankName,
-        accountsSynced: result.accountsSynced,
-        transactionsAdded: result.transactionsAdded,
-        completedAt: Date.now(),
-      });
+    const done = already ?? (await this.settleAuth(state, code));
+    if (done.status === "success") {
       const q = new URLSearchParams({
         step: "banks",
-        connected: result.bankName,
-        accounts: String(result.accountsSynced),
-        tx: String(result.transactionsAdded),
+        connected: done.bankName ?? "Bank",
+        accounts: String(done.accountsSynced ?? 0),
+        tx: String(done.transactionsAdded ?? 0),
       });
       res.writeHead(302, { Location: `${this.baseUrl}/?${q.toString()}` });
-      res.end();
-    } catch (err) {
-      const errText = err instanceof Error ? err.message : String(err);
-      this.completedAuths.set(state, {
-        status: "error",
-        error: errText,
-        completedAt: Date.now(),
-      });
-      const msg = encodeURIComponent(errText);
+    } else {
+      const msg = encodeURIComponent(done.error ?? "Bank connection failed.");
       res.writeHead(302, { Location: `${this.baseUrl}/?step=banks&error=${msg}` });
-      res.end();
     }
+    res.end();
   }
 
   private async handleSync(

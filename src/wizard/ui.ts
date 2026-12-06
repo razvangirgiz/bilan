@@ -802,6 +802,395 @@ export function renderWizardHtml(params: {
     }
     .btn-dark-ghost:hover:not(:disabled) { background: #27272a; border-color: #52525b; }
 
+    /* First-run onboarding: one thing per screen, the agent's eyes as the guide */
+    .onb {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: var(--canvas);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      animation: onbIn 320ms var(--ease-state) both;
+    }
+    .onb { --eye-white: #ffffff; --eye-ink: #0a0a0a; --eye-line: #0a0a0a; --obsidian-hover: #27272a; --tile: var(--surface); --lid: var(--canvas); }
+    @media (prefers-color-scheme: dark) {
+      .onb {
+        color-scheme: dark;
+        --canvas: #0b0b0d;
+        --surface: #151518;
+        --surface-subtle: #1f1f23;
+        --hairline: #27272b;
+        --hairline-strong: #3d3d44;
+        --obsidian: #fafafa;
+        --on-obsidian: #0a0a0a;
+        --obsidian-hover: #d4d4d8;
+        --ink: #fafafa;
+        --muted-ink: #a1a1aa;
+        --swiss-cobalt: #fafafa;
+        --on-swiss-cobalt: #0a0a0a;
+        --cobalt-tint: #1f1f23;
+        --on-cobalt-tint: #fafafa;
+        --success: #fafafa;
+        --success-ink: #e4e4e7;
+        --success-tint: #1f1f23;
+        --on-success-tint: #fafafa;
+        --live-dot: #fafafa;
+        --warning: #a1a1aa;
+        --warning-tint: #1f1f23;
+        --on-warning-tint: #fafafa;
+        --error: #f87171;
+        --error-ink: #fca5a5;
+        --error-tint: #2a1414;
+        --on-error-tint: #fecaca;
+        --eye-white: #fafafa;
+        --eye-line: transparent;
+        --lid: #303036;
+        --tile: #fafafa;
+      }
+    }
+    .onb { color: var(--ink); }
+    .onb-brand svg rect { fill: var(--ink); }
+    .onb-brand svg path { fill: var(--canvas); }
+    .onb .bank-logo, .onb .client-icon { background: var(--tile); }
+    .onb .btn-obsidian:hover:not(:disabled), .onb .btn-cobalt:hover:not(:disabled) { background: var(--obsidian-hover); border-color: var(--obsidian-hover); }
+    .onb.leaving { animation: onbOut 260ms var(--ease-state) both; pointer-events: none; }
+    @keyframes onbIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes onbOut { to { opacity: 0; transform: scale(1.012); } }
+    .onb-top {
+      flex: none;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: start;
+      gap: 16px;
+      padding: 20px 28px 0;
+    }
+    .onb-brand { display: inline-flex; align-items: center; gap: 9px; font-family: var(--font-display); font-weight: 700; font-size: 19px; letter-spacing: -0.5px; color: var(--ink); }
+    .onb-prog { list-style: none; margin: 6px 0 0; padding: 0; display: flex; gap: 6px; width: min(440px, 48vw); }
+    .onb-prog li { flex: 1; min-width: 0; }
+    .onb-prog i { display: block; height: 3px; border-radius: 2px; background: var(--hairline); overflow: hidden; position: relative; }
+    .onb-prog i::after { content: ""; position: absolute; inset: 0; background: var(--obsidian); transform-origin: 0 50%; transform: scaleX(var(--f, 0)); transition: transform 560ms var(--ease-state); }
+    .onb-prog span { display: block; margin-top: 7px; font-size: 11.5px; line-height: 16px; font-weight: 600; color: var(--muted-ink); transition: color 200ms ease-out; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .onb-prog li.on span { color: var(--ink); }
+    .onb-skip { justify-self: end; border: 0; background: none; padding: 6px 8px; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted-ink); cursor: pointer; border-radius: 8px; }
+    .onb-skip:hover { color: var(--ink); background: var(--surface-subtle); }
+    .onb-stage { flex: 1; display: flex; flex-direction: column; padding: 24px 24px 40px; }
+    .onb-col { width: 100%; max-width: 560px; margin: auto; text-align: center; }
+
+    .onb-eyes { --px: 0; --py: 0.2; --lt: 0; --lb: 0; --ps: 1; --es: 1; --E: 60px; display: inline-flex; gap: 8px; margin-bottom: 22px; }
+    .onb-eye { position: relative; width: var(--E); height: var(--E); border-radius: 50%; background: var(--eye-white); overflow: hidden; transform: scale(var(--es)); transition: transform 260ms var(--ease-state); }
+    .onb-eye::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--eye-line); pointer-events: none; }
+    .onb-pupil { position: absolute; left: 29%; top: 29%; width: 42%; height: 42%; border-radius: 50%; background: var(--eye-ink); transform: translate(calc(var(--px) * var(--E) * 0.23), calc(var(--py) * var(--E) * 0.23)) scale(var(--ps)); transition: transform 200ms var(--ease-state); }
+    .onb-pupil::after { content: ""; position: absolute; left: 17%; top: 15%; width: 27%; height: 27%; border-radius: 50%; background: var(--eye-white); }
+    .onb-lid { position: absolute; left: -30%; right: -30%; height: 100%; background: var(--lid); transition: transform 220ms var(--ease-state); }
+    .onb-lid.up { top: -100%; border-bottom: 2px solid var(--eye-ink); transform: translateY(calc(var(--lt) * 100%)); }
+    .onb-lid.dn { bottom: -100%; border-top: 2px solid var(--eye-ink); border-radius: 50% 50% 0 0 / 40% 40% 0 0; transform: translateY(calc(var(--lb) * -100%)); }
+    .onb-eyes[data-mood="happy"] { --lb: var(--happy-lb, 0.5); --ps: 1.08; }
+    .onb-eyes[data-mood="happy"] .onb-pupil { translate: 0 var(--happy-shift, 0); }
+    .onb-eyes[data-mood="happy"] .onb-lid.dn { left: -6%; right: -6%; border-radius: 50% 50% 0 0 / 70% 70% 0 0; }
+    .onb:focus { outline: none; }
+    .onb-ic { display: inline-flex; }
+    .onb[data-screen="bank"] .onb-eyes, .onb[data-screen="ai"] .onb-eyes { --E: 44px; margin-bottom: 14px; }
+    .onb[data-screen="bank"] .onb-piece, .onb[data-screen="ai"] .onb-piece { margin-top: 20px; }
+    .onb-eyes[data-mood="wide"] { --es: 1.08; --ps: 0.72; }
+    .onb-eyes[data-mood="read"] { --lt: 0.17; }
+    .onb-eyes.blink { --lt: 1; }
+    .onb-eyes.blink .onb-lid { transition-duration: 90ms; }
+
+    .onb-s { display: none; }
+    .onb-s.on { display: block; }
+    .onb-s.on > * { animation: onbRise 480ms var(--ease-state) both; }
+    .onb-s.on > *:nth-child(2) { animation-delay: 50ms; }
+    .onb-s.on > *:nth-child(3) { animation-delay: 100ms; }
+    .onb-s.on > *:nth-child(4) { animation-delay: 160ms; }
+    .onb-s.on > *:nth-child(5) { animation-delay: 220ms; }
+    .onb.back .onb-s.on > * { animation-name: onbRiseBack; }
+    @keyframes onbRise { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+    @keyframes onbRiseBack { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+    .onb-kicker { font-size: 12.5px; line-height: 18px; font-weight: 600; color: var(--muted-ink); }
+    .onb h2 { margin: 6px 0 0; font-family: var(--font-display); font-size: clamp(30px, 4.4vw, 40px); line-height: 1.05; letter-spacing: -1.2px; font-weight: 600; color: var(--ink); }
+    .onb-p { margin: 12px auto 0; font-size: 15.5px; line-height: 23px; color: var(--muted-ink); max-width: 46ch; }
+    .onb-p strong { color: var(--ink); font-weight: 600; }
+    .onb-piece { margin: 26px auto 0; text-align: left; }
+    .onb-fine { margin: 14px auto 0; font-size: 13px; line-height: 19px; color: var(--muted-ink); max-width: 52ch; }
+    .onb-nav { margin-top: 28px; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 46px; }
+    .onb-next, .onb-open {
+      height: 46px; padding: 0 22px; border-radius: 12px; border: 0;
+      background: var(--obsidian); color: var(--on-obsidian);
+      font-family: var(--font-body); font-weight: 600; font-size: 15px; text-decoration: none;
+      display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+      transition: transform 140ms var(--ease-state), background-color 140ms ease-out;
+    }
+    .onb-next:hover, .onb-open:hover { background: var(--obsidian-hover); }
+    .onb-next:active, .onb-open:active { transform: scale(0.97); }
+    .onb-back { height: 46px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--hairline-strong); background: var(--surface); font-family: var(--font-body); font-weight: 600; font-size: 14px; color: var(--ink); cursor: pointer; }
+    .onb-back:hover { background: var(--surface-subtle); }
+    .onb-link { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+    .onb-list { list-style: none; margin: 0 auto; padding: 0; max-width: 400px; border: 1px solid var(--hairline); border-radius: 14px; background: var(--surface); overflow: hidden; }
+    .onb-list li { display: flex; align-items: center; gap: 14px; padding: 13px 16px; opacity: 0; animation: onbRow 520ms var(--ease-state) forwards; }
+    .onb-list li + li { border-top: 1px solid var(--hairline); }
+    .onb-list li:nth-child(1) { animation-delay: 260ms; }
+    .onb-list li:nth-child(2) { animation-delay: 380ms; }
+    .onb-list li:nth-child(3) { animation-delay: 500ms; }
+    .onb-list li > span { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--obsidian); color: var(--on-obsidian); display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 700; }
+    .onb-list b { display: block; font-size: 14.5px; line-height: 20px; font-weight: 600; color: var(--ink); }
+    .onb-list small { display: block; font-size: 12.5px; line-height: 18px; color: var(--muted-ink); }
+    @keyframes onbRow { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+    /* Small living pictures of what the other site looks like */
+    .vg { max-width: 420px; margin: 0 auto; border: 1px solid var(--hairline); border-radius: 14px; background: var(--surface); padding: 14px 16px 16px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 18px 36px -22px rgba(0, 0, 0, 0.22); display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--ink); }
+    .vg-bar { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: var(--muted-ink); }
+    .vg-bar i { width: 7px; height: 7px; border-radius: 50%; background: var(--hairline-strong); }
+    .vg-bar span { margin-left: 6px; }
+    .vg-field { height: 38px; border: 1px solid var(--hairline-strong); border-radius: 8px; display: flex; align-items: center; padding: 0 12px; font-family: var(--font-mono); font-size: 13px; }
+    .vg-type { display: inline-block; overflow: hidden; white-space: nowrap; width: 0; animation: vgType 8s steps(15, end) infinite; }
+    .vg-caret { width: 1.5px; height: 16px; background: var(--ink); margin-left: 1px; animation: vgBlink 1s steps(1) infinite; }
+    .vg-go { align-self: flex-start; height: 32px; padding: 0 14px; border-radius: 8px; background: var(--obsidian); color: var(--on-obsidian); font-weight: 600; font-size: 12.5px; display: inline-flex; align-items: center; animation: vgPress 8s infinite; }
+    .vg-mail { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 8px; background: var(--surface-subtle); border: 1px solid var(--hairline); font-weight: 500; opacity: 0; animation: vgMail 8s infinite; }
+    @keyframes vgType { 0%, 6% { width: 0; } 30%, 94% { width: 15ch; } 100% { width: 0; } }
+    @keyframes vgBlink { 50% { opacity: 0; } }
+    @keyframes vgPress { 0%, 36% { transform: none; } 39% { transform: scale(0.92); } 42%, 100% { transform: none; } }
+    @keyframes vgMail { 0%, 44% { opacity: 0; transform: translateY(6px); } 50%, 92% { opacity: 1; transform: none; } 97%, 100% { opacity: 0; } }
+
+    .of { max-width: 520px; margin: 0 auto; border: 1px solid var(--hairline); border-radius: 14px; background: var(--surface); overflow: hidden; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 18px 36px -22px rgba(0, 0, 0, 0.22); }
+    .of-row { display: grid; grid-template-columns: 118px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 46px; padding: 8px 14px; font-size: 13.5px; opacity: 0; animation: onbRow 480ms var(--ease-state) forwards; }
+    .of-row + .of-row { border-top: 1px solid var(--hairline); }
+    .of-row:nth-child(1) { animation-delay: 240ms; }
+    .of-row:nth-child(2) { animation-delay: 340ms; }
+    .of-row:nth-child(3) { animation-delay: 440ms; }
+    .of-row:nth-child(4) { animation-delay: 540ms; }
+    .of-row:nth-child(5) { animation-delay: 640ms; }
+    .of-row > span { font-size: 12.5px; color: var(--muted-ink); }
+    @media (min-width: 780px) { .of-wide { max-width: none; margin: 0 -70px; } }
+    @media (max-height: 780px) {
+      .onb-stage { padding: 12px 24px 24px; }
+      .onb-eyes, .onb[data-screen="bank"] .onb-eyes, .onb[data-screen="ai"] .onb-eyes { --E: 40px; margin-bottom: 10px; }
+      .onb h2 { font-size: 30px; }
+      .onb-piece, .onb[data-screen="bank"] .onb-piece, .onb[data-screen="ai"] .onb-piece { margin-top: 18px; }
+      .onb-nav { margin-top: 18px; }
+      .of-step { padding: 12px 18px; }
+    }
+    .of-wide .of-row { grid-template-columns: 148px minmax(0, 1fr) auto; }
+    .of-wide .of-row:nth-child(6) { animation-delay: 740ms; }
+    .of-step { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 14px; padding: 16px 18px; opacity: 0; animation: onbRow 480ms var(--ease-state) 240ms forwards; }
+    .of-step + .of-step { border-top: 1px solid var(--hairline); animation-delay: 380ms; }
+    .of-n { width: 26px; height: 26px; border-radius: 50%; background: var(--obsidian); color: var(--on-obsidian); display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 700; }
+    .of-step small { display: block; font-size: 12.5px; line-height: 18px; color: var(--muted-ink); margin: 3px 0 8px; }
+    .of-step p { margin: 9px 0 0; font-size: 13px; line-height: 19px; color: var(--muted-ink); }
+    .of-radio { display: flex; align-items: flex-start; gap: 9px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); }
+    .of-radio i { position: relative; flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; border: 1.5px solid var(--ink); }
+    .of-radio i::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--ink); transform: scale(0); animation: ofDot 420ms var(--ease-state) 1100ms forwards; }
+    @keyframes ofDot { to { transform: none; } }
+    .of-row b { font-weight: 600; }
+    .of-row b.soft { font-weight: 500; color: var(--muted-ink); }
+    .of-row code { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+    .of-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--surface-subtle); border: 1px solid var(--hairline); }
+    .of-seg em { font-style: normal; font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 6px; color: var(--muted-ink); }
+    .of-seg em.sel { animation: ofPick 520ms var(--ease-state) 900ms forwards; }
+    @keyframes ofPick { to { background: var(--obsidian); color: var(--on-obsidian); } }
+
+    .vg-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; font-size: 14px; }
+    .vg-pill { position: relative; width: 74px; height: 22px; flex: none; }
+    .vg-pill em { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; border-radius: 11px; font-style: normal; font-size: 11.5px; font-weight: 600; }
+    .vg-pill .a { background: var(--surface-subtle); border: 1px solid var(--hairline-strong); color: var(--muted-ink); animation: vgOff 9s infinite; }
+    .vg-pill .b { background: var(--obsidian); color: var(--on-obsidian); opacity: 0; animation: vgOn 9s infinite; }
+    .vg-act { align-self: flex-start; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--hairline-strong); font-weight: 600; font-size: 12.5px; display: inline-flex; align-items: center; animation: vgPress2 9s infinite; }
+    .vg-acc { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 1px solid var(--hairline); border-radius: 8px; font-weight: 500; opacity: 0; animation: vgAcc 9s infinite; }
+    .vg-acc i { position: relative; width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--hairline-strong); flex: none; }
+    .vg-acc i::after { content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--on-obsidian); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+    .vg-acc.one i { animation: vgTick1 9s infinite; }
+    .vg-acc.two i { animation: vgTick2 9s infinite; }
+    @keyframes vgPress2 { 0%, 10% { transform: none; background: transparent; } 13% { transform: scale(0.94); background: var(--surface-subtle); } 17%, 100% { transform: none; background: transparent; } }
+    @keyframes vgAcc { 0%, 18% { opacity: 0; transform: translateY(6px); } 24%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+    @keyframes vgTick1 { 0%, 34% { background: transparent; border-color: var(--hairline-strong); } 38%, 94% { background: var(--obsidian); border-color: var(--obsidian); } 100% { background: transparent; border-color: var(--hairline-strong); } }
+    @keyframes vgTick2 { 0%, 46% { background: transparent; border-color: var(--hairline-strong); } 50%, 94% { background: var(--obsidian); border-color: var(--obsidian); } 100% { background: transparent; border-color: var(--hairline-strong); } }
+    @keyframes vgOn { 0%, 60% { opacity: 0; transform: scale(0.9); } 66%, 94% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+    @keyframes vgOff { 0%, 60% { opacity: 1; } 66%, 94% { opacity: 0; } 100% { opacity: 1; } }
+
+    /* The real controls, borrowed from the admin while a screen needs them */
+    .onb .dropzone { padding: 46px 24px; border-radius: 16px; background: var(--surface); }
+    .onb .dropzone .dropzone-circle { animation: onbBob 2.6s ease-in-out infinite; }
+    @keyframes onbBob { 50% { transform: translateY(-5px); } }
+    .onb-note { margin: 12px auto 0; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--hairline-strong); background: var(--surface); font-size: 13px; line-height: 19px; color: var(--ink); display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; }
+    .onb .approval-drawer.phone { display: none; }
+    .onb-note-btns { display: inline-flex; gap: 6px; flex: none; }
+    .onb-qr { width: fit-content; margin: 0 auto; padding: 16px 16px 12px; border: 1px solid var(--hairline); border-radius: 18px; background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 18px 36px -22px rgba(0, 0, 0, 0.22); display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    .onb-qr-code { width: 208px; height: 208px; padding: 10px; border-radius: 10px; background: #ffffff; }
+    .onb-qr-code img { width: 100%; height: 100%; display: block; }
+    .onb-qr-wait { display: inline-flex; align-items: center; gap: 8px; max-width: 228px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--muted-ink); text-align: center; }
+    @media (max-height: 780px) { .onb-qr-code { width: 168px; height: 168px; } }
+    .onb #bankTabPsd2 { border: 0; box-shadow: none; background: transparent; padding: 0; gap: 10px; }
+    .onb #bankTabPsd2 > div:first-child, .onb .onb-hide { display: none; }
+    .onb #bankTabPsd2 .grid-2 { grid-template-columns: 170px minmax(0, 1fr); }
+    .onb .bank-list { background: var(--surface); max-height: max(150px, min(320px, calc(100svh - 500px))); }
+    .onb #clientsCard { max-height: max(240px, calc(100svh - 400px)); overflow-y: auto; }
+    .onb #clientsCard .card-head { display: none; }
+    .onb-prompts { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+    .onb-prompts button { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 14px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--surface); font-family: var(--font-body); font-size: 14px; color: var(--ink); cursor: pointer; text-align: left; opacity: 0; animation: onbRow 520ms var(--ease-state) forwards; }
+    .onb-prompts button:nth-child(1) { animation-delay: 300ms; }
+    .onb-prompts button:nth-child(2) { animation-delay: 420ms; }
+    .onb-prompts button:nth-child(3) { animation-delay: 540ms; }
+    .onb-prompts button:hover { border-color: var(--hairline-strong); }
+    .onb-prompts .ms { color: var(--muted-ink); flex: none; }
+    @media (max-width: 640px) {
+      .onb-top { grid-template-columns: auto 1fr; padding: 16px 18px 0; }
+      .onb-prog { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+      .onb-eyes { --E: 48px; margin-bottom: 14px; }
+      .of-row, .of-wide .of-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; }
+      .of-row > span { grid-column: 1 / -1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .onb, .onb * { animation: none !important; transition: none !important; }
+      .onb-list li, .of-row, .of-step, .onb-prompts button, .vg-mail, .vg-acc { opacity: 1; }
+      .of-radio i::after { transform: none; }
+      .vg-type { width: 15ch; }
+      .of-seg em.sel { background: var(--obsidian); color: var(--on-obsidian); }
+      .vg-pill .a { opacity: 0; } .vg-pill .b { opacity: 1; }
+      .vg-acc i { background: var(--obsidian); border-color: var(--obsidian); }
+    }
+
+    /* Guided setup: what to do now, on every screen, until bilan works end to end */
+    .rail-card.setup-first #navSetupGroup { order: -2; }
+    .rail-card.setup-first .nav-divider { order: -1; }
+    .setup-guide {
+      background: var(--surface);
+      border: 1px solid var(--hairline-strong);
+      border-radius: 10px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+      margin-bottom: 12px;
+      overflow: hidden;
+    }
+    .sg-main {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px 20px;
+      padding: 14px 18px;
+    }
+    .sg-text { min-width: 0; flex: 1 1 320px; }
+    .sg-kicker { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted-ink); }
+    .sg-title { margin-top: 2px; font-family: var(--font-display); font-size: 17px; line-height: 22px; letter-spacing: -0.3px; font-weight: 600; color: var(--ink); }
+    .sg-sub { margin-top: 3px; font-size: 13px; line-height: 19px; color: var(--muted-ink); max-width: 62ch; }
+    .sg-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+    .sg-steps {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-top: 1px solid var(--hairline);
+      margin-top: -1px;
+      background: var(--surface-subtle);
+    }
+    .sg-steps li { min-width: 0; }
+    .sg-steps li + li { border-left: 1px solid var(--hairline); }
+    .sg-steps button {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 18px;
+      border: 0;
+      background: transparent;
+      font-family: var(--font-body);
+      font-size: 12.5px;
+      line-height: 18px;
+      font-weight: 500;
+      color: var(--muted-ink);
+      cursor: pointer;
+      text-align: left;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .sg-steps button:hover { color: var(--ink); }
+    .sg-num {
+      flex: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 1px solid var(--hairline-strong);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--surface);
+      color: var(--muted-ink);
+    }
+    .sg-steps li.now button { color: var(--ink); font-weight: 600; background: var(--surface); }
+    .sg-steps li.now .sg-num { background: var(--obsidian); border-color: var(--obsidian); color: var(--on-obsidian); }
+    .sg-steps li.done button { color: var(--ink); }
+    .sg-steps li.done .sg-num { background: var(--surface-subtle); color: var(--ink); }
+    .sg-prompts { display: flex; flex-direction: column; gap: 6px; padding: 0 18px 14px; }
+    .sg-prompts button {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 12px;
+      border: 1px solid var(--hairline);
+      border-radius: var(--r);
+      background: var(--surface-subtle);
+      font-family: var(--font-body);
+      font-size: 13px;
+      color: var(--ink);
+      cursor: pointer;
+      text-align: left;
+    }
+    .sg-prompts button:hover { border-color: var(--hairline-strong); }
+    .sg-prompts .ms { color: var(--muted-ink); flex: none; }
+
+    /* The key walkthrough: every step visible, in order, in plain words */
+    .walk { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; counter-reset: walk; }
+    .walk > li {
+      counter-increment: walk;
+      position: relative;
+      padding: 12px 0 12px 34px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .walk > li:first-child { border-top: 0; padding-top: 2px; }
+    .walk > li::before {
+      content: counter(walk);
+      position: absolute;
+      left: 0;
+      top: 12px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--surface-subtle);
+      border: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .walk > li:first-child::before { top: 2px; }
+    .walk-h { font-size: 13.5px; line-height: 20px; font-weight: 600; color: var(--ink); }
+    .walk-p { font-size: 13px; line-height: 19px; color: var(--muted-ink); max-width: 68ch; }
+    .walk-p strong { color: var(--ink); font-weight: 600; }
+    .walk .btn { align-self: flex-start; }
+    .guide-body a.btn-obsidian { color: var(--on-obsidian); text-decoration: none; }
+    .walk .copy-bar { max-width: 560px; }
+    details.adv { border-top: 1px solid var(--hairline); padding-top: 10px; }
+    details.adv > summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--muted-ink); list-style: none; display: inline-flex; align-items: center; gap: 4px; }
+    details.adv > summary::-webkit-details-marker { display: none; }
+    details.adv > summary:hover { color: var(--ink); }
+    details.adv[open] > summary .ms { transform: rotate(180deg); }
+    details.adv > .adv-body { margin-top: 10px; display: flex; flex-direction: column; gap: 12px; }
+    .link-btn { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+    @media (max-width: 720px) {
+      .sg-steps { grid-template-columns: 1fr; }
+      .sg-steps li + li { border-left: 0; border-top: 1px solid var(--hairline); }
+    }
+
     /* Collapsible Guide */
     details.guide-card {
       background: var(--surface);
@@ -1060,6 +1449,10 @@ export function renderWizardHtml(params: {
       gap: 12px;
     }
     .approval-drawer.show { display: flex; }
+    .approval-drawer.phone .drawer-grid { grid-template-columns: 168px minmax(0, 1fr); }
+    .approval-drawer.phone .qr-card { width: 168px; height: 168px; background: #ffffff; }
+    .approval-drawer.phone .qr-card img { width: 100%; height: 100%; }
+    .approval-drawer.phone #openAuthTabBtn { background: var(--surface); color: var(--ink); border-color: var(--hairline-strong); }
 
     .drawer-grid {
       display: grid;
@@ -3270,10 +3663,161 @@ export function renderWizardHtml(params: {
     </div>
   </header>
 
+  <!-- First-run onboarding: full screen, one step per screen. The admin underneath is unchanged. -->
+  <div class="onb hidden" id="onb" tabindex="-1" role="dialog" aria-modal="true" aria-label="Set up bilan">
+    <div class="onb-top">
+      <div class="onb-brand" id="onbBrand"></div>
+      <ol class="onb-prog" aria-label="Setup progress">
+        <li><i id="onbBar0"></i><span>Access key</span></li>
+        <li><i id="onbBar1"></i><span>Bank</span></li>
+        <li><i id="onbBar2"></i><span>AI app</span></li>
+      </ol>
+      <button type="button" class="onb-skip" id="onbSkip">Skip for now</button>
+    </div>
+    <div class="onb-stage">
+      <div class="onb-col">
+        <div class="onb-eyes blink" id="onbEyes" aria-hidden="true"><span class="onb-eye"><i class="onb-pupil"></i><i class="onb-lid up"></i><i class="onb-lid dn"></i></span><span class="onb-eye"><i class="onb-pupil"></i><i class="onb-lid up"></i><i class="onb-lid dn"></i></span></div>
+
+        <section class="onb-s" data-s="welcome">
+          <h2>Let your AI see your money.</h2>
+          <p class="onb-p">Three steps, about five minutes. Your data stays on this computer.</p>
+          <div class="onb-piece">
+            <ol class="onb-list">
+              <li><span>1</span><div><b>Get your bank access key</b><small>Your own key, from Enable Banking</small></div></li>
+              <li><span>2</span><div><b>Connect a bank</b><small>Read-only, approved on your bank's own page</small></div></li>
+              <li><span>3</span><div><b>Connect your AI app</b><small>One click for the app you already use</small></div></li>
+            </ol>
+          </div>
+          <p class="onb-fine"><button type="button" class="onb-link" id="onbHaveKey">I already have a key file</button></p>
+        </section>
+
+        <section class="onb-s" data-s="signin">
+          <div class="onb-kicker">Step 1 · Access key</div>
+          <h2>First, a key to your banks.</h2>
+          <p class="onb-p">bilan reads your banks through <strong>Enable Banking</strong>, a licensed provider. Sign in there with your email. There is no password: they send you a link.</p>
+          <div class="onb-piece">
+            <div class="vg" aria-hidden="true">
+              <div class="vg-bar"><i></i><i></i><i></i><span>enablebanking.com</span></div>
+              <div class="vg-field"><span class="vg-type">you@example.com</span><i class="vg-caret"></i></div>
+              <div class="vg-go">Sign in</div>
+              <div class="vg-mail">Sign-in link sent. Open it from your inbox.</div>
+            </div>
+          </div>
+          <p class="onb-fine">It opens in a new tab. Come back here for the next step.</p>
+        </section>
+
+        <section class="onb-s" data-s="app">
+          <div class="onb-kicker">Step 1 · Access key</div>
+          <h2>Add an application.</h2>
+          <p class="onb-p">In their top menu open <strong>API applications</strong> and add a new one. The form starts with two choices:</p>
+          <div class="onb-piece">
+            <div class="of">
+              <div class="of-step"><span class="of-n">1</span><div>
+                <small>Environment</small>
+                <b class="of-seg"><em>Sandbox</em><em class="sel">Production</em></b>
+                <p>Production is your real banks. Sandbox only has pretend ones.</p>
+              </div></div>
+              <div class="of-step"><span class="of-n">2</span><div>
+                <small>Private RSA key and certificate</small>
+                <div class="of-radio"><i></i><span>Generate in the browser (using SubtleCrypto) and export private key</span></div>
+                <p>It sounds technical, but all you do is keep this option. Your browser creates the key and downloads it as a <span class="mono">.pem</span> file when you finish. That file is what bilan asks for later.</p>
+              </div></div>
+            </div>
+          </div>
+          <p class="onb-fine">Closed the tab? <a class="onb-link" href="https://enablebanking.com/sign-in/" target="_blank" rel="noreferrer">Open Enable Banking again</a></p>
+        </section>
+
+        <section class="onb-s" data-s="details">
+          <div class="onb-kicker">Step 1 · Access key</div>
+          <h2>Fill in the details.</h2>
+          <p class="onb-p">Copy these into their form. Only the email is yours to type.</p>
+          <div class="onb-piece">
+            <div class="of of-wide">
+              <div class="of-row"><span>Application name</span><b id="onbValName">bilan</b><button class="btn btn-sm" type="button" data-onb-copy="onbValName">${iconSpan("content_copy")}<span>Copy</span></button></div>
+              <div class="of-row"><span>Redirect URL</span><code id="onbRedirect">https://razvangirgiz.github.io/bilan/callback.html</code><button class="btn btn-sm" type="button" data-onb-copy="onbRedirect">${iconSpan("content_copy")}<span>Copy</span></button></div>
+              <div class="of-row"><span>Description</span><b id="onbValDesc">Personal finance on my own computer. Read-only access to my own accounts.</b><button class="btn btn-sm" type="button" data-onb-copy="onbValDesc">${iconSpan("content_copy")}<span>Copy</span></button></div>
+              <div class="of-row"><span>Data protection email</span><b class="soft">Your own email address</b><i></i></div>
+              <div class="of-row"><span>Privacy policy URL</span><code id="onbValPrivacy">https://razvangirgiz.github.io/bilan/privacy.html</code><button class="btn btn-sm" type="button" data-onb-copy="onbValPrivacy">${iconSpan("content_copy")}<span>Copy</span></button></div>
+              <div class="of-row"><span>Terms of service URL</span><code id="onbValTerms">https://razvangirgiz.github.io/bilan/terms.html</code><button class="btn btn-sm" type="button" data-onb-copy="onbValTerms">${iconSpan("content_copy")}<span>Copy</span></button></div>
+            </div>
+          </div>
+          <p class="onb-fine">Why a privacy policy and terms? The form is built for companies. Here the only user is you, so bilan provides both pages. They are shown only to the person approving access.</p>
+        </section>
+
+        <section class="onb-s" data-s="activate">
+          <div class="onb-kicker">Step 1 · Access key</div>
+          <h2>Register, then activate.</h2>
+          <p class="onb-p">Press <strong>Register</strong>: a <span class="mono">.pem</span> file lands in your Downloads folder. The application stays Inactive until you link your own accounts.</p>
+          <div class="onb-piece">
+            <div class="onb-qr hidden" id="onbEbPhone">
+              <div class="onb-qr-code" id="onbEbPhoneQr"></div>
+              <div class="onb-qr-wait"><span>Sign in with the same email, then press Activate by linking accounts</span></div>
+            </div>
+            <div class="vg" id="onbEbSteps" aria-hidden="true">
+              <div class="vg-row"><span>bilan</span><span class="vg-pill"><em class="a">Inactive</em><em class="b">Active</em></span></div>
+              <div class="vg-act">Activate by linking accounts</div>
+              <div class="vg-acc one"><i></i>Current account</div>
+              <div class="vg-acc two"><i></i>Savings</div>
+            </div>
+          </div>
+          <p class="onb-fine">Link every account you want bilan to read. Enable Banking hides the rest.<br /><span id="onbEbPhoneLead">Bank apps on your phone?</span> <button type="button" class="onb-link" id="onbEbPhoneToggle">Do this step there</button></p>
+        </section>
+
+        <section class="onb-s" data-s="drop">
+          <div class="onb-kicker">Step 1 · Access key</div>
+          <h2>Drop the key here.</h2>
+          <p class="onb-p">The <span class="mono">.pem</span> file from your Downloads folder.</p>
+          <div class="onb-piece" id="onbDropSlot"></div>
+          <div class="onb-note hidden" id="onbDropNote"><span id="onbDropNoteText"></span><span class="onb-note-btns"><button class="btn btn-sm hidden" type="button" id="onbActivatePhone">On my phone</button><button class="btn btn-sm" type="button" id="onbRecheck">Check again</button></span></div>
+          <p class="onb-fine">No bank in the EU or EEA? <button type="button" class="onb-link" id="onbCsv">Import a CSV statement instead</button></p>
+        </section>
+
+        <section class="onb-s" data-s="bank">
+          <div class="onb-kicker">Step 2 · Bank</div>
+          <h2>Connect your first bank.</h2>
+          <p class="onb-p">Pick it, then approve read-only access on your bank's own page. bilan never sees your password and cannot move money.</p>
+          <div class="onb-piece" id="onbBankSlot"></div>
+        </section>
+
+        <section class="onb-s" data-s="phone">
+          <div class="onb-kicker">Step 2 · Bank</div>
+          <h2>Scan with your phone.</h2>
+          <p class="onb-p">Your camera opens <strong id="onbPhoneBank">your bank</strong>. Approve there with your banking app, and this screen moves on by itself.</p>
+          <div class="onb-piece">
+            <div class="onb-qr">
+              <div class="onb-qr-code" id="onbPhoneQr"></div>
+              <div class="onb-qr-wait">${iconSpan("progress_activity", "spin")}<span>Waiting for your approval</span></div>
+            </div>
+          </div>
+          <p class="onb-fine"><button type="button" class="onb-link" id="onbPhoneHere">Use this computer instead</button></p>
+        </section>
+
+        <section class="onb-s" data-s="ai">
+          <div class="onb-kicker">Step 3 · AI app</div>
+          <h2>Where do you talk to your AI?</h2>
+          <p class="onb-p">Install adds bilan to that app. Restart the app afterwards.</p>
+          <div class="onb-piece" id="onbAiSlot"></div>
+          <p class="onb-fine">Is your agent somewhere else, like ChatGPT or Claude on the web? <button type="button" class="onb-link" id="onbRemote">Connect it remotely</button></p>
+        </section>
+
+        <section class="onb-s" data-s="done">
+          <h2>You're set.</h2>
+          <p class="onb-p">Restart your AI app, then ask it something. Click a question to copy it.</p>
+          <div class="onb-piece"><div class="onb-prompts" id="onbPrompts"></div></div>
+        </section>
+
+        <div class="onb-nav" id="onbNav">
+          <button type="button" class="onb-back" id="onbBack">Back</button>
+          <button type="button" class="onb-next" id="onbNext"><span id="onbNextLabel">Continue</span><span class="onb-ic" id="onbIcGo">${iconSpan("arrow_forward")}</span><span class="onb-ic hidden" id="onbIcOut">${iconSpan("open_in_new")}</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Main Workspace -->
   <div class="shell">
     <!-- Left Navigation Rail -->
-    <aside class="rail-card">
+    <aside class="rail-card" id="railCard">
       <div class="nav-group">
         <div class="nav-group-lbl">Ledger</div>
         <nav class="nav-list" aria-label="Ledger views">
@@ -3310,13 +3854,13 @@ export function renderWizardHtml(params: {
 
       <div class="nav-divider"></div>
 
-      <div class="nav-group">
+      <div class="nav-group" id="navSetupGroup">
         <div class="nav-group-lbl">Setup</div>
         <nav class="nav-list" aria-label="Setup steps">
           <button class="nav-btn" type="button" data-step="key" aria-current="page">
             <span class="nav-left">
               ${iconSpan("vpn_key", "nav-icon")}
-              <span>1. Key</span>
+              <span>1. Access key</span>
             </span>
             ${iconSpan("check_circle", "nav-check")}
           </button>
@@ -3348,18 +3892,45 @@ export function renderWizardHtml(params: {
     <!-- Main Panels -->
     <main class="main-col">
 
+      <!-- Guided setup: one sentence on what to do now, on every screen, until all three steps are done -->
+      <div class="setup-guide hidden" id="setupGuide" role="region" aria-label="Setup progress">
+        <div class="sg-main" id="sgMain">
+          <div class="sg-text">
+            <div class="sg-kicker" id="sgKicker">Setup</div>
+            <div class="sg-title" id="sgTitle"></div>
+            <div class="sg-sub" id="sgSub"></div>
+          </div>
+          <div class="sg-actions">
+            <button class="btn btn-sm hidden" type="button" id="sgDismissBtn">Hide</button>
+            <button class="btn btn-obsidian" type="button" id="sgBtn">
+              <span id="sgBtnLabel">Continue</span>
+              ${iconSpan("arrow_forward")}
+            </button>
+          </div>
+        </div>
+        <div class="sg-prompts hidden" id="sgPrompts"></div>
+        <ol class="sg-steps" id="sgSteps">
+          <li data-sg="key"><button type="button" data-goto="key"><span class="sg-num">1</span><span>Get your bank access key</span></button></li>
+          <li data-sg="banks"><button type="button" data-goto="banks"><span class="sg-num">2</span><span>Connect a bank</span></button></li>
+          <li data-sg="clients"><button type="button" data-goto="clients"><span class="sg-num">3</span><span>Connect your AI app</span></button></li>
+        </ol>
+      </div>
+
       <!-- 1. KEY -->
       <section class="panel active" id="panel-key">
         <div class="page-head">
-          <h1>Enable Banking key</h1>
+          <div>
+            <h1>Bank access key</h1>
+            <div class="body-sm" id="keyLead" style="margin-top:2px;max-width:68ch">bilan reads your banks through Enable Banking, a licensed Open Banking provider. You register your own key there once, so nothing sits between you and your bank. It takes about 5 minutes.</div>
+          </div>
           <span class="status-pill neutral" id="keyStatusPill" role="status">
             <span class="dot muted" id="keyStatusDot" aria-hidden="true"></span>
             <span id="keyStatusText">Checking...</span>
           </span>
         </div>
 
-        <!-- Live Connection Status Strip -->
-        <div class="card">
+        <!-- Live Connection Status Strip (hidden until there is a key to report on) -->
+        <div class="card hidden" id="keyStrip">
           <div class="row-between">
             <div style="display:flex;align-items:center;gap:12px">
               <div class="icon-box">
@@ -3377,90 +3948,114 @@ export function renderWizardHtml(params: {
           </div>
         </div>
 
-        <!-- Collapsible 4-step Guide -->
-        <details class="guide-card" id="ebGuide">
+        <!-- The walkthrough: open while there is no working key, folded once there is one -->
+        <details class="guide-card" id="ebGuide" open>
           <summary>
             <span style="display:inline-flex;align-items:center;gap:8px">
               ${iconSpan("menu_book", "", 'style="color:var(--swiss-cobalt)"')}
-              <span>4-step Enable Banking guide</span>
+              <span>How to get your key</span>
             </span>
             ${iconSpan("expand_more", "guide-chev")}
           </summary>
           <div class="guide-body">
-            <ol>
-              <li>Open <a href="https://enablebanking.com/" target="_blank" rel="noreferrer">Enable Banking Control Panel</a> and create a Production app.</li>
-              <li>Set the Redirect URL to the HTTPS callback below (zero certificate warnings).</li>
-              <li>Download the <span class="mono">.pem</span> key and click <strong>Activate by linking accounts</strong>.</li>
-              <li>Drop the <span class="mono">.pem</span> file below (App ID fills automatically).</li>
+            <ol class="walk">
+              <li>
+                <div class="walk-h">Sign in to Enable Banking</div>
+                <div class="walk-p">Enter your email and follow the link they send you. There is no password. A new account is created the first time you sign in.</div>
+                <a class="btn btn-obsidian btn-sm" href="https://enablebanking.com/sign-in/" target="_blank" rel="noreferrer">
+                  <span>Open Enable Banking</span>
+                  ${iconSpan("open_in_new")}
+                </a>
+              </li>
+              <li>
+                <div class="walk-h">Add an application</div>
+                <div class="walk-p">In the top menu open <strong>API applications</strong> and add a new one. Choose <strong>Production</strong>. When it asks how to generate a private RSA key and certificate, keep <strong>Generate in the browser</strong>: the browser creates the key and downloads it as a <span class="mono">.pem</span> file when you finish. Name it anything, for example bilan. Paste this as the redirect URL:</div>
+                <div class="copy-bar">
+                  <code class="mono tabular" id="guideRedirectVal">https://razvangirgiz.github.io/bilan/callback.html</code>
+                  <button class="btn btn-sm" type="button" id="copyGuideRedirectBtn">
+                    ${iconSpan("content_copy")}
+                    <span>Copy</span>
+                  </button>
+                </div>
+                <div class="walk-p">Production also asks for a description, a data protection email, a privacy policy URL and a terms of service URL. The form is built for companies; here the only user is you. Use your own email, and for the two links <span class="mono">https://razvangirgiz.github.io/bilan/privacy.html</span> and <span class="mono">https://razvangirgiz.github.io/bilan/terms.html</span>. For the description: Personal finance on my own computer. Read-only access to my own accounts. Enable Banking does not check them for personal use.</div>
+              </li>
+              <li>
+                <div class="walk-h">Register and keep the file</div>
+                <div class="walk-p">Press <strong>Register</strong>. A file ending in <span class="mono">.pem</span>, named after your application ID, lands in your Downloads folder. That file is your key.</div>
+              </li>
+              <li>
+                <div class="walk-h">Activate it with your own accounts</div>
+                <div class="walk-p">The new application shows <strong>Inactive</strong>. Press <strong>Activate by linking accounts</strong> and approve at your bank. Link every account you want bilan to read: Enable Banking hides the ones you did not link.</div>
+              </li>
+              <li>
+                <div class="walk-h">Drop the file below</div>
+                <div class="walk-p">bilan checks it with Enable Banking and tells you if it works.</div>
+              </li>
             </ol>
-            <div class="copy-bar">
-              <code class="mono tabular" id="guideRedirectVal">https://razvangirgiz.github.io/bilan/callback.html</code>
-              <button class="btn btn-sm" type="button" id="copyGuideRedirectBtn">
-                ${iconSpan("content_copy")}
-                <span>Copy</span>
-              </button>
-            </div>
-            <div class="copy-bar" style="margin-top:6px">
-              <div style="min-width:0">
-                <div class="label-sm" id="altRedirectLabel" style="margin-bottom:2px">Offline alternative (self-signed local TLS on 127.0.0.1:8787)</div>
-                <code class="mono tabular" id="altRedirectVal">https://localhost:8787/callback</code>
-              </div>
-              <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
-                <button class="btn btn-sm" type="button" id="useAltRedirectBtn">Use</button>
-                <button class="btn btn-sm" type="button" id="copyAltRedirectBtn">
-                  ${iconSpan("content_copy")}
-                  <span>Copy</span>
-                </button>
-              </div>
-            </div>
           </div>
         </details>
 
         <!-- Private Key Dropzone Card -->
         <div class="card">
           <div class="row-between">
-            <h2>Private key</h2>
+            <h2>Your key file</h2>
           </div>
           <div class="dropzone" id="pemDropzone" tabindex="0" role="button" aria-label="Drop .pem private key">
             <input type="file" id="pemFileInput" accept=".pem,.key" hidden />
             <div class="dropzone-circle">
               ${iconSpan("upload_file")}
             </div>
-            <div class="title-md" id="dropzoneTitle">Drop .pem file here</div>
-            <div class="body-sm" id="dropzoneSub">App ID is extracted from filename</div>
+            <div class="title-md" id="dropzoneTitle">Drop the .pem file here, or click to choose it</div>
+            <div class="body-sm" id="dropzoneSub">It is saved on this computer only</div>
           </div>
+          <div class="body-sm">No bank in the EU or EEA? Skip the key and <button type="button" class="link-btn" id="skipToCsvBtn">import a CSV statement</button> instead.</div>
         </div>
 
         <!-- Compact Settings Form Card -->
         <form class="card" id="settingsForm">
-          <div class="grid-2">
-            <label class="field">
-              <span class="label-md">Base currency</span>
-              <select id="baseCurrency">
-                <option value="RON">RON · Romanian Leu</option>
-                <option value="EUR">EUR · Euro</option>
-                <option value="GBP">GBP · British Pound</option>
-                <option value="USD">USD · US Dollar</option>
-                <option value="CHF">CHF · Swiss Franc</option>
-                <option value="PLN">PLN · Polish Zloty</option>
-              </select>
-            </label>
-
-            <label class="field">
-              <span class="label-md">Redirect URL</span>
-              <input class="mono tabular" type="url" id="redirectUriInput" placeholder="https://razvangirgiz.github.io/bilan/callback.html" />
-            </label>
-          </div>
-
-          <label class="field">
-            <span class="label-md">App ID</span>
-            <input class="mono tabular" type="text" id="appIdInput" placeholder="Auto-filled from .pem filename" />
+          <label class="field" style="max-width:320px">
+            <span class="label-md">Show totals in</span>
+            <select id="baseCurrency">
+              <option value="RON">RON · Romanian Leu</option>
+              <option value="EUR">EUR · Euro</option>
+              <option value="GBP">GBP · British Pound</option>
+              <option value="USD">USD · US Dollar</option>
+              <option value="CHF">CHF · Swiss Franc</option>
+              <option value="PLN">PLN · Polish Zloty</option>
+            </select>
           </label>
+
+          <details class="adv">
+            <summary>Advanced ${iconSpan("expand_more")}</summary>
+            <div class="adv-body">
+              <label class="field">
+                <span class="label-md">Redirect URL</span>
+                <input class="mono tabular" type="url" id="redirectUriInput" placeholder="https://razvangirgiz.github.io/bilan/callback.html" />
+              </label>
+              <label class="field">
+                <span class="label-md">App ID</span>
+                <input class="mono tabular" type="text" id="appIdInput" placeholder="Filled in from the .pem file name" />
+              </label>
+              <div class="copy-bar">
+                <div style="min-width:0">
+                  <div class="label-sm" id="altRedirectLabel" style="margin-bottom:2px">Offline alternative (self-signed local TLS on 127.0.0.1:8787)</div>
+                  <code class="mono tabular" id="altRedirectVal">https://localhost:8787/callback</code>
+                </div>
+                <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+                  <button class="btn btn-sm" type="button" id="useAltRedirectBtn">Use</button>
+                  <button class="btn btn-sm" type="button" id="copyAltRedirectBtn">
+                    ${iconSpan("content_copy")}
+                    <span>Copy</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </details>
 
           <div class="form-footer">
             <button class="btn" type="submit" id="saveSettingsBtn">Save</button>
             <button class="btn btn-obsidian" type="button" data-goto="banks">
-              <span>Next</span>
+              <span>Next: connect a bank</span>
               ${iconSpan("arrow_forward")}
             </button>
           </div>
@@ -3472,7 +4067,7 @@ export function renderWizardHtml(params: {
         <div class="page-head">
           <div>
             <h1>Banks</h1>
-            <div class="body-sm" style="margin-top:2px">Manage Open Banking PSD2 connections and local background sync.</div>
+            <div class="body-sm" style="margin-top:2px">Connect a bank, then let bilan keep it up to date in the background.</div>
           </div>
           <div class="segmented" role="tablist" aria-label="Import method">
             <button type="button" role="tab" aria-selected="true" data-bank-tab="psd2">Open Banking</button>
@@ -3480,69 +4075,11 @@ export function renderWizardHtml(params: {
           </div>
         </div>
 
-        <!-- Background Auto-Sync Card (Top Hardware-Switch Placement per Stitch) -->
-        <div class="card" id="autoSyncCard">
-          <div class="row-between">
-            <div style="display:flex;align-items:center;gap:12px">
-              <div class="icon-box">
-                ${iconSpan("schedule")}
-              </div>
-              <div>
-                <div class="title-md">Background auto-sync</div>
-                <div class="body-sm" id="autoSyncSub">macOS LaunchAgent · stays within PSD2 4x/day bank limit</div>
-              </div>
-            </div>
-            <span class="status-pill neutral" id="autoSyncStatusPill">
-              <span class="dot muted" id="autoSyncStatusDot" aria-hidden="true"></span>
-              <span id="autoSyncStatusText">Off</span>
-            </span>
-          </div>
-
-          <div class="autosync-controls">
-            <div class="preset-row" id="autoSyncPresets" role="group" aria-label="Sync frequency">
-              <button type="button" class="preset-btn" data-sync-preset="1x" aria-pressed="false" title="08:00">1x daily</button>
-              <button type="button" class="preset-btn" data-sync-preset="2x" aria-pressed="true" title="08:00 · 20:00">2x daily</button>
-              <button type="button" class="preset-btn" data-sync-preset="3x" aria-pressed="false" title="08:00 · 14:00 · 20:00">3x daily</button>
-              <button type="button" class="preset-btn" data-sync-preset="4x" aria-pressed="false" title="07:00 · 12:00 · 17:00 · 22:00">4x max</button>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px">
-              <button type="button" class="btn btn-sm btn-obsidian" id="autoSyncToggleBtn">Enable auto-sync</button>
-            </div>
-          </div>
-
-          <div class="autosync-meta tabular" id="autoSyncMeta"></div>
-
-          <details class="sync-runs-log" id="syncRunsDetails">
-            <summary>
-              <span style="display:inline-flex;align-items:center;gap:7px">
-                ${iconSpan("history", "", 'style="font-size:16px"')}
-                <span id="syncRunsSummaryLabel">Recent sync runs</span>
-              </span>
-              ${iconSpan("expand_more", "chev")}
-            </summary>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Bank</th>
-                    <th>Status</th>
-                    <th class="num">Added</th>
-                    <th class="num">When</th>
-                  </tr>
-                </thead>
-                <tbody id="syncRunsTbody">
-                  <tr><td colspan="4" class="body-sm">No sync runs recorded yet.</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </details>
-        </div>
-
         <!-- Open Banking Card -->
         <div class="card" id="bankTabPsd2">
           <div>
             <h2>Connect a bank</h2>
-            <div class="body-sm" style="margin-top:2px">Read-only PSD2 AIS access. Credentials never leave your local machine.</div>
+            <div class="body-sm" style="margin-top:2px">Pick your bank and approve read-only access on its own page. bilan never sees your bank password and cannot move money.</div>
           </div>
           <div class="grid-2">
             <label class="field">
@@ -3560,14 +4097,14 @@ export function renderWizardHtml(params: {
               </select>
             </label>
 
-            <label class="field">
-              <span class="label-md">Link to entity</span>
+            <label class="field onb-hide">
+              <span class="label-md">Add to workspace</span>
               <select id="bankEntitySelect">
                 <option value="personal">Personal</option>
               </select>
             </label>
 
-            <div class="field">
+            <div class="field onb-hide">
               <span class="label-md">Account type</span>
               <div class="acct-toggle" role="group" aria-label="Account type">
                 <button type="button" data-psu-type="personal" aria-pressed="true">Personal</button>
@@ -3576,7 +4113,7 @@ export function renderWizardHtml(params: {
             </div>
 
             <label class="field">
-              <span class="label-md">Search institution</span>
+              <span class="label-md">Find your bank</span>
               <div class="search-wrap">
                 ${iconSpan("search")}
                 <input type="search" id="bankSearchInput" placeholder="Filter by bank name..." />
@@ -3585,7 +4122,7 @@ export function renderWizardHtml(params: {
           </div>
 
           <div class="bank-list" id="bankList">
-            <div class="bank-row"><span class="body-sm">Add an active key in Step 1 first.</span></div>
+            <div class="bank-row"><span class="body-sm">The list of banks appears once your access key works.</span><button type="button" class="btn btn-sm" data-goto="key">Go to step 1</button></div>
           </div>
 
           <!-- Inline Approval Drawer -->
@@ -3603,11 +4140,11 @@ export function renderWizardHtml(params: {
             <div class="drawer-grid">
               <div class="qr-card" id="authQrBox" aria-label="Bank approval QR code"></div>
               <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
-                <span class="body-sm" style="color:var(--on-cobalt-tint)">Scan with your phone banking app or approve in the opened tab.</span>
+                <span class="body-sm" id="drawerHint" style="color:var(--on-cobalt-tint)">Approve in the tab that just opened, or scan this to do it on your phone.</span>
                 <div style="display:flex;flex-wrap:wrap;gap:8px">
                   <a class="btn btn-sm btn-obsidian" id="openAuthTabBtn" href="#" target="_blank" rel="noopener">
                     ${iconSpan("open_in_new")}
-                    <span>Open tab</span>
+                    <span id="openAuthTabLabel">Open tab</span>
                   </a>
                   <button class="btn btn-sm" type="button" id="copyAuthLinkBtn">
                     ${iconSpan("content_copy")}
@@ -3705,6 +4242,64 @@ export function renderWizardHtml(params: {
             </table>
           </div>
         </div>
+        <!-- Background Auto-Sync Card (below the banks: it only matters once one is connected) -->
+        <div class="card" id="autoSyncCard">
+          <div class="row-between">
+            <div style="display:flex;align-items:center;gap:12px">
+              <div class="icon-box">
+                ${iconSpan("schedule")}
+              </div>
+              <div>
+                <div class="title-md">Background auto-sync</div>
+                <div class="body-sm" id="autoSyncSub">macOS LaunchAgent · stays within PSD2 4x/day bank limit</div>
+              </div>
+            </div>
+            <span class="status-pill neutral" id="autoSyncStatusPill">
+              <span class="dot muted" id="autoSyncStatusDot" aria-hidden="true"></span>
+              <span id="autoSyncStatusText">Off</span>
+            </span>
+          </div>
+
+          <div class="autosync-controls">
+            <div class="preset-row" id="autoSyncPresets" role="group" aria-label="Sync frequency">
+              <button type="button" class="preset-btn" data-sync-preset="1x" aria-pressed="false" title="08:00">1x daily</button>
+              <button type="button" class="preset-btn" data-sync-preset="2x" aria-pressed="true" title="08:00 · 20:00">2x daily</button>
+              <button type="button" class="preset-btn" data-sync-preset="3x" aria-pressed="false" title="08:00 · 14:00 · 20:00">3x daily</button>
+              <button type="button" class="preset-btn" data-sync-preset="4x" aria-pressed="false" title="07:00 · 12:00 · 17:00 · 22:00">4x max</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px">
+              <button type="button" class="btn btn-sm btn-obsidian" id="autoSyncToggleBtn">Enable auto-sync</button>
+            </div>
+          </div>
+
+          <div class="autosync-meta tabular" id="autoSyncMeta"></div>
+
+          <details class="sync-runs-log" id="syncRunsDetails">
+            <summary>
+              <span style="display:inline-flex;align-items:center;gap:7px">
+                ${iconSpan("history", "", 'style="font-size:16px"')}
+                <span id="syncRunsSummaryLabel">Recent sync runs</span>
+              </span>
+              ${iconSpan("expand_more", "chev")}
+            </summary>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Bank</th>
+                    <th>Status</th>
+                    <th class="num">Added</th>
+                    <th class="num">When</th>
+                  </tr>
+                </thead>
+                <tbody id="syncRunsTbody">
+                  <tr><td colspan="4" class="body-sm">No sync runs recorded yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+
       </section>
 
       <!-- 3. AI APPS -->
@@ -3712,7 +4307,7 @@ export function renderWizardHtml(params: {
         <div class="page-head">
           <div>
             <h1>AI apps</h1>
-            <div class="body-sm" style="margin-top:2px">Connect local desktop clients via stdio or any cloud/remote agent (Hark, Grokbot, ChatGPT, Claude web, n8n).</div>
+            <div class="body-sm" style="margin-top:2px;max-width:68ch">Pick the AI app you use and press Install. Restart the app, then ask it about your money. For an agent that runs somewhere else (ChatGPT, Claude on the web, n8n), use Cloud &amp; remote.</div>
           </div>
           <div class="segmented" role="tablist" aria-label="AI connection mode">
             <button type="button" role="tab" aria-selected="true" data-ai-tab="local">Local desktop</button>
@@ -3721,10 +4316,10 @@ export function renderWizardHtml(params: {
         </div>
 
         <div id="aiTabLocal" style="display:flex;flex-direction:column;gap:16px">
-          <div class="card-flush">
+          <div class="card-flush" id="clientsCard">
             <div class="card-head">
               <h2>Local desktop apps</h2>
-              <span class="label-sm">Zero-config stdio</span>
+              <span class="label-sm">One click, nothing to configure</span>
             </div>
             <div id="clientsList"></div>
           </div>
@@ -4769,6 +5364,7 @@ export function renderWizardHtml(params: {
     let showHiddenAccounts = false;
     let editingAccountId = null;
     let activeStep = "key";
+    let guideFor = ""; // which key state the walkthrough was last opened or folded for, so a manual toggle sticks
     let selectedAutoSyncPreset = "2x";
     let latestMintedSecret = null;
     let syncInFlight = false;
@@ -4924,6 +5520,18 @@ export function renderWizardHtml(params: {
       }
       const res = await fetch(path, opts);
       const data = await res.json().catch(() => ({}));
+      // bilan was restarted while this tab stayed open: the page still holds the old session token.
+      // Reload once to pick up the new one, instead of showing an error the user cannot act on.
+      if (res.status === 403 && /CSRF/i.test(data.error || "")) {
+        let last = 0;
+        try { last = Number(sessionStorage.getItem("bilan.reloadAt")) || 0; } catch {}
+        if (Date.now() - last > 15000) {
+          try { sessionStorage.setItem("bilan.reloadAt", String(Date.now())); } catch {}
+          window.location.reload();
+          return new Promise(() => {});
+        }
+        throw new Error("bilan was restarted. Reload this page to continue.");
+      }
       if (!res.ok) throw new Error(data.error || "Request failed (" + res.status + ")");
       return data;
     }
@@ -4932,7 +5540,7 @@ export function renderWizardHtml(params: {
       overview: "Accounts",
       transactions: "Transactions",
       reports: "Reports",
-      key: "Enable Banking key",
+      key: "Bank access key",
       banks: "Banks",
       clients: "AI apps",
     };
@@ -4961,6 +5569,7 @@ export function renderWizardHtml(params: {
       }
       activeStep = step;
       syncHeaderContext();
+      renderSetupGuide();
       document.querySelectorAll(".nav-btn").forEach((btn) => {
         btn.setAttribute("aria-current", btn.dataset.step === step ? "page" : "false");
       });
@@ -4983,6 +5592,347 @@ export function renderWizardHtml(params: {
         refreshGateway();
       }
     }
+
+    /* Guided setup: which of the three steps is done, and one sentence on what to do next. */
+    const SETUP_SEEN_KEY = "bilan.setup.seen";
+    const SETUP_HIDDEN_KEY = "bilan.setup.hidden";
+    const SETUP_PROMPTS = [
+      "How much did I spend this month, and on what?",
+      "Which subscriptions am I paying for?",
+      "What changed in my accounts since last week?",
+    ];
+    function lsGet(k) { try { return window.localStorage.getItem(k); } catch { return null; } }
+    function lsSet(k, v) { try { window.localStorage.setItem(k, v); } catch { /* private mode */ } }
+    function setupProgress() {
+      const st = appState || {};
+      const eb = st.enableBankingApp;
+      const hasData = (st.connections || []).length > 0 || ((st.overview && st.overview.accounts) || []).length > 0;
+      const keyDone = Boolean(eb && eb.active) || hasData;
+      const aiDone = (st.clients || []).some((c) => c.installed) || Boolean(st.gateway && st.gateway.activeTokenCount > 0);
+      const done = { key: keyDone, banks: hasData, clients: aiDone };
+      const now = !done.key ? "key" : !done.banks ? "banks" : !done.clients ? "clients" : null;
+      return { done, now, keyInactive: Boolean(eb && !eb.active), keyError: st.enableBankingError || "" };
+    }
+    function renderSetupGuide() {
+      const box = $("setupGuide");
+      if (!box || !appState) return;
+      const p = setupProgress();
+      $("railCard").classList.toggle("setup-first", Boolean(p.now));
+      if (p.now) lsSet(SETUP_SEEN_KEY, "1");
+      // Finished long ago, or the finish note was put away: the guide stays out of the way.
+      if (!p.now && (lsGet(SETUP_SEEN_KEY) !== "1" || lsGet(SETUP_HIDDEN_KEY) === "1")) {
+        box.classList.add("hidden");
+        return;
+      }
+      box.classList.remove("hidden");
+      const order = ["key", "banks", "clients"];
+      box.querySelectorAll("[data-sg]").forEach((li) => {
+        const k = li.dataset.sg;
+        li.classList.toggle("done", p.done[k]);
+        li.classList.toggle("now", p.now === k);
+        li.querySelector(".sg-num").textContent = p.done[k] ? "✓" : String(order.indexOf(k) + 1);
+      });
+      const copy = {
+        key: p.keyInactive
+          ? ["Activate your key", "Your key is saved, but Enable Banking still shows the application as Inactive. Open it there, press Activate by linking accounts and approve at your bank.", "Continue setup"]
+          : p.keyError
+            ? ["Your key did not work", p.keyError, "Continue setup"]
+            : ["Get your bank access key", "bilan reads your banks through Enable Banking. You register a key there once and drop the file here. About 5 minutes.", "Continue setup"],
+        banks: ["Connect your first bank", "Pick your bank from the list and approve read-only access on its own page. Your accounts and transactions show up here right after.", "Continue setup"],
+        clients: ["Connect your AI app", "Your money is in. Now add bilan to the AI app you use, so you can ask it questions.", "Continue setup"],
+      };
+      const prompts = $("sgPrompts");
+      if (p.now) {
+        const c = copy[p.now];
+        $("sgKicker").textContent = "Setup · step " + (order.indexOf(p.now) + 1) + " of 3";
+        $("sgTitle").textContent = c[0];
+        $("sgSub").textContent = c[1];
+        $("sgBtnLabel").textContent = c[2];
+        $("sgBtn").dataset.target = p.now;
+        $("sgMain").classList.remove("hidden");
+        $("sgBtn").classList.remove("hidden");
+        $("sgDismissBtn").classList.add("hidden");
+        prompts.classList.add("hidden");
+      } else {
+        $("sgMain").classList.remove("hidden");
+        $("sgKicker").textContent = "Setup · done";
+        $("sgTitle").textContent = "You're set";
+        $("sgSub").textContent = "Restart your AI app so it picks up bilan, then ask it something. Click a question to copy it:";
+        $("sgBtnLabel").textContent = "See your accounts";
+        $("sgBtn").dataset.target = "overview";
+        $("sgBtn").classList.toggle("hidden", activeStep === "overview");
+        $("sgDismissBtn").classList.remove("hidden");
+        prompts.classList.remove("hidden");
+        if (!prompts.dataset.ready) {
+          prompts.dataset.ready = "1";
+          prompts.innerHTML = SETUP_PROMPTS.map((q, i) =>
+            '<button type="button" data-sg-prompt="' + i + '"><span>' + escapeHtml(q) + '</span>' + ${JSON.stringify(iconSpan("content_copy"))} + '</button>'
+          ).join("");
+          prompts.querySelectorAll("[data-sg-prompt]").forEach((b) => {
+            b.addEventListener("click", () => copyText(SETUP_PROMPTS[Number(b.dataset.sgPrompt)], "Question copied", "Paste it into your AI app"));
+          });
+        }
+      }
+    }
+    $("sgBtn").addEventListener("click", () => {
+      if (setupProgress().now) { lsSet(ONB_SKIP_KEY, "0"); onbShow(); }
+      else switchStep($("sgBtn").dataset.target || "overview");
+    });
+    $("sgDismissBtn").addEventListener("click", () => { lsSet(SETUP_HIDDEN_KEY, "1"); renderSetupGuide(); });
+    $("skipToCsvBtn").addEventListener("click", () => {
+      switchStep("banks");
+      const csvTab = document.querySelector('[data-bank-tab="csv"]');
+      if (csvTab) csvTab.click();
+    });
+
+    /* First-run onboarding. The overlay owns no state of its own beyond which screen is up:
+       what is done comes from setupProgress(), and the real controls (key drop zone, bank
+       picker, app list) are borrowed from the admin and handed back when the screen changes. */
+    const ONB_SKIP_KEY = "bilan.onb.skipped";
+    const ONB_SCREEN_KEY = "bilan.onb.screen";
+    const ONB_KEY_SCREENS = ["welcome", "signin", "app", "details", "activate", "drop"];
+    const ONB_FLOW = {
+      welcome: { seg: 0, fill: [0.04, 0, 0], next: "signin", label: "Start" },
+      signin: { seg: 0, fill: [0.2, 0, 0], back: "welcome", next: "app", label: "Open Enable Banking", open: "https://enablebanking.com/sign-in/" },
+      app: { seg: 0, fill: [0.4, 0, 0], back: "signin", next: "details", label: "Continue" },
+      details: { seg: 0, fill: [0.6, 0, 0], back: "app", next: "activate", label: "Continue" },
+      activate: { seg: 0, fill: [0.8, 0, 0], back: "details", next: "drop", label: "I have the file" },
+      drop: { seg: 0, fill: [0.92, 0, 0], back: "activate" },
+      bank: { seg: 1, fill: [1, 0.4, 0] },
+      phone: { seg: 1, fill: [1, 0.75, 0], back: "bank" },
+      ai: { seg: 2, fill: [1, 1, 0.5] },
+      done: { seg: 3, fill: [1, 1, 1], label: "Open bilan" },
+    };
+    let onbOpen = false;
+    let onbScreen = "";
+    let onbBorrowed = null;
+    let onbMoodTimer = 0;
+    let onbPointerAt = 0;
+    const onbBox = $("onb");
+    const onbEyes = $("onbEyes");
+    const onbReduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    $("onbBrand").innerHTML = document.querySelector(".brand").innerHTML;
+
+    function onbBorrow(el, slot) {
+      onbGiveBack();
+      if (!el || !slot) return;
+      const mark = document.createComment("onb");
+      el.parentNode.insertBefore(mark, el);
+      slot.appendChild(el);
+      onbBorrowed = { el, mark };
+    }
+    function onbGiveBack() {
+      if (!onbBorrowed) return;
+      onbBorrowed.mark.parentNode.insertBefore(onbBorrowed.el, onbBorrowed.mark);
+      onbBorrowed.mark.remove();
+      onbBorrowed = null;
+    }
+    function onbLook(x, y) { onbEyes.style.setProperty("--px", x); onbEyes.style.setProperty("--py", y); }
+    function onbMood(m, ms) {
+      clearTimeout(onbMoodTimer);
+      if (m) onbEyes.setAttribute("data-mood", m); else onbEyes.removeAttribute("data-mood");
+      if (ms) onbMoodTimer = setTimeout(() => onbEyes.removeAttribute("data-mood"), ms);
+    }
+    function onbGo(name, dir) {
+      const f = ONB_FLOW[name];
+      if (!f) return;
+      onbBox.classList.toggle("back", dir === "back");
+      onbScreen = name;
+      if (ONB_KEY_SCREENS.includes(name)) lsSet(ONB_SCREEN_KEY, name);
+      onbBox.querySelectorAll(".onb-s").forEach((sec) => sec.classList.toggle("on", sec.dataset.s === name));
+      f.fill.forEach((v, i) => $("onbBar" + i).style.setProperty("--f", String(v)));
+      onbBox.querySelectorAll(".onb-prog li").forEach((li, i) => li.classList.toggle("on", f.seg === 3 || i === f.seg));
+      $("onbBack").classList.toggle("hidden", !f.back);
+      $("onbNext").classList.toggle("hidden", !f.label);
+      $("onbNextLabel").textContent = f.label || "";
+      $("onbNav").classList.toggle("hidden", !f.back && !f.label);
+      $("onbIcGo").classList.toggle("hidden", Boolean(f.open));
+      $("onbIcOut").classList.toggle("hidden", !f.open);
+      onbBox.dataset.screen = name;
+      $("onbSkip").textContent = name === "done" ? "Close" : name === "bank" || name === "phone" || name === "ai" ? "Do this later" : "Skip for now";
+      if (name === "drop") {
+        onbBorrow($("pemDropzone"), $("onbDropSlot"));
+      } else if (name === "bank") {
+        const psd2Tab = document.querySelector('[data-bank-tab="psd2"]');
+        if (psd2Tab && psd2Tab.getAttribute("aria-selected") !== "true") psd2Tab.click();
+        onbBorrow($("bankTabPsd2"), $("onbBankSlot"));
+        if (appState?.enableBankingApp?.active && cachedBanks.length === 0) loadBanks();
+      } else if (name === "ai") {
+        onbBorrow($("clientsCard"), $("onbAiSlot"));
+      } else {
+        onbGiveBack();
+      }
+      onbMood(name === "done" ? "happy" : name === "phone" ? "read" : "");
+      onbLook(0, name === "done" ? 0 : 0.55);
+      onbSyncNote();
+      onbBox.scrollTop = 0;
+      onbBox.focus({ preventScroll: true });
+    }
+    function onbTarget() {
+      const p = setupProgress();
+      if (p.now === "key") {
+        const saved = lsGet(ONB_SCREEN_KEY);
+        if (p.keyInactive || p.keyError) return "drop";
+        return ONB_KEY_SCREENS.includes(saved) ? saved : "welcome";
+      }
+      if (p.now === "banks") return "bank";
+      if (p.now === "clients") return "ai";
+      return "done";
+    }
+    function onbSetInert(on) {
+      document.querySelectorAll(".topbar, .shell").forEach((el) => { el.inert = on; });
+    }
+    function onbShow() {
+      if (onbOpen) return;
+      onbOpen = true;
+      onbBox.classList.remove("hidden", "leaving");
+      onbSetInert(true);
+      onbGo(onbTarget());
+      setTimeout(() => onbEyes.classList.remove("blink"), onbReduce ? 0 : 380);
+    }
+    function onbHide() {
+      if (!onbOpen) return;
+      onbOpen = false;
+      onbGiveBack();
+      onbSetInert(false);
+      onbBox.classList.add("leaving");
+      setTimeout(() => { if (!onbOpen) onbBox.classList.add("hidden"); }, onbReduce ? 0 : 260);
+      renderSetupGuide();
+    }
+    function onbSyncNote() {
+      const note = $("onbDropNote");
+      if (!note) return;
+      const p = setupProgress();
+      $("onbActivatePhone").classList.toggle("hidden", !p.keyInactive);
+      const msg = onbScreen !== "drop" ? ""
+        : p.keyInactive ? "Saved. Enable Banking still shows the application as Inactive: press Activate by linking accounts there, then check again."
+        : p.keyError ? "That key did not work: " + p.keyError
+        : "";
+      note.classList.toggle("hidden", !msg);
+      $("onbDropNoteText").textContent = msg;
+    }
+    /* Called after every status refresh: a step that just got done moves the flow on by itself. */
+    function onbSync() {
+      if (!onbOpen) return;
+      const p = setupProgress();
+      const advance = (to) => { onbMood("happy", 1500); onbLook(0, 0); setTimeout(() => { if (onbOpen) onbGo(to); }, onbReduce ? 0 : 700); };
+      if (ONB_KEY_SCREENS.includes(onbScreen) && onbScreen !== "welcome" && p.done.key) advance(p.done.banks ? (p.done.clients ? "done" : "ai") : "bank");
+      else if ((onbScreen === "bank" || onbScreen === "phone") && p.done.banks) advance(p.done.clients ? "done" : "ai");
+      else if (onbScreen === "ai" && p.done.clients) advance("done");
+      else onbSyncNote();
+    }
+    $("onbNext").addEventListener("click", () => {
+      const f = ONB_FLOW[onbScreen];
+      if (onbScreen === "done") {
+        lsSet(SETUP_HIDDEN_KEY, "1");
+        onbHide();
+        switchStep("overview");
+      } else if (f && f.next) {
+        // Someone who already has a working key skips straight past the key screens.
+        const p = setupProgress();
+        if (f.open) window.open(f.open, "_blank", "noopener");
+        onbGo(onbScreen === "welcome" && p.done.key ? onbTarget() : f.next);
+      }
+    });
+    $("onbBack").addEventListener("click", () => { const f = ONB_FLOW[onbScreen]; if (f && f.back) onbGo(f.back, "back"); });
+    $("onbSkip").addEventListener("click", () => {
+      if (onbScreen === "done") lsSet(SETUP_HIDDEN_KEY, "1"); else lsSet(ONB_SKIP_KEY, "1");
+      onbHide();
+      if (onbScreen === "done") switchStep("overview");
+    });
+    $("onbHaveKey").addEventListener("click", () => onbGo("drop"));
+    // Bank approval on the phone: the code is the whole screen, the computer only waits.
+    let onbPhoneUrl = "";
+    function onbQrInto(box, svg, alt) {
+      box.innerHTML = "";
+      const img = document.createElement("img");
+      img.alt = alt;
+      img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+      box.appendChild(img);
+    }
+    function onbShowPhone(bankName, qrSvg, authUrl) {
+      onbPhoneUrl = authUrl;
+      $("onbPhoneBank").textContent = bankName;
+      onbQrInto($("onbPhoneQr"), qrSvg, "Code to scan with your phone");
+      onbGo("phone");
+    }
+    $("onbPhoneHere").addEventListener("click", () => {
+      if (onbPhoneUrl) window.open(onbPhoneUrl, "_blank", "noopener");
+    });
+    // The Enable Banking activation can be done on the phone as well.
+    async function onbEbPhone(show) {
+      if (show && !$("onbEbPhoneQr").firstChild) {
+        try {
+          const res = await api("GET", "/api/setup/phone-qr");
+          onbQrInto($("onbEbPhoneQr"), res.qrSvg, "Code that opens Enable Banking on your phone");
+        } catch (e) {
+          showToast("Could not make the code", e.message, "err");
+          return;
+        }
+      }
+      $("onbEbPhone").classList.toggle("hidden", !show);
+      $("onbEbSteps").classList.toggle("hidden", show);
+      $("onbEbPhoneLead").textContent = show ? "Rather stay on this computer?" : "Bank apps on your phone?";
+      $("onbEbPhoneToggle").textContent = show ? "Show the steps" : "Do this step there";
+    }
+    $("onbEbPhoneToggle").addEventListener("click", () => onbEbPhone($("onbEbPhone").classList.contains("hidden")));
+    $("onbActivatePhone").addEventListener("click", () => { onbGo("activate", "back"); onbEbPhone(true); });
+    $("onbRecheck").addEventListener("click", () => refreshStatus());
+    onbBox.querySelectorAll("[data-onb-copy]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const val = $(b.dataset.onbCopy).textContent;
+        copyText(val, "Copied", val);
+        onbMood("happy", 1200);
+      });
+    });
+    $("onbCsv").addEventListener("click", () => {
+      lsSet(ONB_SKIP_KEY, "1");
+      onbHide();
+      switchStep("banks");
+      const csvTab = document.querySelector('[data-bank-tab="csv"]');
+      if (csvTab) csvTab.click();
+    });
+    $("onbRemote").addEventListener("click", () => {
+      lsSet(ONB_SKIP_KEY, "1");
+      onbHide();
+      switchStep("clients");
+      const remoteTab = document.querySelector('[data-ai-tab="remote"]');
+      if (remoteTab) remoteTab.click();
+    });
+    $("onbPrompts").innerHTML = SETUP_PROMPTS.map((q, i) =>
+      '<button type="button" data-onb-prompt="' + i + '"><span>' + escapeHtml(q) + '</span>' + ${JSON.stringify(iconSpan("content_copy"))} + '</button>'
+    ).join("");
+    $("onbPrompts").querySelectorAll("[data-onb-prompt]").forEach((b) => {
+      b.addEventListener("click", () => copyText(SETUP_PROMPTS[Number(b.dataset.onbPrompt)], "Question copied", "Paste it into your AI app"));
+    });
+    // The eyes follow the pointer, widen when a file hovers over the drop zone, and blink now and then.
+    if (!onbReduce) {
+      window.addEventListener("pointermove", (e) => {
+        if (!onbOpen) return;
+        onbPointerAt = Date.now();
+        const r = onbEyes.getBoundingClientRect();
+        const dx = e.clientX - (r.left + r.width / 2);
+        const dy = e.clientY - (r.top + r.height / 2);
+        const d = Math.sqrt(dx * dx + dy * dy) || 1;
+        const k = Math.min(1, d / 260);
+        onbLook((dx / d * k).toFixed(2), (dy / d * k).toFixed(2));
+      }, { passive: true });
+      (function onbBlinkLoop() {
+        setTimeout(() => {
+          if (onbOpen) { onbEyes.classList.add("blink"); setTimeout(() => onbEyes.classList.remove("blink"), 140); }
+          onbBlinkLoop();
+        }, 2600 + Math.random() * 3600);
+      })();
+    }
+    $("pemDropzone").addEventListener("dragenter", () => { if (onbOpen) onbMood("wide"); });
+    $("pemDropzone").addEventListener("dragleave", () => { if (onbOpen) onbMood(""); });
+    $("pemDropzone").addEventListener("drop", () => { if (onbOpen) onbMood("read", 1200); });
+    onbBox.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || $("onbNext").classList.contains("hidden")) return;
+      const tag = (e.target && e.target.tagName) || "";
+      if (tag === "BUTTON" || tag === "A" || tag === "INPUT" || tag === "SELECT" || tag === "SUMMARY" || tag === "TEXTAREA") return;
+      $("onbNext").click();
+    });
 
     function openQuickSearch() {
       switchStep("transactions");
@@ -5184,6 +6134,9 @@ export function renderWizardHtml(params: {
         uncatBadge.classList.toggle("hidden", globalUncat <= 0);
       }
 
+      renderSetupGuide();
+      onbSync();
+
       // Auto-sync status card & topbar pill
       renderAutoSync(appState.autosync);
       renderGateway(appState.gateway, entities);
@@ -5216,6 +6169,7 @@ export function renderWizardHtml(params: {
       $("appIdInput").value = config.appId || "";
       $("redirectUriInput").value = curRedirect;
       $("guideRedirectVal").textContent = curRedirect;
+      $("onbRedirect").textContent = curRedirect;
 
       const usingGhPages = curRedirect.startsWith(defaultGhRedirect);
       $("altRedirectLabel").textContent = usingGhPages
@@ -5240,16 +6194,20 @@ export function renderWizardHtml(params: {
         actionBtn.href = "https://enablebanking.com/cp/";
         actionLbl.textContent = "Control Panel";
         actionBtn.className = "btn btn-sm";
-        $("ebGuide").open = false;
+        $("keyStrip").classList.remove("hidden");
+        $("keyLead").textContent = "Your key works. bilan reads your banks through Enable Banking with it; the file stays on this computer.";
+        if (guideFor !== "ready") { guideFor = "ready"; $("ebGuide").open = false; }
       } else if (enableBankingApp && !enableBankingApp.active) {
         pill.className = "status-pill warn";
         dot.className = "dot warn";
         text.textContent = "Inactive";
         $("stripTitle").textContent = "Inactive · " + enableBankingApp.name;
-        $("stripSub").textContent = "Click Activate by linking accounts in Enable Banking";
+        $("stripSub").textContent = "Enable Banking still shows it as Inactive. Press Activate by linking accounts there, then come back.";
         actionBtn.href = "https://enablebanking.com/cp/";
         actionLbl.textContent = "Activate";
         actionBtn.className = "btn btn-cobalt";
+        $("keyStrip").classList.remove("hidden");
+        if (guideFor !== "todo") { guideFor = "todo"; $("ebGuide").open = true; }
       } else if (enableBankingError) {
         pill.className = "status-pill err";
         dot.className = "dot err";
@@ -5259,15 +6217,19 @@ export function renderWizardHtml(params: {
         actionBtn.href = "https://enablebanking.com/cp/";
         actionLbl.textContent = "Control Panel";
         actionBtn.className = "btn btn-sm";
+        $("keyStrip").classList.remove("hidden");
+        if (guideFor !== "todo") { guideFor = "todo"; $("ebGuide").open = true; }
       } else {
         pill.className = "status-pill warn";
         dot.className = "dot warn";
         text.textContent = "No key yet";
-        $("stripTitle").textContent = "Inactive";
-        $("stripSub").textContent = "Add .pem key to enable bank sessions";
-        actionBtn.href = "https://enablebanking.com/cp/";
-        actionLbl.textContent = "Get free key";
+        $("stripTitle").textContent = "No key yet";
+        $("stripSub").textContent = "Follow the steps below";
+        actionBtn.href = "https://enablebanking.com/sign-in/";
+        actionLbl.textContent = "Open Enable Banking";
         actionBtn.className = "btn btn-cobalt";
+        $("keyStrip").classList.add("hidden");
+        if (guideFor !== "todo") { guideFor = "todo"; $("ebGuide").open = true; }
       }
 
       if (enableBankingApp && Array.isArray(enableBankingApp.countries) && enableBankingApp.countries.length > 0) {
@@ -6380,7 +7342,7 @@ export function renderWizardHtml(params: {
         if (res.enableBankingApp?.active) {
           showToast("Private key loaded", res.enableBankingApp.name + " is active", "ok");
         } else if (res.enableBankingApp) {
-          showToast("Key saved", "Activate app in Enable Banking Control Panel", "warn");
+          showToast("Key saved", "One step left: activate it in Enable Banking (step 4 on this page)", "warn");
         } else {
           showToast("Key saved", res.appId || "0600 permissions", "ok");
         }
@@ -6607,7 +7569,9 @@ export function renderWizardHtml(params: {
             return;
           } else if (st.status === "error") {
             stopAuthPolling();
-            showToast("Authorization failed", st.error || "Try again", "err");
+            $("approvalDrawer").classList.remove("show");
+            showToast("Not connected", st.error || "Try again", "err");
+            if (onbOpen && onbScreen === "phone") onbGo("bank", "back");
             return;
           }
         } catch {}
@@ -6690,12 +7654,24 @@ export function renderWizardHtml(params: {
             $("openAuthTabBtn").href = res.authUrl;
             $("copyAuthLinkBtn").dataset.url = res.authUrl;
             $("manualPasteDetails").open = !res.autoCallbackActive;
+            // Phone first: the bank apps live there. The approval comes back by itself, so no tab
+            // is opened on this computer unless the user asks for it.
+            const phoneFirst = Boolean(res.phoneReady && res.qrSvg);
+            $("approvalDrawer").classList.toggle("phone", phoneFirst);
+            $("drawerHint").textContent = phoneFirst
+              ? "Scan with your phone's camera and approve in your banking app. bilan picks it up here by itself."
+              : "Approve in the tab that just opened, or scan this to do it on your phone.";
+            $("openAuthTabLabel").textContent = phoneFirst ? "Use this computer instead" : "Open tab";
             $("approvalDrawer").classList.add("show");
-            $("approvalDrawer").scrollIntoView({ behavior: "smooth", block: "nearest" });
-            window.open(res.authUrl, "_blank", "noopener");
             activeAuthState = res.state || null;
             if (res.state) startAuthPolling(res.state);
-            showToast("Consent started", btn.dataset.connectBank + " · read-only", "info");
+            if (phoneFirst && onbOpen) {
+              onbShowPhone(btn.dataset.connectBank, res.qrSvg, res.authUrl);
+            } else {
+              $("approvalDrawer").scrollIntoView({ behavior: "smooth", block: "nearest" });
+              if (!phoneFirst) window.open(res.authUrl, "_blank", "noopener");
+              showToast(phoneFirst ? "Scan the code with your phone" : "Consent started", btn.dataset.connectBank + " · read-only", "info");
+            }
           } catch (e) {
             showToast("Connect failed", e.message, "err");
           } finally {
@@ -8609,6 +9585,7 @@ export function renderWizardHtml(params: {
       } else if (appState?.enableBankingApp?.active && appState.connections.length === 0) {
         switchStep("banks");
       }
+      if (appState && setupProgress().now && lsGet(ONB_SKIP_KEY) !== "1" && !qs.get("error")) onbShow();
     })();
 
     /* Interactive Magnetic Silver-Obsidian Dot Field */

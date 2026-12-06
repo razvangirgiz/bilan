@@ -19,6 +19,7 @@ function findProjectRoot(startDir: string): string {
 }
 
 export const PROJECT_ROOT = findProjectRoot(__dirname);
+import { DEFAULT_RELAY_URL } from "./wizard/relay.js";
 export const DEFAULT_REDIRECT_URI = "https://razvangirgiz.github.io/bilan/callback.html";
 export const LOCAL_HTTPS_REDIRECT_URI = "https://localhost:8787/callback";
 
@@ -79,6 +80,8 @@ export interface AppConfig {
     apiBaseUrl: string;
     configured: boolean;
   };
+  /** Base URL of the bilan relay; empty turns it off. See src/wizard/relay.ts. */
+  relayUrl: string;
   minSyncIntervalMinutes: number;
 }
 
@@ -134,6 +137,7 @@ export function loadConfig(
         "https://api.enablebanking.com",
       configured,
     },
+    relayUrl: (overrides.relayUrl ?? getVar("BILAN_RELAY_URL") ?? DEFAULT_RELAY_URL).trim(),
     minSyncIntervalMinutes: (() => {
       if (overrides.minSyncIntervalMinutes !== undefined) {
         return Math.max(0, overrides.minSyncIntervalMinutes);

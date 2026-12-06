@@ -4,7 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; script-src 'unsafe-inline'; base-uri 'none';" />
+  <meta name="color-scheme" content="light dark" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; script-src 'unsafe-inline'; connect-src https://bilan-relay.razvangirgiz.workers.dev; base-uri 'none';" />
   <title>bilan</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%230A0A0A%22%2F%3E%3Cg%20transform%3D%22translate(6.4%206.4)%20scale(0.8)%22%3E%3Cpath%20d%3D%22M%2014%2010%20Q%2014%208%2016%208%20H%2022.5%20Q%2024.5%208%2024.5%2010%20V%2021.64%20A%2018%2018%200%200%201%2042.75%2023.57%20L%2035.13%2031.19%20A%207.5%207.5%200%200%200%2025.19%2041.13%20L%2017.57%2048.75%20A%2018%2018%200%200%201%2014%2038%20Z%22%20fill%3D%22%23FFFFFF%22%2F%3E%3Cpath%20d%3D%22M%2046.43%2027.25%20A%2018%2018%200%200%201%2021.25%2052.43%20L%2028.87%2044.81%20A%207.5%207.5%200%200%200%2038.81%2034.87%20Z%22%20fill%3D%22%23FFFFFF%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -18,6 +19,24 @@
       --ink: #0a0a0a;
       --muted: #71717a;
       --border: #e4e4e7;
+      --dots: #d4d4d8;
+      --on-ink: #ffffff;
+      --ink-hover: #27272a;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0b0d;
+        --surface: #151518;
+        --surface-subtle: #1f1f23;
+        --ink: #fafafa;
+        --muted: #a1a1aa;
+        --border: #27272b;
+        --dots: #1f1f23;
+        --on-ink: #0a0a0a;
+        --ink-hover: #d4d4d8;
+      }
+      .brand svg rect { fill: #fafafa; }
+      .brand svg path { fill: #0a0a0a; }
     }
     * { box-sizing: border-box; }
     body {
@@ -28,7 +47,7 @@
       padding: 24px;
       font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       background-color: var(--bg);
-      background-image: radial-gradient(#d4d4d8 1px, transparent 1px);
+      background-image: radial-gradient(var(--dots) 1px, transparent 1px);
       background-size: 20px 20px;
       color: var(--ink);
       line-height: 1.5;
@@ -83,14 +102,14 @@
       border-radius: 8px;
       border: 1px solid var(--ink);
       background: var(--ink);
-      color: #ffffff;
+      color: var(--on-ink);
       font-family: inherit;
       font-size: 0.875rem;
       font-weight: 600;
       cursor: pointer;
     }
-    button:hover { background: #27272a; border-color: #27272a; }
-    button:focus-visible { outline: 2px solid #0a0a0a; outline-offset: 2px; }
+    button:hover { background: var(--ink-hover); border-color: var(--ink-hover); }
+    button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   </style>
 </head>
 <body>
@@ -115,6 +134,10 @@
   </main>
   <script>
     (function () {
+      // bilan relay (relay/worker.js in the bilan repository). It lets an approval finished on one
+      // device, usually a phone, reach bilan on the user's computer. The code is sealed here with a
+      // key derived from `state`, which the relay never sees. Empty: skip it and forward locally.
+      const RELAY_URL = "https://bilan-relay.razvangirgiz.workers.dev";
       const ALLOWED_PORTS = new Set([8787, 8788]);
       const qs = new URLSearchParams(window.location.search);
       const code = qs.get("code");
@@ -123,16 +146,50 @@
       const errorDesc = qs.get("error_description");
       const rawPort = Number.parseInt(qs.get("port") || "8788", 10);
       const port = ALLOWED_PORTS.has(rawPort) ? rawPort : 8788;
+      const titleEl = document.getElementById("title");
+      const descEl = document.getElementById("desc");
+
+      function hex(buf) {
+        return Array.from(new Uint8Array(buf), function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+      }
+      function b64(buf) {
+        let bin = "";
+        new Uint8Array(buf).forEach(function (b) { bin += String.fromCharCode(b); });
+        return btoa(bin);
+      }
+      async function sendThroughRelay(payload) {
+        const enc = new TextEncoder();
+        const slot = hex(await crypto.subtle.digest("SHA-256", enc.encode("bilan-relay-id:" + state)));
+        const rawKey = await crypto.subtle.digest("SHA-256", enc.encode("bilan-relay-key:" + state));
+        const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["encrypt"]);
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, key, enc.encode(JSON.stringify(payload)));
+        const res = await fetch(RELAY_URL + "/v1/" + slot, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ iv: b64(iv), ct: b64(ct) }),
+          signal: AbortSignal.timeout(6000),
+        });
+        // 409: this page was loaded twice and the first load already delivered it.
+        return res.ok || res.status === 409;
+      }
+      const canRelay = Boolean(RELAY_URL && state && window.crypto && crypto.subtle);
 
       if (error) {
-        document.getElementById("title").textContent = "Authorization cancelled";
-        document.getElementById("desc").textContent = errorDesc || error;
+        // access_denied is the person saying no. Anything else came from the bank or Enable Banking.
+        const cancelled = error === "access_denied";
+        titleEl.textContent = cancelled ? "Authorization cancelled" : "The bank did not finish this";
+        descEl.textContent = cancelled
+          ? "Nothing was shared. You can start again from bilan."
+          : "Nothing was shared. Start again from bilan; if it happens twice, the bank's connection is having trouble. Reported: " + (errorDesc || error) + ".";
+        // Tell bilan as well, so the screen waiting on the computer stops waiting.
+        if (canRelay) sendThroughRelay({ error: error, error_description: errorDesc || "" }).catch(function () {});
         return;
       }
 
       if (!code) {
-        document.getElementById("title").textContent = "Callback ready";
-        document.getElementById("desc").textContent = "Use this HTTPS URL as your Enable Banking Redirect URL.";
+        titleEl.textContent = "Callback ready";
+        descEl.textContent = "Use this HTTPS URL as your Enable Banking Redirect URL.";
         return;
       }
 
@@ -140,11 +197,6 @@
       if (state) localParams.set("state", state);
       const target = "http://127.0.0.1:" + port + "/callback?" + localParams.toString();
       const fullCallbackUrl = window.location.href;
-
-      setTimeout(function () {
-        document.getElementById("fallback").style.display = "block";
-        document.getElementById("urlOut").textContent = fullCallbackUrl;
-      }, 1600);
 
       document.getElementById("copyBtn").addEventListener("click", async function () {
         try {
@@ -155,7 +207,44 @@
         }
       });
 
-      window.location.replace(target);
+      // Same computer as bilan: hand the approval straight to it. When the relay already carried
+      // it, a failed hop here costs nothing, so say so instead of offering a link to copy.
+      function forwardLocally(relayed) {
+        setTimeout(function () {
+          if (relayed) {
+            titleEl.textContent = "Approved";
+            descEl.textContent = "bilan has it. You can close this tab.";
+            return;
+          }
+          document.getElementById("fallback").style.display = "block";
+          document.getElementById("urlOut").textContent = fullCallbackUrl;
+        }, 1600);
+        window.location.replace(target);
+      }
+
+      if (!canRelay) {
+        forwardLocally(false);
+        return;
+      }
+
+      const ua = navigator.userAgent;
+      const onPhone = navigator.userAgentData
+        ? navigator.userAgentData.mobile
+        : /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(ua));
+
+      titleEl.textContent = "Sending approval to bilan...";
+      descEl.textContent = "One moment.";
+      sendThroughRelay({ code: code }).then(function (ok) {
+        if (!ok) { forwardLocally(false); return; }
+        if (onPhone) {
+          titleEl.textContent = "Approved";
+          descEl.textContent = "bilan on your computer is picking this up. You can close this page.";
+          return;
+        }
+        titleEl.textContent = "Approved";
+        descEl.textContent = "Returning to bilan...";
+        forwardLocally(true);
+      }, function () { forwardLocally(false); });
     })();
   </script>
 </body>
