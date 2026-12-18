@@ -5303,6 +5303,11 @@ export function renderWizardHtml(params: {
       </div>
 
       <div class="tx-drawer-sec">
+        <div id="txOwnDestination" class="hidden">
+          <span class="tx-ed-lbl">Own bank account</span>
+          <div class="tx-drawer-raw" id="txPartyInfo"></div>
+          <div id="txPartyActions"></div>
+        </div>
         <span class="tx-ed-lbl">Classification &amp; automation</span>
         <div class="tx-switch-card">
           <label class="tx-switch-row">
@@ -8266,6 +8271,7 @@ export function renderWizardHtml(params: {
       syncTxDrawerCategoryPills(t.category || "");
       $("txDrawerTagsInput").value = (t.tags || []).join(", ");
       $("txDrawerNotesInput").value = t.notes || "";
+      renderOwnDestination(t, hasSplits);
       $("txDrawerTransferCheck").checked = Boolean(t.isInternalTransfer);
       $("txDrawerRuleToggle").checked = false;
       $("txDrawerRuleWrap").classList.add("hidden");
@@ -8275,6 +8281,61 @@ export function renderWizardHtml(params: {
       $("txDrawer").classList.add("open");
       $("txDrawerBackdrop").setAttribute("aria-hidden", "false");
       $("txDrawer").setAttribute("aria-hidden", "false");
+    }
+
+    function renderOwnDestination(t, hasSplits) {
+      const p = t.counterparty;
+      const panel = $("txOwnDestination");
+      const actions = $("txPartyActions");
+      actions.replaceChildren();
+      panel.classList.toggle("hidden", t.status !== "booked" || (t.source || "").startsWith("cash"));
+      $("txPartyInfo").textContent = [
+        p?.conflict ? "Conflicting account data" : p?.bank || "Bank unknown",
+        p?.last4 ? "•••• " + p.last4 : "",
+        p?.ownAccount || (p?.ownership === "connected" ? "Connected account" : ""),
+        p?.canConfirm === false ? "Not eligible for own-account confirmation" :
+          !p?.canRemember && !p?.ownership ? "No reliable account ID. Confirm one payment only." : "",
+      ].filter(Boolean).join(" · ");
+      function button(title, action) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "quick-cat-chip";
+        btn.textContent = title;
+        btn.onclick = async () => {
+          if (txDrawerSaving || txState.expandedId !== t.id) return;
+          const forget = action.startsWith("forget");
+          const label = forget ? undefined : window.prompt("Your account nickname (no IBAN)", p?.bank || "");
+          if (!forget && !label?.trim()) return;
+          const question = {
+            remember: "Exclude all eligible past and future transfers with this exact account in this profile?",
+            confirm_once: "Exclude just this payment from income and expenses?",
+            forget: "Remove the account rule and recalculate this profile?",
+            forget_once: "Remove this payment confirmation?",
+          }[action];
+          if (!window.confirm(question + " This saves immediately without other drawer edits.")) return;
+          txDrawerSaving = true;
+          try {
+            const result = await api("POST", "/api/transactions/destination", {
+              action, label, confirmed: true, transactionId: t.id, entity: t.entityId,
+              registrationId: p?.registrationId,
+            });
+            showToast("Account rule updated", result.marked + " excluded, " + result.cleared + " restored", "ok");
+            closeTxDrawer();
+            await Promise.all([loadTransactions(false), refreshStatus()]);
+          } catch (error) {
+            showToast("Could not save account", error.message, "err");
+          } finally {
+            txDrawerSaving = false;
+          }
+        };
+        actions.appendChild(btn);
+      }
+      if (p?.ownership === "confirmed_once") button("Undo confirmation", "forget_once");
+      else if (p?.registrationId) button("Forget account", "forget");
+      else if (p?.canConfirm !== false && !p?.ownership && !t.isInternalTransfer && !hasSplits && !t.userLocked && !t.category && !t.categorizedBy) {
+        button("This payment only", "confirm_once");
+        if (p?.canRemember) button("Remember account", "remember");
+      }
     }
 
     async function saveTxDrawer(advanceNext) {

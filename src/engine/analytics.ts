@@ -511,6 +511,12 @@ export function getOverview(
 }
 
 export function queryTransactions(db: BankDatabase, filter: TransactionFilter = {}) {
+  // Read-only clients may open a v4 database before the next writable startup.
+  const hasParties = !!db.get("SELECT 1 FROM sqlite_master WHERE type='view' AND name='transfer_identity'");
+  const hasProfileGuard = hasParties && !!db.get("SELECT 1 FROM pragma_table_info('transfer_identity') WHERE name='cross_entity'");
+  const partySearch = (column: string) => hasParties
+    ? " OR EXISTS (SELECT 1 FROM transfer_identity dest WHERE dest.tx=" + column +
+      " AND (LOWER(dest.bank) LIKE LOWER(?) OR LOWER(dest.label) LIKE LOWER(?)))" : "";
   const conditions: string[] = [];
   const params: SQLInputValue[] = [];
   const scope = buildEntityScope(db, filter.entity);
@@ -566,9 +572,10 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
   if (filter.search) {
     const like = `%${filter.search.trim()}%`;
     conditions.push(
-      `(LOWER(COALESCE(t.merchant_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.cleaned_merchant, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.description, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.notes, '')) LIKE LOWER(?) OR EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id AND LOWER(COALESCE(s.note, '')) LIKE LOWER(?)))`
+      `(LOWER(COALESCE(t.merchant_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.cleaned_merchant, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.description, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.notes, '')) LIKE LOWER(?) OR EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id AND LOWER(COALESCE(s.note, '')) LIKE LOWER(?))${partySearch("t.id")})`
     );
     params.push(like, like, like, like, like);
+    if (hasParties) params.push(like, like);
   }
   if (filter.direction === "debit") {
     conditions.push(`t.amount < 0`);
@@ -633,9 +640,10 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
   if (filter.search) {
     const like = `%${filter.search.trim()}%`;
     lineConds.push(
-      `(LOWER(COALESCE(t.merchant_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.cleaned_merchant, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.description, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.notes, '')) LIKE LOWER(?))`
+      `(LOWER(COALESCE(t.merchant_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.cleaned_merchant, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.description, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.notes, '')) LIKE LOWER(?)${partySearch("t.transaction_id")})`
     );
     lineParams.push(like, like, like, like);
+    if (hasParties) lineParams.push(like, like);
   }
   if (filter.direction === "debit") {
     lineConds.push(`t.amount < 0`);
@@ -684,14 +692,19 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
       entity_kind: string;
       entity_color: string;
       entity_country: string | null;
+      registration_id?: string; party_bank?: string; party_last4?: string; party_label?: string;
+      party_ownership?: string; party_stable?: number; party_conflict?: number; party_cross?: number;
     }
   >(
     `SELECT t.*, a.alias AS account_alias, a.bank_name,
+            ${hasProfileGuard ? "dest.cross_entity AS party_cross," : ""}
+            ${hasParties ? "dest.registration_id, dest.bank AS party_bank, dest.last4 AS party_last4, dest.label AS party_label, dest.ownership AS party_ownership, dest.conflict AS party_conflict, dest.fingerprint IS NOT NULL AS party_stable," : ""}
             a.entity_id, e.name AS entity_name, e.kind AS entity_kind,
             e.color AS entity_color, e.country AS entity_country
      FROM transactions t
      JOIN accounts a ON a.id = t.account_id
      JOIN entities e ON e.id = a.entity_id
+     ${hasParties ? "LEFT JOIN transfer_identity dest ON dest.tx=t.id" : ""}
      ${where}
      ORDER BY t.booking_date DESC, ABS(COALESCE(t.amount_base, t.amount)) DESC
      LIMIT ? OFFSET ?`,
@@ -739,6 +752,16 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
         currency: r.currency,
         amountBase: r.amount_base !== null ? Number(r.amount_base.toFixed(2)) : null,
         baseCurrency: r.base_currency,
+        counterparty: r.party_bank || r.party_stable || r.party_label || r.party_conflict ? {
+          registrationId: r.registration_id ?? null,
+          bank: r.party_bank ?? null,
+          last4: r.party_last4 ?? null,
+          ownAccount: r.party_label ?? null,
+          ownership: r.party_ownership ?? null,
+          canRemember: !!r.party_stable && !r.party_cross,
+          canConfirm: !r.party_cross,
+          conflict: !!r.party_conflict,
+        } : null,
         merchant: redactSensitivePatterns(r.merchant_name),
         cleanedMerchant: redactSensitivePatterns(r.cleaned_merchant ?? r.merchant_name),
         description: redactSensitivePatterns(r.description),

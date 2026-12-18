@@ -657,6 +657,21 @@ describe("Transactions, Reports, Budgets, Auto-Sync & Export APIs", () => {
       const targetTx = txBody.transactions.find((t) => t.merchant === "CloudWidget Inc");
       assert.ok(targetTx);
 
+      const destinationUrl = url + "/api/transactions/destination";
+      const chosen = txBody.transactions.find(t => t.id === targetTx!.id) as { id:string; entityId?:string };
+      const body = { entity:chosen.entityId, transactionId:chosen.id, label:"BRD", confirmed:true };
+      const review = (action:string, confirmed=true) => fetch(destinationUrl,{
+        method:"POST", headers:authHeaders, body:JSON.stringify({...body,action,confirmed}),
+      });
+      assert.equal((await review("confirm_once",false)).status,400);
+      assert.equal((await review("remember")).status,400);
+      assert.equal((await review("confirm_once")).status,200);
+      const confirmed = await fetch(url+"/api/transactions?entity=UK&search=BRD",{headers:getHeaders});
+      const matched = await confirmed.json() as {totalMatches:number; transactions:{isInternalTransfer:boolean}[]};
+      assert.equal(matched.totalMatches,1);
+      assert.equal(matched.transactions[0].isInternalTransfer,true);
+      assert.equal((await review("forget_once")).status,200);
+
       // 2. Categorize one CloudWidget row WITH auto-rule -> second row must also get categorized automatically!
       const updRes = await fetch(`${url}/api/transactions/update`, {
         method: "POST",

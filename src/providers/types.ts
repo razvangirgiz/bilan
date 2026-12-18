@@ -23,6 +23,7 @@ export const ACCOUNT_TYPES = [
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 
 export interface NormalizedAccount {
+  ibanFingerprint?: string | null;
   externalId: string;
   identificationHash?: string | null;
   bankName: string;
@@ -36,6 +37,7 @@ export interface NormalizedAccount {
 }
 
 export interface NormalizedTransaction {
+  party?: import("./party.js").Party;
   externalId: string | null;
   bookingDate: string; // YYYY-MM-DD
   valueDate: string | null;

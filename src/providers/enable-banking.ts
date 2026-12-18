@@ -1,3 +1,4 @@
+import { partyFromBank } from "./party.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import type { AccountRow, ConnectionRow } from "../db/database.js";
@@ -45,6 +46,7 @@ export interface SanitizedEbAccountMeta {
   uid: string;
   identification_hash: string | null;
   iban_last4: string | null;
+  iban_fingerprint?: string | null;
   currency?: string;
   cash_account_type?: string;
   details?: string;
@@ -75,6 +77,10 @@ interface EbTransaction {
   transaction_amount?: { amount?: string; currency?: string };
   credit_debit_indicator?: string;
   status?: string;
+  creditor_account?: { iban?: string };
+  debtor_account?: { iban?: string };
+  creditor_agent?: { bic_fi?: string };
+  debtor_agent?: { bic_fi?: string };
   creditor?: { name?: string };
   creditor_name?: string;
   debtor?: { name?: string };
@@ -186,7 +192,8 @@ function isValidExternalHttpsUrl(raw: string): boolean {
  */
 export function stripSensitiveAccountMeta(
   rawAccounts: Array<EbAccountObj | string>,
-  accountsData?: Array<{ uid: string; identification_hash?: string }>
+  accountsData?: Array<{ uid: string; identification_hash?: string }>,
+  acceptLocalFingerprint = false
 ): SanitizedEbAccountMeta[] {
   const hashByUid = new Map<string, string>();
   for (const d of accountsData ?? []) {
@@ -212,7 +219,13 @@ export function stripSensitiveAccountMeta(
       item.account_id?.other?.identification ??
       item.all_account_ids?.[0]?.identification ??
       null;
-    const ibanLast4 = item.iban_last4 ?? extractLast4(rawIban);
+    const ibanLast4 = extractLast4(rawIban ?? item.iban_last4);
+    // Only the second pass (local authorization result or local cache) may
+    // reuse a fingerprint. Never trust a provider-supplied digest.
+    const localKey = acceptLocalFingerprint && "iban_fingerprint" in item &&
+      typeof item.iban_fingerprint === "string" && /^[a-f0-9]{64}$/.test(item.iban_fingerprint)
+      ? item.iban_fingerprint : undefined;
+    const fingerprint = partyFromBank(rawIban)?.fingerprint ?? localKey;
     const identHash =
       (typeof item.identification_hash === "string" && item.identification_hash.trim()) ||
       hashByUid.get(item.uid) ||
@@ -223,6 +236,7 @@ export function stripSensitiveAccountMeta(
       uid: item.uid,
       identification_hash: identHash,
       iban_last4: ibanLast4,
+      ...(fingerprint ? { iban_fingerprint: fingerprint } : {}),
       currency: item.currency ? normalizeCurrencyCode(item.currency) : undefined,
       cash_account_type: item.cash_account_type,
       details,
@@ -252,6 +266,8 @@ export interface EnableBankingAppInfo {
   countries: string[];
   services: string[];
 }
+
+class AccountIdentityConflict extends Error {}
 
 export class EnableBankingProvider implements BankProvider {
   public readonly name = "enable_banking";
@@ -502,10 +518,8 @@ export class EnableBankingProvider implements BankProvider {
         const meta = JSON.parse(connection.metadata_json) as {
           accounts?: Array<EbAccountObj | string>;
         };
-        for (const item of stripSensitiveAccountMeta(meta.accounts ?? [])) {
-          if (item.uid) {
-            cachedByUid.set(item.uid, item);
-          }
+        for (const item of stripSensitiveAccountMeta(meta.accounts ?? [], undefined, true)) {
+          if (item.uid) cachedByUid.set(item.uid, item);
         }
       } catch {
         // Ignore malformed metadata
@@ -522,9 +536,16 @@ export class EnableBankingProvider implements BankProvider {
       );
       for (const live of liveSanitized) {
         const cached = cachedByUid.get(live.uid);
+        if (cached && (
+          (live.iban_fingerprint && cached.iban_fingerprint && live.iban_fingerprint !== cached.iban_fingerprint) ||
+          (live.iban_last4 && cached.iban_last4 && live.iban_last4 !== cached.iban_last4)
+        )) {
+          throw new AccountIdentityConflict("Enable Banking account identity changed. Review the connection before syncing.");
+        }
         ebAccounts.push({
           uid: live.uid,
           identification_hash: live.identification_hash ?? cached?.identification_hash ?? null,
+          iban_fingerprint: live.iban_fingerprint ?? cached?.iban_fingerprint,
           iban_last4: live.iban_last4 ?? cached?.iban_last4 ?? null,
           currency: live.currency ?? cached?.currency,
           cash_account_type: live.cash_account_type ?? cached?.cash_account_type,
@@ -533,10 +554,13 @@ export class EnableBankingProvider implements BankProvider {
         });
       }
     } catch (error) {
-      // Never swallow expired consent (401/403) or rate-limit (429) responses
+      // Never swallow expired consent (401/403) or rate-limit (429) responses,
+      // and never swallow any error when we have no cached accounts to fall back to.
       if (
-        error instanceof EnableBankingHttpError &&
-        (error.status === 401 || error.status === 403 || error.status === 429)
+        (error instanceof EnableBankingHttpError &&
+          (error.status === 401 || error.status === 403 || error.status === 429)) ||
+        error instanceof AccountIdentityConflict ||
+        cachedByUid.size === 0
       ) {
         throw error;
       }
@@ -568,6 +592,7 @@ export class EnableBankingProvider implements BankProvider {
         defaultAlias,
         accountType: mapAccountType(acc.cash_account_type, extraLabel),
         ibanLast4: last4,
+        ibanFingerprint: acc.iban_fingerprint,
         currency,
         balance: bal.balance,
         availableBalance: bal.availableBalance,
@@ -655,6 +680,9 @@ export class EnableBankingProvider implements BankProvider {
             sanitizeBankText(tx.note);
 
           collected.push({
+            party: isDebit
+              ? partyFromBank(tx.creditor_account?.iban, tx.creditor_agent?.bic_fi)
+              : partyFromBank(tx.debtor_account?.iban, tx.debtor_agent?.bic_fi),
             externalId,
             bookingDate,
             valueDate,

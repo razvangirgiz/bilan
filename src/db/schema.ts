@@ -83,6 +83,56 @@ CREATE TABLE IF NOT EXISTS transactions (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS connected_iban (
+  account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  fingerprint TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS connected_iban_lookup ON connected_iban(fingerprint);
+CREATE TABLE IF NOT EXISTS transfer_parties (
+  tx TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,
+  bank TEXT, last4 TEXT, fingerprint TEXT, conflict INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS transfer_party_lookup ON transfer_parties(fingerprint);
+CREATE TABLE IF NOT EXISTS own_destinations (
+  id TEXT PRIMARY KEY,
+  entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+  fingerprint TEXT NOT NULL,
+  label TEXT NOT NULL,
+  last4 TEXT NOT NULL,
+  bank TEXT,
+  UNIQUE(entity_id, fingerprint)
+);
+CREATE TABLE IF NOT EXISTS single_destinations (
+  tx TEXT PRIMARY KEY REFERENCES transactions(id) ON DELETE CASCADE,
+  entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+  label TEXT NOT NULL
+);
+
+-- A connected account in another entity overrules any older shortcut.
+-- Never expose the other entity's name, key or account details.
+CREATE VIEW IF NOT EXISTS transfer_identity AS
+WITH identity_evidence AS (
+  SELECT t.id AS tx, a.entity_id, a.id AS source_id, p.bank, p.last4, p.fingerprint, p.conflict,
+         EXISTS (SELECT 1 FROM connected_iban k JOIN accounts b ON b.id=k.account_id
+                 WHERE k.fingerprint=p.fingerprint AND b.entity_id<>a.entity_id) AS cross_entity
+  FROM transactions t JOIN accounts a ON a.id=t.account_id
+  LEFT JOIN transfer_parties p ON p.tx=t.id
+  WHERE p.tx IS NOT NULL OR EXISTS (SELECT 1 FROM single_destinations s
+    WHERE s.tx=t.id AND s.entity_id=a.entity_id)
+)
+SELECT p.tx, p.entity_id, o.id AS registration_id, p.bank, p.last4, p.fingerprint,
+       p.conflict, p.cross_entity, COALESCE(s.label, o.label) AS label,
+       CASE WHEN p.cross_entity THEN NULL
+            WHEN s.tx IS NOT NULL THEN 'confirmed_once'
+            WHEN o.id IS NOT NULL THEN 'confirmed_account'
+            WHEN EXISTS (SELECT 1 FROM connected_iban k JOIN accounts b ON b.id=k.account_id
+                WHERE k.fingerprint=p.fingerprint AND b.hidden=0 AND b.entity_id=p.entity_id AND b.id<>p.source_id)
+              THEN 'connected'
+            ELSE NULL END AS ownership
+FROM identity_evidence p
+LEFT JOIN single_destinations s ON s.tx=p.tx AND s.entity_id=p.entity_id AND NOT p.cross_entity
+LEFT JOIN own_destinations o ON o.entity_id=p.entity_id AND o.fingerprint=p.fingerprint AND NOT p.cross_entity;
+
 CREATE TABLE IF NOT EXISTS transaction_splits (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   transaction_id TEXT NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,

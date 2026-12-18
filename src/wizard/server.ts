@@ -1,3 +1,4 @@
+import { manageDestinations, type DestinationAction } from "../engine/destinations.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
@@ -891,6 +892,20 @@ export class SetupWizardServer {
       }
       if (method === "GET" && pathname === "/api/transactions") {
         this.handleGetTransactions(url, res);
+        return;
+      }
+      if (method === "POST" && pathname === "/api/transactions/destination") {
+        const input = await readJsonBody<DestinationAction & { entity?: string }>(req);
+        if (!input || input.confirmed !== true || typeof input.entity !== "string" ||
+            !["confirm_once", "remember", "forget", "forget_once"].includes(input.action)) {
+          sendJson(res, 400, { error: "Explicit confirmation and entity required." });
+          return;
+        }
+        try {
+          sendJson(res, 200, manageDestinations(this.db, input.entity, input));
+        } catch (error) {
+          sendJson(res, 400, { error: error instanceof Error ? error.message : "Invalid destination" });
+        }
         return;
       }
       if (method === "POST" && pathname === "/api/transactions/update") {
@@ -2913,7 +2928,7 @@ export class SetupWizardServer {
       );
     }
 
-    if (existing.hidden !== nextHidden && nextHidden === 0) {
+    if (existing.hidden !== nextHidden) {
       detectInternalTransfers(this.db);
     }
 

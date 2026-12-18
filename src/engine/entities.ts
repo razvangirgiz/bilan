@@ -1,3 +1,4 @@
+import { reconcileDestinations } from "./destinations.js";
 import type { SQLInputValue } from "node:sqlite";
 import type { AccountRow, BankDatabase, EntityRow } from "../db/database.js";
 import { formatMaskedAccount } from "../security/sanitize.js";
@@ -556,6 +557,7 @@ function setEntityAccountsInTx(
   }
 
   clearCrossEntityAutoTransfers(db);
+  reconcileDestinations(db);
 }
 
 export function deleteEntity(
@@ -674,6 +676,7 @@ export function deleteEntity(
 
     db.run(`DELETE FROM entities WHERE id = ?`, [existing.id]);
     clearCrossEntityAutoTransfers(db);
+    reconcileDestinations(db);
   });
 
   // Re-evaluate internal transfers now that reassigned accounts belong to Personal
@@ -759,6 +762,7 @@ export function assignAccountEntity(
     ]);
     reconcileMovedAccountLinksInTx(db, accountId, existing.entity_id, entity.id, now);
     clearCrossEntityAutoTransfers(db);
+    reconcileDestinations(db);
   });
 
   return { accountId, entityId: entity.id, entityName: entity.name };
@@ -803,6 +807,7 @@ export function assignConnectionEntity(
         reconcileMovedAccountLinksInTx(db, acc.id, acc.entity_id, entity.id, now);
       }
       clearCrossEntityAutoTransfers(db);
+      reconcileDestinations(db);
     }
   });
 

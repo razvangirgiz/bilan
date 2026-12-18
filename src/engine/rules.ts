@@ -629,7 +629,7 @@ export function applyRules(
     for (const tx of txs) {
       // User-locked marks/splits and paired internal/cash transfers are NEVER overwritten by rules
       if (tx.user_locked === 1) continue;
-      if (tx.categorized_by === "auto_transfer" || tx.transfer_pair_id !== null) continue;
+      if (tx.categorized_by === "auto_transfer" || tx.categorized_by === "own_destination" || tx.transfer_pair_id !== null) continue;
       if (tx.source === "cash_opening") continue;
 
       const isProtected =

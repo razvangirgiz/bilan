@@ -45,6 +45,7 @@ import {
   reconcileSubscriptionsAfterDelete,
   refreshSubscriptions,
 } from "./subscriptions.js";
+import { reconcileDestinations, saveParty } from "./destinations.js";
 import { detectInternalTransfers } from "./transfers.js";
 import { refreshWishStatuses } from "./wishlist.js";
 
@@ -152,7 +153,7 @@ export class SyncService {
 
     // Strip any full IBANs from incoming raw account payloads
     const sanitizedAccounts = stripSensitiveAccountMeta(
-      (params.rawAccounts ?? []) as Array<EbAccountObj | string>
+      (params.rawAccounts ?? []) as Array<EbAccountObj | string>, undefined, true
     );
 
     // Preserve existing connection row if same session_id is re-saved
@@ -469,6 +470,7 @@ export class SyncService {
       this.db.run(`DELETE FROM sync_runs WHERE connection_id = ?`, [connectionId]);
       this.db.run(`DELETE FROM sync_locks WHERE connection_id = ?`, [connectionId]);
       this.db.run(`DELETE FROM connections WHERE id = ?`, [connectionId]);
+      reconcileDestinations(this.db);
       reconcileSubscriptionsAfterDelete(this.db);
       return accCount;
     });
@@ -988,33 +990,42 @@ export class SyncService {
           [candidateId]
         );
 
-        // PSD2 reconnection match #1: stable Enable Banking identification_hash
-        if (!matched && conn.provider === "enable_banking" && identHash) {
-          matched = this.db.get<AccountRow>(
-            `SELECT a.*
-             FROM accounts a
-             JOIN connections c ON c.id = a.connection_id
-             WHERE c.provider = 'enable_banking'
-               AND a.identification_hash = ?
-             LIMIT 1`,
-            [identHash]
-          );
-        }
-
-        // PSD2 reconnection match #2: unique (bank_name, currency, iban_last4) under enable_banking
-        if (!matched && conn.provider === "enable_banking" && acc.ibanLast4) {
-          const fallbackMatches = this.db.all<AccountRow>(
-            `SELECT a.*
-             FROM accounts a
-             JOIN connections c ON c.id = a.connection_id
-             WHERE c.provider = 'enable_banking'
-               AND LOWER(a.bank_name) = LOWER(?)
-               AND UPPER(a.currency) = ?
-               AND a.iban_last4 = ?`,
-            [acc.bankName, currency, acc.ibanLast4]
-          );
-          if (fallbackMatches.length === 1) {
-            matched = fallbackMatches[0];
+        if (conn.provider === "enable_banking") {
+          // A suffix is display metadata, never an identifier. A strong match
+          // retains the existing account's entity even when the new connection
+          // defaults to Personal. Never merge distinct UIDs in a live response.
+          if (!matched) {
+            const candidates = this.db.all<AccountRow>(
+              `SELECT a.* FROM accounts a
+               JOIN connections c ON c.id=a.connection_id
+               LEFT JOIN connected_iban k ON k.account_id=a.id
+               WHERE c.provider='enable_banking' AND UPPER(c.country)=UPPER(?)
+                 AND LOWER(a.bank_name)=LOWER(?) AND UPPER(a.currency)=?
+                 AND (a.external_id=? OR a.identification_hash=? OR k.fingerprint=?)`,
+              [conn.country, acc.bankName, currency, acc.externalId, identHash, acc.ibanFingerprint ?? null]
+            ).filter(row => !ids.includes(row.id) &&
+              (row.external_id === acc.externalId ||
+                (row.connection_id !== conn.id && !accounts.some(other => other.externalId === row.external_id))));
+            if (candidates.length > 1) {
+              throw new Error("Ambiguous bank account identity. Review the connection before syncing.");
+            }
+            matched = candidates[0];
+          }
+          if (matched) {
+            const key = this.db.get<{fingerprint:string}>(
+              "SELECT fingerprint FROM connected_iban WHERE account_id=?", [matched.id]
+            )?.fingerprint;
+            const stable = (identHash && identHash === matched.identification_hash) ||
+              (key && key === acc.ibanFingerprint);
+            if ((matched.connection_id !== conn.id && matched.entity_id !== defaultEntityId && !stable) ||
+                matched.bank_name.toLowerCase() !== acc.bankName.toLowerCase() ||
+                matched.currency.toUpperCase() !== currency ||
+                (acc.ibanFingerprint && key && key !== acc.ibanFingerprint) ||
+                (matched.iban_last4 && acc.ibanLast4 && matched.iban_last4 !== acc.ibanLast4) ||
+                (matched.identification_hash && identHash && matched.identification_hash !== identHash) ||
+                ids.includes(matched.id)) {
+              throw new Error("Conflicting bank account identity. Review the connection before syncing.");
+            }
           }
         }
 
@@ -1078,6 +1089,10 @@ export class SyncService {
               now,
             ]
           );
+        }
+        if (acc.ibanFingerprint) {
+          this.db.run("INSERT OR REPLACE INTO connected_iban(account_id,fingerprint) VALUES(?,?)",
+            [matched?.id ?? candidateId, acc.ibanFingerprint]);
         }
       }
 
@@ -1257,6 +1272,7 @@ export class SyncService {
         transactionIds: [existingRow.id],
         reconcileNativeAmount: Math.abs(existingRow.amount - normalizedTx.amount) > 0.005,
       });
+      if (normalizedTx.status === "booked") saveParty(this.db, existingRow.id, normalizedTx.party);
       upgradedStatementIds.add(existingRow.id);
       seenIdsInBatch.add(existingRow.id);
       updated++;
@@ -1508,6 +1524,7 @@ export class SyncService {
           });
           updated++;
         }
+        if (normalizedTx.status === "booked") saveParty(this.db, existing?.id ?? computedId, normalizedTx.party);
       }
 
       // Reconcile vanished `pending` authorizations within the synced window.

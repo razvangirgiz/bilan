@@ -273,7 +273,7 @@ export class BankDatabase {
   public readonly dbPath: string;
   private txDepth = 0;
 
-  private static readonly SCHEMA_VERSION = 4;
+  private static readonly SCHEMA_VERSION = 6;
 
   constructor(dbPath: string) {
     this.dbPath = dbPath;
@@ -328,6 +328,8 @@ export class BankDatabase {
         // Re-check inside BEGIN IMMEDIATE write lock to prevent TOCTOU races across concurrent processes
         if (this.getUserVersion() >= BankDatabase.SCHEMA_VERSION) return;
 
+        // Replace the v5 view inside the same migration transaction.
+        this.db.exec("DROP VIEW IF EXISTS transfer_identity");
         this.db.exec(SCHEMA_SQL);
 
         // Ensure entity metadata columns exist on DBs created before country/currency/notes

@@ -1,3 +1,5 @@
+import { detectInternalTransfers } from "./engine/transfers.js";
+import { manageDestinations, type DestinationAction } from "./engine/destinations.js";
 import { emailEvidenceSchema, type EmailEvidence } from "./engine/email-evidence.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -275,7 +277,7 @@ export function createBankMcpServer(
   const server = new McpServer(
     {
       name: "bilan",
-      version: "0.1.0",
+      version: "0.2.0",
     },
     {
       // Strictly static instructions: never interpolate dynamic DB or bank strings here.
@@ -507,7 +509,7 @@ export function createBankMcpServer(
         bankName: z.string().optional().describe("Partial bank name (e.g. 'BT', 'ING', 'Monzo', 'Revolut', 'Wise')."),
         category: z.string().optional().describe("Exact category name (case-insensitive)."),
         tag: z.string().optional().describe("Tag name (case-insensitive)."),
-        search: z.string().optional().describe("Text search in merchant, description, or notes."),
+        search: z.string().optional().describe("Text search in merchant, description, notes, counterparty bank or own-account nickname."),
         direction: z.enum(["debit", "credit"]).optional().describe("'debit' for spending, 'credit' for income."),
         minAmountBase: z.number().optional().describe("Minimum absolute amount in base currency."),
         maxAmountBase: z.number().optional().describe("Maximum absolute amount in base currency."),
@@ -1409,6 +1411,9 @@ export function createBankMcpServer(
               accountId,
             ]
           );
+          if (hidden !== undefined && Boolean(existing.hidden) !== hidden) {
+            detectInternalTransfers(ctx.db);
+          }
           if (nextAccountType !== "card" && nextAccountType !== "loan") {
             ctx.db.run(
               `UPDATE debts SET linked_liability_account_id = NULL, updated_at = ? WHERE linked_liability_account_id = ?`,
@@ -1500,6 +1505,32 @@ export function createBankMcpServer(
       }
     })
   );
+
+  if (allowFullLocalAdmin) {
+    server.registerTool(
+      "own_destinations",
+      {
+        title: "Review own bank transfers",
+        description: "Only after explicit user approval: confirm_once for one booked transaction, remember for all eligible transfers with the same verified account identifier within this entity. Never infer ownership from a name, bank or amount. Use a nickname only. Use forget with registrationId, forget_once with transactionId.",
+        inputSchema: {
+          action: z.enum(["list", "confirm_once", "remember", "forget", "forget_once"]),
+          entity: z.string().optional(),
+          transactionId: z.string().optional(),
+          registrationId: z.string().optional(),
+          label: z.string().max(40).optional(),
+          confirmed: z.boolean().optional(),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      },
+      audited("own_destinations", async (args: DestinationAction & { entity?: string }) => {
+        try {
+          return jsonText(manageDestinations(ctx.db, resolveWritableEntityId(args.entity), args));
+        } catch (error) {
+          return errorResult(error instanceof Error ? error.message : String(error));
+        }
+      })
+    );
+  }
 
   server.registerTool(
     "mark_transaction",

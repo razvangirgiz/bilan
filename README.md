@@ -107,6 +107,14 @@ bilan schedule disable       # Disable background auto-sync
 bilan                        # Start MCP stdio server
 ```
 
+### Own bank transfers
+
+In Transactions, search for a destination bank (for example BRD) or account nickname and open a booked payment. **This payment only** excludes just that payment from cashflow. **Remember account** applies to eligible past and future payments with that exact IBAN fingerprint within this entity. Both choices are reversible in the drawer. Neither creates a balance or grants bank access.
+
+Enable Banking may supply the creditor account for debits or debtor account for credits. Bilan derives bank information from Romanian IBANs or BICs and stores a fingerprint and last four characters when available, not the full IBAN. A bank name or suffix alone cannot establish ownership. Previously imported rows only gain bank evidence when returned again by the provider. Existing manual decisions, splits and pending transactions are not auto-reclassified.
+
+MCP: inspect `transactions[].counterparty`; local full-access clients can use `own_destinations` with an explicit confirmation. Read-only and remote clients cannot edit this registry.
+
 ## MCP Tools
 
 | Category | Tools |
