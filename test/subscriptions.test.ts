@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createBankMcpServer, type BankMcpContext } from "../src/server.js";
+import { reconcileEmailEvidence, type EmailEvidence } from "../src/engine/email-evidence.js";
+
 import { BankDatabase } from "../src/db/database.js";
 import { listFinancialAlerts } from "../src/engine/alerts.js";
 import { detectRecurringExpenses } from "../src/engine/analytics.js";
@@ -209,6 +214,10 @@ describe("Phase 4: Subscriptions, Free Trials, Reminders & All 5 Alerts", () => 
     assert.ok(cf);
     assert.equal(cf.nextExpectedDate, "2026-03-31", "Feb 28 after Jan 31 must clamp forward to Mar 31");
 
+    // This two-payment plan must be confirmed before testing cancellation/recovery.
+    assert.equal(cf.status, "pending_confirmation");
+    reviewSubscription(db, {id: cf.id, action: "confirm"});
+
     // Advance to Oct 20 (Cloudflare becomes possibly_cancelled; all Oct items evaluated)
     refreshSubscriptions(db, fx, "RON", { asOfDate: "2026-10-20" });
     const subsOct = listSubscriptions(db, fx, "RON", { asOfDate: "2026-10-20" }).subscriptions;
@@ -362,6 +371,12 @@ describe("Phase 4: Subscriptions, Free Trials, Reminders & All 5 Alerts", () => 
 
     refreshSubscriptions(db, fx, "RON", { asOfDate: "2026-12-01" });
 
+    const plans = listSubscriptions(db, fx, "RON", {asOfDate: "2026-12-01"}).subscriptions;
+    assert.equal(plans.length, 2);
+    for (const plan of plans) {
+      assert.equal(plan.status, "pending_confirmation");
+      reviewSubscription(db, {id: plan.id, action: "confirm"});
+    }
     // upcoming_charges(90) from 2026-12-01 -> 2027-03-01:
     // Monthly (Dec 10, Jan 10, Feb 10) = 3 * 50 = 150 RON
     // Weekly (Dec 2,9,16,23,30, Jan 6,13,20,27, Feb 3,10,17,24) = 13 * 30 = 390 RON
@@ -394,5 +409,340 @@ describe("Phase 4: Subscriptions, Free Trials, Reminders & All 5 Alerts", () => 
     const purged = purgeOrphanDetectedSubscriptions(db);
     assert.equal(purged, 1);
     assert.equal(listSubscriptions(db, fx, "RON", { asOfDate: "2026-12-01" }).count, 1);
+  });
+});
+
+describe("Recurring payment confidence", () => {
+  function setup() {
+    const db = new BankDatabase(":memory:");
+    seedBaseFixtures(db);
+    const fx = new FxRateService(db, false);
+    const asOfDate = "2026-12-18";
+    const pay = (merchant: string, date: string, amount: number, accountId = "acc_ron") =>
+      insertTx(db, {id: merchant + date + accountId, accountId, date, amount,
+        currency: accountId === "acc_eur" ? "EUR" : "RON", merchant});
+    const sync = () => refreshSubscriptions(db, fx, "RON", {asOfDate});
+    const list = () => listSubscriptions(db, fx, "RON", {asOfDate}).subscriptions;
+    const total = () => getSubscriptionTotal(db, fx, "RON", {asOfDate}).totalMonthlyBase;
+    return {db, fx, pay, sync, list, total};
+  }
+
+  it("removes a coincidental 28-day pair when another card has off-cycle purchases, including before sync", () => {
+    const {db, fx, pay, sync, list, total} = setup();
+    pay("Test Bistro", "2026-10-26", -12, "acc_eur");
+    pay("Test Bistro", "2026-11-23", -12, "acc_eur");
+    sync();
+    assert.equal(list()[0].confidenceScore, 40);
+    assert.equal(list()[0].status, "pending_confirmation");
+    assert.equal(total(), 0);
+    assert.equal(detectRecurringExpenses(db, "RON", 6, undefined, fx).totalEstimatedMonthlyBase, 0);
+    db.run("UPDATE subscriptions SET status='active', detection_reason='monthly_recurring'");
+    pay("Test Bistro", "2026-10-07", -75);
+    pay("Test Bistro", "2026-12-07", -110);
+    assert.equal(list().length, 0);
+    assert.equal(total(), 0);
+    assert.equal(db.get<{status:string}>("SELECT status FROM subscriptions")?.status, "active");
+    sync();
+    sync();
+    assert.equal(list().length, 0);
+    assert.equal(listFinancialAlerts(db, {kind:"new_subscription"}).length, 0);
+    assert.equal(db.get<{n:number}>("SELECT COUNT(*) AS n FROM transactions")?.n, 4);
+  });
+
+  it("rejects a low score on first detection and keeps card history scoped by entity", () => {
+    const {db, pay, sync, list} = setup();
+    pay("Test Bistro", "2026-10-26", -12, "acc_eur");
+    pay("Test Bistro", "2026-11-23", -12, "acc_eur");
+    pay("Test Bistro", "2026-12-07", -110);
+    sync();
+    assert.equal(db.get<{n:number}>("SELECT COUNT(*) AS n FROM subscriptions")?.n, 0);
+    const biz = createEntity(db, {name:"Test Ltd", kind:"business", country:"RO", currency:"RON"});
+    db.run("UPDATE accounts SET entity_id=? WHERE id='acc_ron'", [biz.id]);
+    sync();
+    assert.equal(list()[0].confidenceScore, 40);
+  });
+
+  it("promotes a known merchant on the third charge and resolves its review alert", () => {
+    const {db, pay, sync, list, total} = setup();
+    pay("Netflix", "2026-10-14", -45);
+    pay("Netflix", "2026-11-14", -45);
+    sync();
+    assert.equal(list()[0].confidenceScore, 65);
+    assert.equal(total(), 0);
+    assert.ok(listFinancialAlerts(db, {kind:"new_subscription"}).some(a => a.title.includes("monthly")));
+    pay("Netflix", "2026-12-14", -45);
+    sync();
+    assert.equal(list()[0].confidenceScore, 90);
+    assert.equal(total(), 45);
+    assert.equal(listFinancialAlerts(db, {kind:"new_subscription"}).length, 0);
+  });
+
+  it("retains explicit confirmation, including legacy resolved reviews", () => {
+    const {db, pay, sync, list, total} = setup();
+    pay("Member Club", "2026-10-26", -50);
+    pay("Member Club", "2026-11-23", -50);
+    sync();
+    reviewSubscription(db, {id:list()[0].id, action:"confirm"});
+    pay("Member Club", "2026-12-07", -90, "acc_eur");
+    sync();
+    assert.equal(total(), 50);
+    db.run("UPDATE subscriptions SET detection_reason='monthly_recurring'");
+    sync();
+    assert.equal(total(), 50);
+  });
+
+  it("does not mistake another monthly plan on a different card for irregular purchases", () => {
+    const {pay, sync, list} = setup();
+    pay("Google One", "2026-11-06", -10);
+    pay("Google One", "2026-12-04", -10);
+    pay("Google One", "2026-11-12", -3, "acc_eur");
+    pay("Google One", "2026-12-11", -25, "acc_eur");
+    sync();
+    assert.ok(list().some(s => s.amountNative === 10 && s.confidenceScore === 65));
+  });
+});
+
+describe("Email receipt reconciliation", () => {
+  const asOf = "2026-09-20";
+  const receipt = {ref:"r1", sent:"2026-09-10", kind:"receipt" as const,
+    billed:{amount:50, currency:"EUR"}};
+  const item = {plan:"work", product:"Demo", merchant:"OpenAI", documents:[receipt]};
+  function setup() {
+    const db = new BankDatabase(":memory:");
+    seedBaseFixtures(db);
+    const fx = new FxRateService(db, false);
+    const pay = (id:string, options: Partial<Parameters<typeof insertTx>[1]> = {}) =>
+      insertTx(db, {id, accountId:"acc_eur", amount:-50, currency:"EUR", date:receipt.sent,
+        merchant:"OpenAI *ChatGPT Subscr", ...options});
+    const report = (emailEvidence:EmailEvidence = [item], entity="personal", accountId?:string) =>
+      listSubscriptions(db, fx, "RON", {entity, accountId, emailEvidence, asOfDate:asOf}).emailReview!.plans;
+    return {db,fx,pay,report};
+  }
+
+  it("finds omitted products without inventing annual cadence or changing the ledger", () => {
+    const {db,fx,pay,report} = setup();
+    pay("ordinary");
+    refreshSubscriptions(db,fx,"RON",{asOfDate:asOf});
+    assert.equal(listSubscriptions(db,fx,"RON",{asOfDate:asOf}).count,0);
+    db.run("PRAGMA query_only=ON");
+    const result = report()[0];
+    assert.equal(result.documents[0].match,"matched");
+    assert.equal(result.documents[0].cadence,undefined);
+    assert.equal(result.renewal.state,"unknown");
+    assert.equal(getSubscriptionTotal(db,fx,"RON",{asOfDate:asOf}).totalMonthlyBase,0);
+  });
+
+  it("matches an explicit annual receipt to an existing detection, never a second subscription", () => {
+    const {db,fx,pay,report} = setup();
+    pay("annual",{description:"Annual plan"});
+    refreshSubscriptions(db,fx,"RON",{asOfDate:asOf});
+    const id = listSubscriptions(db,fx,"RON",{asOfDate:asOf}).subscriptions[0].id;
+    const r = report([{...item,documents:[{...receipt,cadence:"yearly"}]}])[0].documents[0];
+    assert.ok("bank" in r && r.bank?.subscriptionId === id);
+    reviewSubscription(db,{id,action:"ignore"});
+    assert.equal(report()[0].documents[0].match,"unmatched");
+  });
+
+  it("requires one visible entity, respects account selection, excludes hidden, pending, transfers and refunds", () => {
+    const {db,pay,report} = setup();
+    assert.throws(()=>report([item],"all"),/one entity/);
+    pay("a",{status:"pending"});
+    pay("b",{isInternal:1});
+    pay("c",{accountId:"acc_ron_2"});
+    db.run("UPDATE accounts SET hidden=1 WHERE id='acc_ron_2'");
+    pay("d"); pay("refund",{amount:50,date:"2026-09-11"});
+    assert.equal(report()[0].documents[0].match,"unmatched");
+    pay("e",{date:"2026-09-12"});
+    assert.equal(report([item],"personal","acc_ron")[0].documents[0].match,"unmatched");
+    assert.equal(report()[0].documents[0].match,"matched");
+  });
+
+  it("treats a known conversion differently from an approximate cross-currency match", () => {
+    const {pay,report} = setup();
+    pay("a",{amount:-250,currency:"RON",accountId:"acc_ron"});
+    assert.equal(report()[0].documents[0].match,"review_fx");
+    const exact = {...receipt,settled:{amount:250,currency:"RON"}};
+    assert.equal(report([{...item,documents:[exact]}])[0].documents[0].match,"matched");
+    const wrong = {...receipt,settled:{amount:251,currency:"RON"}};
+    assert.equal(report([{...item,documents:[wrong]}])[0].documents[0].match,"unmatched");
+  });
+
+  it("refuses ambiguous amounts in both directions and deduplicates replayed documents", () => {
+    const {pay,report} = setup();
+    pay("a");
+    const docs = report([{...item,documents:[receipt,receipt]}])[0].documents;
+    assert.equal(docs.length,1);
+    assert.equal(docs[0].match,"matched");
+    const other = {...item,plan:"other",documents:[{...receipt,ref:"r2"}]};
+    for (const result of report([other,item])) assert.equal(result.documents[0].match,"ambiguous");
+    pay("b");
+    assert.equal(report()[0].documents[0].match,"ambiguous");
+  });
+
+  it("does not apply an opt-out to a different contract at the same merchant", () => {
+    const {report} = setup();
+    const on = {...receipt,autoRenew:"on" as const,renewOn:"2026-10-10",periodEnd:"2026-10-10"};
+    const off = {ref:"n1",sent:"2026-09-14",kind:"notice" as const,autoRenew:"off" as const};
+    const a = {...item,documents:[off,on]};
+    const b = {...item,plan:"different",documents:[{...on,ref:"r2"}]};
+    const plans = report([a,b]);
+    assert.equal(plans[0].renewal.state,"off");
+    assert.equal(plans[0].documents[0].periodEnd,on.periodEnd);
+    assert.equal(plans[1].renewal.state,"on");
+    assert.equal(report([{...a,documents:[on,{...off,sent:on.sent}]}])[0].renewal.state,"conflict");
+  });
+
+  it("never treats an invoice delayed by three weeks as an exact match", () => {
+    const {pay,report} = setup();
+    pay("later");
+    const old = {...receipt,sent:"2026-08-20"};
+    assert.equal(report([{...item,documents:[old]}])[0].documents[0].match,"unmatched");
+    assert.equal(report([{...item,documents:[{...old,kind:"invoice"}]}])[0].documents[0].match,"review_late");
+  });
+
+  it("rejects raw mail, impossible dates, contradictory IDs and cadence on partial charges", () => {
+    const check = (d:object) => reconcileEmailEvidence([{...item,documents:[receipt,{...receipt,...d}]}],[],null,asOf);
+    for(const d of [{body:"private"},{sent:"2026-02-29"},{sent:"2026-09-21"},
+      {ref:"adjust",kind:"adjustment",cadence:"yearly"},{billed:{amount:-5,currency:"EUR"}},
+      {periodEnd:"2026-10-12"},{ref:"on",autoRenew:"off",renewOn:"2026-10-01"}]) {
+      assert.throws(()=>check(d));
+    }
+  });
+
+  it("does not match brand substrings in evidence or bank names", () => {
+    const {pay,report} = setup();
+    pay("other",{merchant:"Not OpenAI Store"});
+    assert.equal(report([{...item,merchant:"Fake OpenAI"}])[0].documents[0].match,"unmatched");
+    assert.equal(report()[0].documents[0].match,"review_alias");
+  });
+
+  it("distinguishes a proposed renewal date from auto-renewal and outdated notices", () => {
+    const {report} = setup();
+    const notice = {kind:"notice" as const, ref:"n",sent:"2026-09-10",renewOn:"2026-10-10"};
+    assert.equal(report([{...item,documents:[notice]}])[0].renewal.state,"scheduled");
+    const old = {...notice,renewOn:undefined,autoRenew:"on" as const,periodEnd:"2026-09-14"};
+    assert.equal(report([{...item,documents:[old]}])[0].renewal.state,"outdated");
+    const off = {...notice,ref:"m",autoRenew:"off" as const,renewOn:undefined};
+    assert.equal(report([{...item,documents:[off,notice]}])[0].renewal.state,"conflict");
+  });
+
+  it("does not assign a later cycle to an old unpaid invoice", () => {
+    const {pay,report} = setup();
+    pay("next");
+    const old = {...receipt,kind:"invoice" as const,sent:"2026-08-10",periodEnd:"2026-09-10"};
+    assert.equal(report([{...item,documents:[old]}])[0].documents[0].match,"unmatched");
+    const fresh = {...receipt,kind:"invoice" as const};
+    assert.equal(report([{...item,documents:[fresh]}])[0].documents[0].match,"review_invoice");
+  });
+
+  it("uses only refunds booked by the date of the requested report", () => {
+    const {pay, report} = setup();
+    pay("order");
+    pay("later-refund", {amount:50, date:"2026-09-21"});
+    assert.equal(report()[0].documents[0].match, "matched");
+  });
+
+  it("does not suppress the other card's charge when only the newer card got refunded", () => {
+    const {pay, report} = setup();
+    const card = (accountId: string) => report([item], "personal", accountId)[0].documents[0].match;
+    pay("first", {date:"2026-09-09"});
+    pay("second", {accountId:"acc_ron_2"});
+    pay("refund", {amount:50, accountId:"acc_ron_2", date:"2026-09-11"});
+    assert.equal(card("acc_eur"), "matched");
+    assert.equal(card("acc_ron_2"), "unmatched");
+  });
+
+  it("uses the nearest equal charge on the same account and consumes each refund once", () => {
+    const {pay, report} = setup();
+    pay("prev", {date:"2026-08-10"});
+    pay("current");
+    pay("refund", {amount:50, date:"2026-09-11"});
+    const old = {...receipt, sent:"2026-08-10", ref:"old"};
+    const docs = report([{...item, documents:[old, receipt]}])[0].documents;
+    assert.deepEqual(docs.map(d => d.match), ["matched", "unmatched"]);
+  });
+
+  it("a delayed receipt does not re-enable a cancelled plan", () => {
+    const {report} = setup();
+    const delayed = {...receipt, chargedOn:"2026-09-08", autoRenew:"on" as const};
+    const cancel = {ref:"no", kind:"notice" as const, sent:"2026-09-09", autoRenew:"off" as const};
+    for (const documents of [[cancel, delayed], [delayed, cancel]]) {
+      const result = report([{...item, documents}])[0].renewal;
+      assert.equal(result.state, "off");
+      assert.deepEqual(result.sources, ["no"]);
+    }
+  });
+
+  it("respects ignored plans on other cards but not unrelated price tiers", () => {
+    const {db,fx,pay,report} = setup();
+    pay("first", {date:"2026-07-10"});
+    pay("second", {date:"2026-08-10"});
+    refreshSubscriptions(db,fx,"RON",{asOfDate:"2026-08-12"});
+    const id = listSubscriptions(db,fx,"RON",{asOfDate:"2026-08-12"}).subscriptions[0].id;
+    reviewSubscription(db,{id,action:"ignore"});
+    pay("later", {accountId:"acc_ron_2"});
+    pay("other", {accountId:"acc_ron_2", amount:-90});
+    const more = {...receipt, ref:"price2", billed:{amount:90,currency:"EUR"}};
+    const docs = report([{...item, documents:[receipt,more]}])[0].documents;
+    assert.equal(docs.find(d => d.ref === receipt.ref)?.match, "unmatched");
+    assert.equal(docs.find(d => d.ref === more.ref)?.match, "matched");
+  });
+
+  it("reuses a legacy price-only candidate on monthly evidence without losing notes or duplicating the charge", () => {
+    const {db,fx,pay,report} = setup();
+    pay("first", {date:"2026-08-10",description:"Annual plan"});
+    const refresh = () => refreshSubscriptions(db,fx,"RON",{asOfDate:asOf});
+    const list = () => listSubscriptions(db,fx,"RON",{asOfDate:asOf}).subscriptions;
+    refresh();
+    const id = list()[0].id;
+    reviewSubscription(db,{id,action:"set_note",note:"demo"});
+    db.run("UPDATE transactions SET description='OpenAI' WHERE id='first'");
+    assert.equal(list().length,0);
+    refresh();
+    assert.equal(listFinancialAlerts(db,{kind:"new_subscription"}).length,0);
+    pay("next");
+    refresh();
+    refresh();
+    assert.deepEqual(list().map(s=>[s.id,s.cadence,s.occurrences,s.userNote,s.status]),
+      [[id,"monthly",2,"demo","pending_confirmation"]]);
+    const d = report()[0].documents[0];
+    assert.ok("bank" in d && d.bank?.subscriptionId === id);
+    const alerts = listFinancialAlerts(db,{kind:"new_subscription"});
+    assert.equal(alerts.length,1);
+    assert.match(alerts[0].title,/monthly/);
+  });
+
+  it("never reclassifies a user-confirmed annual payment after a bank label changes", () => {
+    const {db,fx,pay} = setup();
+    const refresh = () => refreshSubscriptions(db,fx,"RON",{asOfDate:asOf});
+    const list = () => listSubscriptions(db,fx,"RON",{asOfDate:asOf}).subscriptions;
+    pay("first", {date:"2026-08-10",description:"Annual plan"});
+    refresh();
+    const id = list()[0].id;
+    reviewSubscription(db,{id,action:"confirm"});
+    db.run("UPDATE transactions SET description='OpenAI' WHERE id='first'");
+    pay("next");
+    refresh();
+    assert.deepEqual(list().map(s=>[s.id,s.cadence,s.status]), [[id,"yearly","active"]]);
+  });
+
+  it("enforces the MCP entity lock even with another requested entity and has zero writes", async () => {
+    const {db,fx,pay} = setup();
+    const biz = createEntity(db,{name:"Demo Business",kind:"business",country:"RO",currency:"RON"});
+    db.run("UPDATE accounts SET entity_id=? WHERE id='acc_eur'",[biz.id]);
+    pay("business-only");
+    const server = createBankMcpServer({db,fx,config:{baseCurrency:"RON"}} as BankMcpContext,
+      {transport:"stdio",scope:"read_only",entityScope:"personal"});
+    const client = new Client({name:"test",version:"1"});
+    const [a,b]=InMemoryTransport.createLinkedPair();
+    db.run("PRAGMA query_only=ON");
+    try {
+      await server.connect(b);
+      await client.connect(a);
+      const out = await client.callTool({name:"list_subscriptions",arguments:{entity:biz.id,emailEvidence:[item]}});
+      assert.ok(!out.isError);
+      const r = JSON.parse((out.content as {text:string}[])[0].text);
+      assert.equal(r.emailReview.plans[0].documents[0].match,"unmatched");
+    } finally { await client.close(); await server.close(); db.close(); }
   });
 });

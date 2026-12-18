@@ -21,7 +21,7 @@ import { buildAgentContextSummary, createEntity, deleteEntity } from "../src/eng
 import { markTransaction } from "../src/engine/marking.js";
 import { normalizeMerchant } from "../src/engine/merchants.js";
 import { getSpendingPatterns } from "../src/engine/patterns.js";
-import { listSubscriptions, refreshSubscriptions } from "../src/engine/subscriptions.js";
+import { listSubscriptions, refreshSubscriptions, reviewSubscription } from "../src/engine/subscriptions.js";
 import { getSurvivalView, setExpensePriority } from "../src/engine/survival.js";
 import { createAgentToken } from "../src/engine/tokens.js";
 import { detectInternalTransfers } from "../src/engine/transfers.js";
@@ -201,6 +201,9 @@ describe("Phase 6: Patterns, Survival, Wish List, Briefing, Lifecycle & Security
     insertTx(db, { id: "wk3", accountId: "acc_ron", date: "2026-11-25", amount: -100, merchant: "Weekly Gym Pass" });
     refreshSubscriptions(db, fx, "RON", { asOfDate: "2026-12-01" });
 
+    const gym = listSubscriptions(db, fx, "RON", {asOfDate: "2026-12-01"}).subscriptions[0];
+    assert.equal(gym.status, "pending_confirmation");
+    reviewSubscription(db, {id: gym.id, action: "confirm"});
     // Balance = 12,000, Buffer = 2,000, 4 weekly occurrences = 400 -> freeMoneyNow = 9,600 RON!
     const affordDec1 = canAfford(db, fx, "RON", { amount: 9600, asOfDate: "2026-12-01" });
     assert.equal(affordDec1.breakdown.upcomingObligationsBeforeIncomeBase, 400);
@@ -521,6 +524,7 @@ describe("Phase 6: Patterns, Survival, Wish List, Briefing, Lifecycle & Security
       // Import a statement via /api/import-statement
       const csv = [
         "Date,Amount,Currency,Merchant,Description",
+        "2026-09-15,-50.00,RON,Netflix,Monthly subscription",
         "2026-10-15,-50.00,RON,Netflix,Monthly subscription",
         "2026-11-15,-50.00,RON,Netflix,Monthly subscription",
         "2026-11-20,-200.00,RON,To Maria Popescu,Sent from Revolut",
@@ -540,7 +544,7 @@ describe("Phase 6: Patterns, Survival, Wish List, Briefing, Lifecycle & Security
       });
       assert.equal(impRes.status, 200);
       const impJson = (await impRes.json()) as { newRows: number };
-      assert.equal(impJson.newRows, 3);
+      assert.equal(impJson.newRows, 4);
 
       // Verify /api/subscriptions, /api/reports, /api/survival, /api/wishlist, /api/briefing, /api/review-queue
       const subsJson = (await (await fetch(`${url}/api/subscriptions`, { headers })).json()) as { count: number };

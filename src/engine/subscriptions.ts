@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { reconcileEmailEvidence, type EmailEvidence } from "./email-evidence.js";
 import type { SQLInputValue } from "node:sqlite";
 import type {
   AccountRow,
@@ -457,10 +458,11 @@ function loadCandidateTransactions(
     splitCatsByTx.set(sr.transaction_id, arr);
   }
 
-  // Load booked positive credits to suppress fully refunded debits (>= 95% refunded within 0..45d)
+  // Refunds are account-local. Match the closest preceding debit at the
+  // best price first. An older cycle or a different card must not consume
+  // the credit just because it happened to sort first.
   const refundCredits = db.all<{
-    id: string;
-    entity_id: string;
+    account_id: string;
     booking_date: string;
     amount: number;
     currency: string;
@@ -468,27 +470,19 @@ function loadCandidateTransactions(
     merchant_name: string | null;
     description: string | null;
   }>(
-    `SELECT t.id, a.entity_id, t.booking_date, t.amount, t.currency,
+    `SELECT t.account_id, t.booking_date, t.amount, t.currency,
             t.merchant_key, t.merchant_name, t.description
      FROM transactions t
      JOIN accounts a ON a.id = t.account_id
-     WHERE a.hidden = 0
-       AND t.status = 'booked'
-       AND t.amount > 0
-       AND t.is_internal_transfer = 0
-       AND t.is_person_transfer = 0
-       AND t.source != 'cash_opening'`
+     JOIN entities e ON e.id = a.entity_id
+     WHERE a.hidden = 0 AND t.status = 'booked' AND t.amount > 0
+       AND t.is_internal_transfer = 0 AND t.is_person_transfer = 0
+       AND t.source != 'cash_opening'
+       ${scope.sql ? "AND " + scope.sql : ""}
+       ${options.dateTo ? "AND t.booking_date <= ?" : ""}
+     ORDER BY t.booking_date, t.id`,
+    [...scope.params, ...(options.dateTo ? [options.dateTo] : [])]
   );
-  const creditsByKey = new Map<string, Array<{ id: string; date: string; amount: number; used: boolean }>>();
-  for (const cr of refundCredits) {
-    const mk = cr.merchant_key || normalizeMerchant(cr.merchant_name, cr.description).merchantKey;
-    if (!mk) continue;
-    const k = `${cr.entity_id}||${mk}||${cr.currency.toUpperCase()}`;
-    const arr = creditsByKey.get(k) ?? [];
-    arr.push({ id: cr.id, date: cr.booking_date, amount: cr.amount, used: false });
-    creditsByKey.set(k, arr);
-  }
-
   const candidates: CandidateTx[] = [];
   for (const r of rows) {
     if (isProcessorPayout(r.merchant_name, r.description)) continue;
@@ -511,20 +505,6 @@ function loadCandidateTransactions(
 
     const absAmt = Math.abs(r.amount);
     const ccy = r.currency.toUpperCase();
-    // Skip debit if fully refunded (>= 95% credit on same entity+merchant+currency within 0..45 days)
-    const matchingCredits = creditsByKey.get(`${r.entity_id}||${norm.merchantKey}||${ccy}`);
-    if (matchingCredits) {
-      const ref = matchingCredits.find((c) => {
-        if (c.used) return false;
-        const gap = calendarDaysBetween(r.booking_date, c.date);
-        return gap >= 0 && gap <= 45 && c.amount >= absAmt * 0.95 && c.amount <= absAmt * 1.05;
-      });
-      if (ref) {
-        ref.used = true;
-        continue;
-      }
-    }
-
     const safeMerchant = sanitizeBankText(norm.cleanedMerchant, 120) ?? norm.cleanedMerchant.slice(0, 120);
     candidates.push({
       id: r.id,
@@ -547,7 +527,37 @@ function loadCandidateTransactions(
       merchantKey: norm.merchantKey,
     });
   }
-  return candidates;
+  if (!refundCredits.length) return candidates;
+  const byCard = new Map<string, CandidateTx[]>();
+  const bucket = (account: string, key: string, currency: string) =>
+    JSON.stringify([account, key, currency.toUpperCase()]);
+  for (const tx of candidates) {
+    const key = bucket(tx.account_id, tx.merchantKey, tx.currency);
+    const group = byCard.get(key) ?? [];
+    group.push(tx);
+    byCard.set(key, group);
+  }
+  const refunded = new Set<string>();
+  for (const credit of refundCredits) {
+    const key = credit.merchant_key || normalizeMerchant(credit.merchant_name, credit.description).merchantKey;
+    const group = byCard.get(bucket(credit.account_id, key, credit.currency));
+    if (!group) continue;
+    let best: CandidateTx | undefined;
+    let bestDelta = Infinity;
+    for (let i = group.length - 1; i >= 0; i--) {
+      const tx = group[i];
+      if (tx.booking_date > credit.booking_date || refunded.has(tx.id)) continue;
+      if (calendarDaysBetween(tx.booking_date, credit.booking_date) > 45) break;
+      const delta = Math.abs(credit.amount - tx.absAmount);
+      if (delta <= tx.absAmount * 0.05 && delta < bestDelta) {
+        best = tx;
+        bestDelta = delta;
+        if (!delta) break;
+      }
+    }
+    if (best) refunded.add(best.id);
+  }
+  return candidates.filter(tx => !refunded.has(tx.id));
 }
 
 const NON_SUBSCRIPTION_CATEGORIES = new Set([
@@ -635,14 +645,126 @@ function detectPriceHikeOverHistory(
  * Pure detection helper operating on a list of unlinked candidate transactions
  * (used both by `refreshSubscriptions` Stage 4 and by read-only fallback in `detectRecurringExpenses`).
  */
+// Evaluate each plan separately, but look for off-cycle purchases on every
+// visible card of the same owner. Never compare prices across currencies.
+function indexMerchantHistory(txs: CandidateTx[]) {
+  const history = new Map<string, CandidateTx[]>();
+  for (const tx of txs) {
+    const key = JSON.stringify([tx.entity_id, tx.merchantKey]);
+    const group = history.get(key) ?? [];
+    group.push(tx);
+    history.set(key, group);
+  }
+  return (tx: CandidateTx) => history.get(JSON.stringify([tx.entity_id, tx.merchantKey])) ?? [];
+}
+
+const REVIEW_SCORE = 40;
+const ACTIVE_SCORE = 70;
+
+function recurrenceScore(series: CandidateTx[], history: CandidateTx[], cadence: RecurrenceCadence): number {
+  const dates = [...new Set(series.map(t => t.booking_date))].sort();
+  if (dates.length < 2) return 0;
+  const gaps = dates.slice(1).map((date, i) => calendarDaysBetween(dates[i], date));
+  const regular = gaps.filter(gap => bridgeGapCadence(gap) === cadence).length;
+  let score = regular >= 2 ? 50 : regular === 1 ? 25 : 0;
+  const values = series.map(t => t.absAmount);
+  // Allow small FX/billing variations, up to 5% across the series.
+  if (new Set(series.map(t => t.currency)).size === 1 &&
+      Math.max(...values) <= Math.min(...values) * 1.05) score += 15;
+  const known = KNOWN_SUBSCRIPTION_MERCHANTS.has(series[0].merchantKey) ||
+    series.some(t => t.category?.trim().toLowerCase() === "subscriptions & software");
+  if (known) score += 25;
+  if (series.some(isNonSubscriptionRetailOrHousing)) score -= 50;
+
+  // Separate plans on the same merchant (Apple etc.) must not penalise
+  // each other. Only count unexplained purchases near the observed series.
+  const ids = new Set(series.map(t => t.id));
+  const extra = history.filter(t => !ids.has(t.id) &&
+    t.booking_date >= addMonthsIso(dates[0], -1) &&
+    t.booking_date <= addMonthsIso(dates[dates.length - 1], 1));
+  const others = [...new Set(extra.map(t => t.booking_date))].sort();
+  const otherGaps = others.slice(1).map((date, i) => calendarDaysBetween(others[i], date));
+  const parallelPlan = otherGaps.length > 0 && inferCadenceFromGaps(otherGaps) !== null &&
+    new Set(extra.map(t => t.currency)).size === 1 &&
+    (known || extra.every(t => Math.abs(t.absAmount - extra[0].absAmount) <= extra[0].absAmount * 0.12));
+  const tolerance = cadence === "weekly" ? 1 : 3;
+  const offCycle = others.some(date => !dates.some(d => {
+    const gap = Math.abs(calendarDaysBetween(d, date));
+    return gap <= tolerance || bridgeGapCadence(gap) === cadence;
+  }));
+  if (offCycle && !parallelPlan) score -= 30;
+  return Math.max(0, score);
+}
+
+// Older releases did not store an explicit confirmation flag. Preserve
+// resolved reviews conservatively; new confirmations are marked directly.
+function scoreTrackedPlans(db: BankDatabase, subs: SubscriptionRow[], candidates: CandidateTx[]) {
+  const history = indexMerchantHistory(candidates);
+  const byId = new Map(candidates.map(tx => [tx.id, tx]));
+  const scores = new Map<string, number>();
+  for (const sub of subs) {
+    if (sub.source !== "detected" || sub.cadence === "yearly" ||
+        (sub.status !== "active" && sub.status !== "pending_confirmation")) continue;
+    if (sub.detection_reason === sub.cadence + "_recurring") {
+      if (db.get("SELECT 1 FROM financial_alerts WHERE entity_id = ? AND dedup_key = ? AND status = 'resolved'",
+        [sub.entity_id, "sub:new:" + sub.id])) continue;
+    } else if (sub.detection_reason !== "scored_recurring") continue;
+    const links = db.all<{transaction_id: string}>(
+      "SELECT transaction_id FROM subscription_transactions WHERE subscription_id = ?", [sub.id]);
+    const series = links.map(l => byId.get(l.transaction_id))
+      .filter((t): t is CandidateTx => !!t && t.entity_id === sub.entity_id);
+    if (!series.length || series.length !== links.length) continue;
+    scores.set(sub.id, recurrenceScore(series, history(series[0]), sub.cadence));
+  }
+  return scores;
+}
+
+// Legacy releases guessed a yearly plan from the cost of one charge. Keep
+// its evidence and identity, but let the normal detector reconsider it.
+function isAmountOnlyGuess(s: SubscriptionRow, links: {transaction_id: string}[],
+  byId: Map<string, CandidateTx>) {
+  if (s.source !== "detected" || s.status !== "pending_confirmation" ||
+      s.cadence !== "yearly" || s.detection_reason !== "single_possible_annual" ||
+      links.length !== 1) return false;
+  const tx = byId.get(links[0].transaction_id);
+  return !!tx && tx.entity_id === s.entity_id && tx.account_id === s.account_id &&
+    !EXPLICIT_ANNUAL_CUE_RE.test([tx.merchant_name, tx.description].join(" "));
+}
+
+type IgnoreRule = Pick<SubscriptionRow, "entity_id" | "account_id" | "status" |
+  "merchant_key" | "currency" | "price_anchor_cents">;
+
+function ignoredPlanFilter(subs: IgnoreRule[]) {
+  const ignored = subs.filter(s => s.status === "ignored");
+  return (
+    entityId: string,
+    merchantKey: string,
+    currency: string,
+    amount: number,
+    accountId?: string
+  ): boolean => {
+    return ignored.some((s) => {
+      const sameOwner =
+        s.entity_id === entityId || (accountId !== undefined && s.account_id === accountId);
+      if (!sameOwner || s.merchant_key !== merchantKey) return false;
+      if (s.currency.toUpperCase() !== currency.toUpperCase()) return false;
+      if (s.price_anchor_cents === null) return true;
+      const anchor = s.price_anchor_cents / 100;
+      return Math.abs(amount - anchor) / Math.max(0.01, anchor) <= 0.15;
+    });
+  };
+}
+
 function detectClustersFromUnlinked(
   unlinked: CandidateTx[],
   fx: FxRateService | null,
   baseCurrency: string,
   asOfDate: string,
   isSuppressedByIgnored: (entityId: string, merchantKey: string, currency: string, amount: number) => boolean,
-  existingMerchantsByEntity: Set<string>
+  existingMerchantsByEntity: Set<string>,
+  allCandidates: CandidateTx[] = unlinked
 ): DetectedClusterResult[] {
+  const history = indexMerchantHistory(allCandidates);
   const byGroup = new Map<string, CandidateTx[]>();
   for (const tx of unlinked) {
     const key = `${tx.entity_id}||${tx.account_id}||${tx.merchantKey}||${tx.currency}`;
@@ -810,7 +932,10 @@ function detectClustersFromUnlinked(
         if (cadence === "yearly") {
           initialStatus = daysOverdue > cadenceGraceDays("yearly") ? "possibly_cancelled" : "pending_confirmation";
         } else {
-          initialStatus = daysOverdue > cadenceGraceDays(cadence) ? "possibly_cancelled" : "active";
+          const score = recurrenceScore(cl.txs, history(latest), cadence);
+          if (score < REVIEW_SCORE) continue;
+          initialStatus = daysOverdue > cadenceGraceDays(cadence) ? "possibly_cancelled"
+            : score >= ACTIVE_SCORE ? "active" : "pending_confirmation";
         }
 
         const latestCategory =
@@ -829,7 +954,7 @@ function detectClustersFromUnlinked(
           nextExpectedDate: nextExpected,
           category: latestCategory,
           txs: cl.txs,
-          detectionReason: cadence === "yearly" ? "yearly_recurring" : `${cadence}_recurring`,
+          detectionReason: cadence === "yearly" ? "yearly_recurring" : "scored_recurring",
           initialStatus,
           priceHike: cl.priceHike,
         });
@@ -847,15 +972,8 @@ function detectClustersFromUnlinked(
         if (eurAmt === null) continue;
         const rawText = `${tx.merchant_name ?? ""} ${tx.description ?? ""}`;
         const hasExplicitAnnual = EXPLICIT_ANNUAL_CUE_RE.test(rawText);
-        const isKnownSubMerchant =
-          KNOWN_SUBSCRIPTION_MERCHANTS.has(tx.merchantKey) ||
-          (tx.category?.toLowerCase() === "subscriptions & software");
-
-        const qualifies =
-          (hasExplicitAnnual && eurAmt >= 10) ||
-          (isKnownSubMerchant && eurAmt >= 40);
-
-        if (!qualifies) continue;
+        // A single large charge may be prorated, prepaid or a one-off.
+        if (!hasExplicitAnnual || eurAmt < 10) continue;
 
         detected.push({
           entityId: tx.entity_id,
@@ -964,7 +1082,7 @@ export function refreshSubscriptions(
     const isSubHidden = (s: SubscriptionRow): boolean =>
       Boolean(s.account_id && hiddenAccountIds.has(s.account_id));
 
-    const subs = options.entityId
+    const storedSubs = options.entityId
       ? db.all<SubscriptionRow>(
           `SELECT * FROM subscriptions WHERE entity_id = ? ORDER BY created_at ASC`,
           [options.entityId]
@@ -987,6 +1105,16 @@ export function refreshSubscriptions(
       linksBySub.set(link.subscription_id, list);
     }
 
+    const byId = new Map(allCandidates.map(t => [t.id, t]));
+    const reconsider = new Map<string, SubscriptionRow>();
+    const subs = storedSubs.filter(sub => {
+      const links = linksBySub.get(sub.id) ?? [];
+      if (!isAmountOnlyGuess(sub, links, byId)) return true;
+      resolveAlertByDedupKey(db, "sub:new:" + sub.id, sub.entity_id);
+      reconsider.set(links[0].transaction_id, sub);
+      return false;
+    });
+
     const linkTx = (sub: SubscriptionRow, tx: CandidateTx) => {
       db.run(
         `INSERT OR IGNORE INTO subscription_transactions (subscription_id, transaction_id, amount_native, charge_date)
@@ -1006,24 +1134,7 @@ export function refreshSubscriptions(
       linksBySub.set(sub.id, list);
     };
 
-    const isSuppressedByIgnored = (
-      entityId: string,
-      merchantKey: string,
-      currency: string,
-      amount: number,
-      accountId?: string
-    ): boolean => {
-      return subs.some((s) => {
-        if (s.status !== "ignored") return false;
-        const sameOwner =
-          s.entity_id === entityId || (accountId !== undefined && s.account_id === accountId);
-        if (!sameOwner || s.merchant_key !== merchantKey) return false;
-        if (s.currency.toUpperCase() !== currency.toUpperCase()) return false;
-        if (s.price_anchor_cents === null) return true;
-        const anchor = s.price_anchor_cents / 100;
-        return Math.abs(amount - anchor) / Math.max(0.01, anchor) <= 0.15;
-      });
-    };
+    const isSuppressedByIgnored = ignoredPlanFilter(subs);
 
     const getUnlinked = (): CandidateTx[] =>
       allCandidates.filter((c) => !linkedTxIds.has(c.id));
@@ -1555,6 +1666,35 @@ export function refreshSubscriptions(
     }
 
     // -------------------------------------------------------------------------
+    // Re-evaluate historical detections and newly matched renewals. Keep
+    // low-score links for audit/recovery, but suppress them in every report.
+    const scores = scoreTrackedPlans(db, subs, allCandidates);
+    for (const sub of subs) {
+      const score = scores.get(sub.id);
+      if (score === undefined || isSubHidden(sub)) continue;
+      const next = score >= ACTIVE_SCORE ? "active" : "pending_confirmation";
+      const changed = sub.status !== next;
+      if (changed) {
+        if (next !== "active") {
+          resolveAlertsByRelated(db, "subscription", sub.id, "renewal_reminder", sub.entity_id);
+        }
+        sub.status = next;
+        sub.detection_reason = "scored_recurring";
+        db.run("UPDATE subscriptions SET status = ?, detection_reason = ?, updated_at = ? WHERE id = ?",
+          [next, sub.detection_reason, now, sub.id]);
+      }
+      if (score < REVIEW_SCORE || (changed && next === "active")) {
+        resolveAlertByDedupKey(db, "sub:new:" + sub.id, sub.entity_id);
+      } else if (changed) {
+        upsertFinancialAlert(db, {
+          entityId: sub.entity_id, kind: "new_subscription", severity: "action_required",
+          title: `Confirm ${sub.cadence} subscription: ${sub.merchant_clean}`,
+          message: "Recurring payment needs confirmation before inclusion in fixed expenses.",
+          relatedType: "subscription", relatedId: sub.id, dedupKey: "sub:new:" + sub.id,
+        });
+      }
+    }
+
     // STAGE 4: Detect new recurring subscriptions & single-occurrence annual candidates
     // -------------------------------------------------------------------------
     const existingMerchantsByEntity = new Set<string>(
@@ -1564,16 +1704,20 @@ export function refreshSubscriptions(
     );
 
     const newlyDetected = detectClustersFromUnlinked(
-      getUnlinked(),
+      allCandidates.filter(tx => !linkedTxIds.has(tx.id) || reconsider.has(tx.id)),
       fx,
       baseCurrency,
       asOfDate,
       isSuppressedByIgnored,
-      existingMerchantsByEntity
+      existingMerchantsByEntity,
+      allCandidates
     );
 
     for (const det of newlyDetected) {
-      const subId = `sub_${crypto.randomBytes(6).toString("hex")}`;
+      const prior = det.txs.flatMap(t => reconsider.get(t.id) ?? []);
+      if (prior.length > 1) continue; // Never merge multiple old records implicitly.
+      const legacy = prior[0];
+      const subId = legacy?.id ?? `sub_${crypto.randomBytes(6).toString("hex")}`;
       const remDays = defaultReminderDays(det.cadence);
       const newSub: SubscriptionRow = {
         id: subId,
@@ -1602,48 +1746,64 @@ export function refreshSubscriptions(
         updated_at: now,
       };
 
-      db.run(
-        `INSERT INTO subscriptions (
-          id, entity_id, account_id, merchant_clean, merchant_key, amount_native, currency,
-          cadence, status, source, detection_reason, price_anchor_cents,
-          first_seen_date, last_charge_date, next_expected_date, trial_end_date, trial_price_after,
-          reminder_days_before, category, priority, user_note, last_reminded_for_date, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL, NULL, NULL, ?, ?)`,
-        [
-          newSub.id,
-          newSub.entity_id,
-          newSub.account_id,
-          newSub.merchant_clean,
-          newSub.merchant_key,
-          newSub.amount_native,
-          newSub.currency,
-          newSub.cadence,
-          newSub.status,
-          newSub.source,
-          newSub.detection_reason,
-          newSub.price_anchor_cents,
-          newSub.first_seen_date,
-          newSub.last_charge_date,
-          newSub.next_expected_date,
-          newSub.reminder_days_before,
-          newSub.category,
-          now,
-          now,
-        ]
-      );
-      subs.push(newSub);
-      for (const tx of det.txs) {
-        linkTx(newSub, tx);
+      if (legacy) {
+        // Only reclassify the unconfirmed guess. Retain the original link,
+        // user note, reminder preferences, priority and any assigned category.
+        db.run(
+          `UPDATE subscriptions SET amount_native = ?, cadence = ?, status = ?,
+             detection_reason = ?, price_anchor_cents = ?, first_seen_date = ?,
+             last_charge_date = ?, next_expected_date = ?, updated_at = ?
+           WHERE id = ? AND status = 'pending_confirmation'
+             AND detection_reason = 'single_possible_annual'`,
+          [newSub.amount_native, newSub.cadence, newSub.status, newSub.detection_reason,
+           newSub.price_anchor_cents, newSub.first_seen_date, newSub.last_charge_date,
+           newSub.next_expected_date, now, subId]
+        );
+        subs.push(db.get<SubscriptionRow>("SELECT * FROM subscriptions WHERE id = ?", [subId])!);
+      } else {
+        db.run(
+          `INSERT INTO subscriptions (
+            id, entity_id, account_id, merchant_clean, merchant_key, amount_native, currency,
+            cadence, status, source, detection_reason, price_anchor_cents,
+            first_seen_date, last_charge_date, next_expected_date, trial_end_date, trial_price_after,
+            reminder_days_before, category, priority, user_note, last_reminded_for_date, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL, NULL, NULL, ?, ?)`,
+          [
+            newSub.id,
+            newSub.entity_id,
+            newSub.account_id,
+            newSub.merchant_clean,
+            newSub.merchant_key,
+            newSub.amount_native,
+            newSub.currency,
+            newSub.cadence,
+            newSub.status,
+            newSub.source,
+            newSub.detection_reason,
+            newSub.price_anchor_cents,
+            newSub.first_seen_date,
+            newSub.last_charge_date,
+            newSub.next_expected_date,
+            newSub.reminder_days_before,
+            newSub.category,
+            now,
+            now,
+          ]
+        );
+        subs.push(newSub);
+        stats.newDetected++;
       }
-      stats.newDetected++;
+      for (const tx of det.txs) {
+        if (!reconsider.has(tx.id)) linkTx(newSub, tx);
+      }
 
       if (newSub.status === "pending_confirmation") {
         upsertFinancialAlert(db, {
           entityId: newSub.entity_id,
           kind: "new_subscription",
           severity: "action_required",
-          title: `Confirm yearly subscription: ${newSub.merchant_clean}`,
-          message: `Detected possible yearly subscription ${newSub.merchant_clean} (${newSub.amount_native.toFixed(2)} ${newSub.currency}, last charged ${newSub.last_charge_date}). Call review_subscription('${newSub.id}', 'confirm' | 'ignore').`,
+          title: `Confirm ${newSub.cadence} subscription: ${newSub.merchant_clean}`,
+          message: `Detected possible ${newSub.cadence} subscription ${newSub.merchant_clean} (${newSub.amount_native.toFixed(2)} ${newSub.currency}, last charged ${newSub.last_charge_date}). Call review_subscription('${newSub.id}', 'confirm' | 'ignore').`,
           relatedType: "subscription",
           relatedId: newSub.id,
           dedupKey: `sub:new:${newSub.id}`,
@@ -1710,7 +1870,7 @@ export function refreshSubscriptions(
         resolveAlertsByRelated(db, "subscription", sub.id, "renewal_reminder", sub.entity_id);
         continue;
       }
-      if (sub.status === "active" && sub.next_expected_date) {
+      if ((sub.status === "active" || (sub.status === "pending_confirmation" && sub.detection_reason === "scored_recurring")) && sub.next_expected_date) {
         const daysOverdue = calendarDaysBetween(sub.next_expected_date, asOfDate);
         if (daysOverdue > cadenceGraceDays(sub.cadence)) {
           sub.status = "possibly_cancelled";
@@ -1720,6 +1880,9 @@ export function refreshSubscriptions(
             [now, sub.id]
           );
           resolveAlertsByRelated(db, "subscription", sub.id, "renewal_reminder", sub.entity_id);
+          if (sub.detection_reason === "scored_recurring") {
+            resolveAlertByDedupKey(db, "sub:new:" + sub.id, sub.entity_id);
+          }
           stats.markedPossiblyCancelled++;
         }
       } else if (sub.status === "trial" && sub.trial_end_date) {
@@ -1743,6 +1906,7 @@ export function refreshSubscriptions(
     const activeSubs = subs.filter(
       (s) =>
         !isSubHidden(s) &&
+        (scores.get(s.id) ?? REVIEW_SCORE) >= REVIEW_SCORE &&
         (s.status === "active" || s.status === "pending_confirmation") &&
         s.account_id
     );
@@ -1957,6 +2121,7 @@ export interface SubscriptionViewItem {
   status: SubscriptionStatus;
   source: string;
   detectionReason: string | null;
+  confidenceScore?: number;
   category: string | null;
   priority: "essential" | "important" | "nice_to_have" | null;
   firstSeenDate: string | null;
@@ -1979,6 +2144,7 @@ export function listSubscriptions(
   fx: FxRateService | null,
   baseCurrency: string,
   options: {
+    emailEvidence?: EmailEvidence;
     status?: SubscriptionStatus | "all";
     accountId?: string;
     entity?: string;
@@ -1991,6 +2157,7 @@ export function listSubscriptions(
   count: number;
   fxWarnings?: string[];
   subscriptions: SubscriptionViewItem[];
+  emailReview?: ReturnType<typeof reconcileEmailEvidence>;
 } {
   const scope = buildEntityScope(db, options.entity);
   const asOfDate = options.asOfDate && isValidIsoDate(options.asOfDate)
@@ -2008,10 +2175,7 @@ export function listSubscriptions(
     conds.push(`s.account_id = ?`);
     params.push(options.accountId);
   }
-  if (options.status && options.status !== "all") {
-    conds.push(`s.status = ?`);
-    params.push(options.status);
-  } else if (!options.status) {
+  if (!options.status) {
     conds.push(`s.status != 'ignored'`);
   }
 
@@ -2044,7 +2208,26 @@ export function listSubscriptions(
   );
 
   const missingFx = new Set<string>();
-  const subscriptions: SubscriptionViewItem[] = rows.map((r) => {
+  // Read-only clients must also see corrected totals before the next sync.
+  if (options.emailEvidence && (!scope.entityId || options.status)) {
+    throw new Error("Email review requires one entity and no status filter");
+  }
+  const candidates = loadCandidateTransactions(db, {entity: options.entity, dateTo: asOfDate});
+  const scores = scoreTrackedPlans(db, rows, candidates);
+  // Hide old amount-only guesses on read, without changing manual confirmations.
+  const byId = new Map(candidates.map(tx => [tx.id, tx]));
+  const subscriptions: SubscriptionViewItem[] = rows.filter(r => {
+    if (r.detection_reason === "single_possible_annual" &&
+        isAmountOnlyGuess(r, db.all<{transaction_id: string}>(
+          "SELECT transaction_id FROM subscription_transactions WHERE subscription_id = ?", [r.id]
+        ), byId)) return false;
+    const score = scores.get(r.id);
+    if (score !== undefined) {
+      if (score < REVIEW_SCORE) return false;
+      r.status = score >= ACTIVE_SCORE ? "active" : "pending_confirmation";
+    }
+    return !options.status || options.status === "all" || options.status === r.status;
+  }).map((r) => {
     const effectiveAmt = r.status === "trial" ? (r.trial_price_after ?? r.amount_native) : r.amount_native;
     const conv = convertAmount(fx, effectiveAmt, r.currency, baseCurrency, asOfDate);
     if (conv === null) missingFx.add(r.currency.toUpperCase());
@@ -2072,6 +2255,7 @@ export function listSubscriptions(
       status: r.status,
       source: r.source,
       detectionReason: r.detection_reason,
+      confidenceScore: scores.get(r.id),
       category: r.category,
       priority: r.priority,
       firstSeenDate: r.first_seen_date,
@@ -2099,7 +2283,35 @@ export function listSubscriptions(
         }
       : {}),
     subscriptions,
+    ...(options.emailEvidence ? {
+      emailReview: reconcileEmailEvidence(options.emailEvidence,
+        evidenceDebits(db, candidates, subscriptions, scope.entityId!, options.accountId), fx, asOfDate),
+    } : {}),
   };
+}
+
+// Link only rows that the requesting client can already see. Never bring back
+// ignored transactions as newly discovered plans, even through another card.
+function evidenceDebits(db: BankDatabase, candidates: CandidateTx[], visible: SubscriptionViewItem[],
+  entityId: string, accountId?: string) {
+  const links = db.all<{transaction_id: string; subscription_id: string; status: string}>(
+    `SELECT st.transaction_id, st.subscription_id, s.status
+     FROM subscription_transactions st JOIN subscriptions s ON s.id=st.subscription_id
+     WHERE s.entity_id = ?`, [entityId]);
+  const ignored = new Set(links.filter(l => l.status === "ignored").map(l => l.transaction_id));
+  const suppress = ignoredPlanFilter(db.all<IgnoreRule>(
+    `SELECT s.entity_id, s.account_id, s.status, s.merchant_key, s.currency, s.price_anchor_cents
+     FROM subscriptions s LEFT JOIN accounts a ON a.id = s.account_id
+     WHERE s.entity_id = ? AND s.status = 'ignored' AND (s.account_id IS NULL OR a.hidden = 0)`,
+    [entityId]));
+  const ids = new Set(visible.map(s => s.id));
+  const tracked = new Map(links.filter(l => ids.has(l.subscription_id))
+    .map(l => [l.transaction_id, l.subscription_id]));
+  return candidates.filter(t => t.entity_id === entityId &&
+    (!accountId || t.account_id === accountId) && !ignored.has(t.id) &&
+    (tracked.has(t.id) || !suppress(t.entity_id, t.merchantKey, t.currency, t.absAmount, t.account_id)))
+    .map(t => ({id: t.id, merchantKey: t.merchantKey, booking_date: t.booking_date,
+      merchant_name: t.merchant_name, absAmount: t.absAmount, currency: t.currency, subscriptionId: tracked.get(t.id)}));
 }
 
 /**
@@ -2628,6 +2840,10 @@ export function reviewSubscription(
       [nextStatus, nextEntityId, nextCategory, nextCadence, nextExpected, nextNote, now, existing.id]
     );
 
+    if (existing.source === "detected" && (input.action === "confirm" || input.action === "reactivate")) {
+      db.run("UPDATE subscriptions SET detection_reason = 'user_confirmed' WHERE id = ?", [existing.id]);
+    }
+
     // Migrate open/existing alerts when retagging across entities
     if (nextEntityId !== existing.entity_id) {
       resolveDuplicateAlertsReferencingSub(db, existing.entity_id, existing.id);
@@ -2962,7 +3178,7 @@ export function detectRecurringReadOnlyFallback(
       asOfDate,
     });
     const activeItems = listed.subscriptions
-      .filter((s) => s.status === "active" || s.status === "pending_confirmation")
+      .filter((s) => s.status === "active")
       .map((s) => ({
         id: s.id,
         merchant: s.merchant,
@@ -3006,7 +3222,7 @@ export function detectRecurringReadOnlyFallback(
     asOfDate,
     () => false,
     new Set()
-  ).filter((d) => d.initialStatus === "active" || d.initialStatus === "pending_confirmation");
+  ).filter((d) => d.initialStatus === "active");
 
   const targetBaseUpper = baseCurrency.toUpperCase();
   const items = detected

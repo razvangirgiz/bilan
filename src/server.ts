@@ -1,3 +1,4 @@
+import { emailEvidenceSchema, type EmailEvidence } from "./engine/email-evidence.js";
 import fs from "node:fs";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -274,7 +275,7 @@ export function createBankMcpServer(
   const server = new McpServer(
     {
       name: "bilan",
-      version: "1.1.0",
+      version: "1.2.0",
     },
     {
       // Strictly static instructions: never interpolate dynamic DB or bank strings here.
@@ -912,8 +913,9 @@ export function createBankMcpServer(
     {
       title: "List Subscriptions & Free Trials",
       description:
-        "Lists tracked recurring subscriptions and free trials across connected accounts with filters for status, accountId, and Personal/Business entity.",
+        "Lists tracked recurring subscriptions and free trials across connected accounts with filters for status, accountId, and Personal/Business entity. To audit mail, pass only structured facts extracted from authorized receipts and later notices, one entity at a time. Never send message bodies or credentials. emailReview includes missed plans; only exact unique payments match. It never writes to the ledger.",
       inputSchema: {
+        emailEvidence: emailEvidenceSchema.optional().describe("Group by contract, not vendor. Include the latest notices. No status filter."),
         status: z
           .enum(["active", "pending_confirmation", "possibly_cancelled", "ignored", "trial", "all"])
           .optional()
@@ -926,17 +928,20 @@ export function createBankMcpServer(
     audited(
       "list_subscriptions",
       async ({
+        emailEvidence,
         status,
         accountId,
         entity,
       }: {
+        emailEvidence?: EmailEvidence;
         status?: SubscriptionStatus | "all";
         accountId?: string;
         entity?: string;
       }) => {
-        await ctx.fx.refreshIfNeeded();
+        if (!emailEvidence) await ctx.fx.refreshIfNeeded();
         return jsonText(
           listSubscriptions(ctx.db, ctx.fx, ctx.config.baseCurrency, {
+            emailEvidence,
             status,
             accountId,
             entity: effectiveEntity(entity),
