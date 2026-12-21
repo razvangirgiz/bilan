@@ -2,7 +2,7 @@ import type { SQLInputValue } from "node:sqlite";
 import type { BankDatabase, RuleRow, TransactionRow } from "../db/database.js";
 import { sanitizeBankText } from "../security/sanitize.js";
 import { matchesDayOfMonthWithTolerance } from "../utils/dates.js";
-import { isCardRepaymentSummary } from "./merchants.js";
+import { isCardRepaymentSummary, isFlexRefundSweep } from "./merchants.js";
 
 const foldDiacritics = (s: string): string =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -233,6 +233,7 @@ function merchantMatches(tx: TransactionRow, matcher: (value: string | null) => 
 
 export function ruleMatchesTransaction(rule: RuleRow, tx: TransactionRow): boolean {
   if (!rule.enabled) return false;
+  if (isFlexRefundSweep(tx.merchant_name, tx.description) && rule.set_internal_transfer !== 1) return false;
 
   if (rule.match_account_id && tx.account_id !== rule.match_account_id) {
     return false;
@@ -642,8 +643,10 @@ export function applyRules(
         (tx.categorized_by === "manual" || tx.categorized_by === "ai");
       if (isProtected) continue;
 
+      const sweep = isFlexRefundSweep(tx.merchant_name, tx.description);
       for (const { rule, tags, merchantMatcher, descMatcher } of compiledRules) {
         if (!rule.enabled) continue;
+        if (sweep && rule.set_internal_transfer !== 1) continue;
         if (tx.is_person_transfer === 1 && rule.allow_on_person_transfer === 0) continue;
         if (rule.match_account_id && tx.account_id !== rule.match_account_id) continue;
         if (rule.match_direction === "debit" && tx.amount >= 0) continue;

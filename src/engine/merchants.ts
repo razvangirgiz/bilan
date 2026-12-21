@@ -69,7 +69,7 @@ const LEADING_NOISE_RE =
   /^(?:https?:\/\/)?(?:www\.)?/i;
 
 const LEGAL_SUFFIX_RE =
-  /\b(?:s\.?r\.?l\.?|p\.?f\.?a\.?|ltd\.?|limited|inc\.?|corp\.?|gmbh|b\.?v\.?|n\.?v\.?|llc|plc|s\.?a\.?s\.?|s\.?a\.?r\.?l\.?|aps)\b\.?|(?:,\s*|\s+)(?:s\.a\.?|a\.g\.?|oy|ab|as|sl)\.?$/gi;
+  /\b(?:s\.?\s*r\.?\s*l\.?|p\.?f\.?a\.?|ltd\.?|limited|inc\.?|corp\.?|gmbh|b\.?v\.?|n\.?v\.?|llc|plc|s\.?a\.?s\.?|s\.?a\.?r\.?l\.?|aps)\b\.?|(?:,\s*|\s+)(?:s(?:\.\s*|\s+)a\.?|a\.g\.?|oy|ab|as|sl)\.?$/gi;
 
 const DOMAIN_TLD_RE =
   /\.(?:co\.uk|com\.ro|ro|com|eu|uk|net|org|io|app|de|fr|nl)(?:\/[^\s]*)?(?=$|\s)/gi;
@@ -111,7 +111,11 @@ function toDisplayCase(raw: string): string {
   return raw
     .split(/\s+/)
     .filter(Boolean)
-    .map((w) => {
+    .map((w, index) => {
+      if (/^(?:for|the|and|of|to|in|on|at|by|pentru|din|cu|si)$/i.test(w)) {
+        return index > 0 ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1).toLowerCase();
+      }
+      if (/^[A-Z]+(?:&[A-Z]+)+$/.test(w)) return w;
       if (w.length <= 3 && /^[A-Z0-9]+$/.test(w)) return w;
       return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
     })
@@ -123,6 +127,11 @@ export function isCardRepaymentSummary(description?: string | null): boolean {
   return /(?:^|\|)\s*(?:(?:early|extra|monthly)\s+)?payment\s+towards\b/i.test(description ?? "");
 }
 
+export function isFlexRefundSweep(merchant?: string | null, description?: string | null): boolean {
+  const sweep = /^\s*refunded\s*\(flex\)(?:\s*\||\s*$)/i;
+  return sweep.test(description ?? "") || sweep.test(merchant ?? "");
+}
+
 export function normalizeMerchant(
   merchantName: string | null | undefined,
   description?: string | null
@@ -130,6 +139,9 @@ export function normalizeMerchant(
   const raw = (merchantName?.trim() || description?.trim() || "").trim();
   if (!raw) {
     return { cleanedMerchant: "Unknown", merchantKey: "" };
+  }
+  if (isFlexRefundSweep(merchantName, description)) {
+    return { cleanedMerchant: "Flex Refund Transfer", merchantKey: "flex refund transfer" };
   }
   if (isCardRepaymentSummary(description) || isCardRepaymentSummary(merchantName)) {
     return merchantName?.trim() && !isCardRepaymentSummary(merchantName)
@@ -184,7 +196,8 @@ export function normalizeMerchant(
   for (let i = 0; i < 4; i++) {
     const prev = text;
     text = text.replace(TRAILING_TERMINAL_RE, "").trim();
-    text = text.replace(CITY_COUNTRY_SUFFIX_RE, "").trim();
+    const withoutLocation = text.replace(CITY_COUNTRY_SUFFIX_RE, "").trim();
+    if (withoutLocation.length > 3) text = withoutLocation;
     text = text.replace(DOMAIN_TLD_RE, "").trim();
     text = text.replace(/[-/.]+$/, "").trim();
     if (text === prev || text.length <= 2) break;
@@ -332,6 +345,9 @@ export function isCashDeposit(
 
 // Non-person words that commonly appear after "To ..." / "From ..." in Revolut/EU banking
 const NON_PERSON_TOKENS = new Set([
+  "for", "of", "the", "and", "pentru", "din", "cu", "si",
+  "shelter", "charity", "foundation", "fundatia", "fundatie", "trust",
+  "rescue", "association", "services", "group", "solutions",
   "bills",
   "bill",
   "taxes",
@@ -459,7 +475,7 @@ const NON_PERSON_TOKENS = new Set([
 ]);
 
 const CORPORATE_ENTITY_RE =
-  /\b(?:s\.?r\.?l\.?|s\.a\.|p\.?f\.?a\.?|ltd\.?|limited|inc\.?|gmbh|b\.?v\.?|llc|plc|s\.c\.|i\.i\.|i\.f\.|asociatia|primaria|trezoreria|anaf|banca|bank|leasing|clinica|farmacie|spital|hotel|restaurant|supermarket|hypermarket|magazin)\b|\b(?:s\.?a\.?|s\.?c\.?)$/i;
+  /\b(?:s\.?\s*r\.?\s*l\.?|s\.a\.|p\.?f\.?a\.?|ltd\.?|limited|inc\.?|gmbh|b\.?v\.?|llc|plc|s\.c\.|i\.i\.|i\.f\.|asociatia|primaria|trezoreria|anaf|banca|bank|leasing|clinica|farmacie|spital|hotel|restaurant|supermarket|hypermarket|magazin)\b|\b(?:s\.?\s*a\.?|s\.?c\.?)$/i;
 
 const POS_OR_GATEWAY_RE =
   /\b(?:pos\b|card\s+payment|plata\s+card|cumparare|apple\s+pay|google\s+pay|stripe|payu|netopia|euplatesc)\b/i;

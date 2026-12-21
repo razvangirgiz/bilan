@@ -54,8 +54,8 @@ it("filters funding, one-offs and balanced personal transfers without suppressin
   const {db,tx} = fixture();
   for (const month of ["07","08","09","10"]) {
     const date = "2026-"+month+"-05";
-    tx("old",date,100,"Mary-Jane Smith",null,1);
-    tx("old",date,-95,"Mary Jane Smith",null,1);
+    tx("old",date,100,"Mary-Jane Smith","Shared expenses",1);
+    tx("old",date,-95,"Mary Jane Smith","Shared expenses",1);
     tx("old",date,50,"Card Top-Up",null);
     tx("old",date,120,"One-off",null);
     tx("old",date,2000,"Employer","Income");
@@ -69,6 +69,27 @@ it("filters funding, one-offs and balanced personal transfers without suppressin
   assert.deepEqual(report.incomeSources.map(i=>i.sourceKey),["employer"]);
   assert.deepEqual(report.incomeDrops.map(i=>i.sourceKey),["employer"]);
   assert.equal(listFinancialAlerts(db,{kind:"income_drop"}).length,1);
+  db.close();
+});
+
+it("keeps one-way unmarked person transfers out of income but includes explicitly marked salary", () => {
+  const {db,tx} = fixture();
+  for (const month of ["04","05","06","07","08","09","10"]) {
+    const date = "2026-"+month+"-01";
+    tx("old",date,300,"Alice Smith",null,1);
+    tx("old",date,2000,"Mary Jane","Salary",1);
+  }
+  tx("old","2026-11-02",2000,"Mary Jane","Salary",1);
+  upsertFinancialAlert(db,{kind:"income_drop",title:"Old",message:"Old",relatedType:"income_source",
+    relatedId:"alice smith",dedupKey:"pattern:income_drop:personal:alice smith"});
+  const report = getSpendingPatterns(db,null,"GBP",opts);
+  assert.deepEqual(report.incomeSources.map(i=>i.sourceKey),["mary jane"]);
+  assert.equal(report.incomeDrops.length,0);
+  assert.equal(listFinancialAlerts(db,{kind:"income_drop"}).length,0);
+  const sections = buildWeeklyBriefingPayload(db,null,"GBP",opts).sections;
+  assert.equal(sections.incomeChanges.sourcesCount,1);
+  assert.equal(sections.incomeChanges.dropsCount,0);
+  assert.equal(sections.actionItems.unmarkedTransfersCount,7);
   db.close();
 });
 

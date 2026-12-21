@@ -10,6 +10,7 @@ import { listUnmarkedTransfers } from "../src/engine/marking.js";
 import { buildWeeklyBriefingPayload } from "../src/engine/briefing.js";
 import { refreshSubscriptions } from "../src/engine/subscriptions.js";
 import { saveParty } from "../src/engine/destinations.js";
+import { computeRefundAttribution } from "../src/engine/refunds.js";
 import { partyFromBank } from "../src/providers/party.js";
 
 function fixture() {
@@ -79,6 +80,67 @@ it("never guesses Flex pairs from amount alone or overrides manual choices", () 
   assert.equal(detectInternalTransfers(db).pairsMatched,0);
   assert.equal(get("d").category,"Travel");
   db.close();
+});
+
+it("pairs only the Flex refund sweep, keeping the real refund matched to the original purchase", () => {
+  const {db,tx,get} = fixture();
+  seedStarterRulesIfEmpty(db);
+  const memo = "Refunded (Flex) | Starbucks";
+  tx("purchase","flex",-25,"Starbucks","Card payment","2026-10-25");
+  tx("refund","flex",25,"Starbucks","Refund");
+  tx("out","flex",-25,"Starbucks",memo);
+  tx("in","main",25,"Flex",memo);
+  assert.equal(listRules(db).some(rule=>ruleMatchesTransaction(rule,get("out"))),false);
+  applyRules(db);
+  assert.equal(get("out").category,null);
+  assert.notEqual(get("out").merchant_key,"starbucks");
+  const old=listRules(db).find(r=>r.set_category==="Dining & Coffee")!;
+  db.run("UPDATE transactions SET category=?,categorized_by=?,merchant_key='starbucks' WHERE id='out'",
+    [old.set_category,"rule:"+old.id]);
+  assert.equal(detectInternalTransfers(db).pairsMatched,1);
+  applyRules(db);
+  assert.equal(get("out").transfer_pair_id,"in");
+  assert.equal(get("in").transfer_pair_id,"out");
+  assert.equal(get("refund").is_internal_transfer,0);
+  const ref = computeRefundAttribution(db,{dateFrom:"2026-10-01",dateTo:"2026-11-30"});
+  assert.deepEqual(ref.matches.map(m=>[m.refundTransactionId,m.matchedDebitId,m.appliedOffsetBase]),
+    [["refund","purchase",25]]);
+  assert.equal(detectInternalTransfers(db).pairsMatched,0);
+  db.close();
+});
+
+it("keeps unmatched Flex sweeps separate from refunds, other banks and user edits", () => {
+  const {db,tx,get} = fixture();
+  const memo = "Refunded (Flex) | OpenAI";
+  tx("out","flex",-20,"Flex",memo);
+  tx("other","revo",20,"Flex",memo);
+  tx("regular","main",20,"OpenAI","Refund");
+  tx("next","main",20,"Flex",memo,"2026-11-11");
+  db.run("UPDATE transactions SET currency='GBP' WHERE id='other'");
+  assert.equal(detectInternalTransfers(db).pairsMatched,0);
+  tx("locked","main",20,"Flex",memo);
+  db.run("UPDATE transactions SET category='Manual',user_locked=1 WHERE id='locked'");
+  assert.equal(detectInternalTransfers(db).pairsMatched,0);
+  assert.equal(get("locked").category,"Manual");
+  db.close();
+});
+
+it("recognizes organisations, spaced legal forms and short merchant names without losing personal transfers",()=>{
+  const fp = (merchantName:string)=>isLikelyPersonTransfer({merchantName,description:"Faster Payment"});
+  for(const name of ["CHARITY FOR SHELTER","HELP AND RESCUE","Fundatia pentru copii","ACME S R L",
+    "ACME S A","Green Services","Asociatia din Oradea","Shelter Trust","Global Solutions"]) {
+    assert.equal(fp(name),false,name);
+  }
+  assert.equal(fp("Maria Popescu"),true);
+  assert.equal(fp("John-Doe Smith"),true);
+  assert.equal(normalizeMerchant("ACME FOODS S R L").merchantKey,"acme foods");
+  assert.equal(normalizeMerchant("ACME FOODS S A").merchantKey,"acme foods");
+  assert.equal(normalizeMerchant("CHARITY FOR SHELTER").cleanedMerchant,"Charity for Shelter");
+  assert.equal(normalizeMerchant("THE SHELTER").cleanedMerchant,"The Shelter");
+  assert.equal(normalizeMerchant("P&O FERRIES").cleanedMerchant,"P&O Ferries");
+  assert.equal(normalizeMerchant("FB ORADEA").merchantKey,"fb oradea");
+  assert.equal(normalizeMerchant("DRM CLUJ BF1 C3").merchantKey,"drm cluj");
+  assert.equal(normalizeMerchant("LOCAL MARKET CLUJ BF1 C3").merchantKey,"local market");
 });
 
 it("uses the bank reference to distinguish two same-amount pocket movements, and abstains on conflicts", () => {

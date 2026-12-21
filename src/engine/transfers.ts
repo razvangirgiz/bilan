@@ -1,7 +1,7 @@
 import type { BankDatabase, RuleRow, TransactionRow } from "../db/database.js";
 
 import { reconcileDestinations } from "./destinations.js";
-import { isCardRepaymentSummary, isLikelyPersonTransfer, normalizeMerchant, transferNameKey } from "./merchants.js";
+import { isCardRepaymentSummary, isFlexRefundSweep, isLikelyPersonTransfer, normalizeMerchant, transferNameKey } from "./merchants.js";
 import { ruleMatchesTransaction } from "./rules.js";
 
 const TRANSFER_HINTS =
@@ -68,6 +68,9 @@ function legacyMovement(debit: Leg, credit: Leg): boolean {
     if (debit.booking_date === credit.booking_date && debit.currency === credit.currency) {
       if (debit.account_type === "checking" && credit.account_type === "card" &&
           isRepayment(debit) && isRepayment(credit)) return true;
+      if (debit.account_type === "card" && credit.account_type === "checking" &&
+          isFlexRefundSweep(debit.merchant_name, debit.description) &&
+          isFlexRefundSweep(credit.merchant_name, credit.description)) return true;
       const savings = [debit.account_type, credit.account_type].some(t => t === "pocket" || t === "savings");
       if (savings && isSavingsMemo(debit) && isSavingsMemo(credit) &&
           (!debit.external_id || !credit.external_id)) return true;
@@ -159,12 +162,14 @@ export function detectInternalTransfers(db: BankDatabase): { pairsMatched: numbe
          (a.hidden=0 AND t.status='booked' AND t.user_locked=0
            AND (t.categorized_by IS NULL OR t.categorized_by='own_destination'
                 OR (t.categorized_by LIKE 'rule:%' AND
-                  (t.description LIKE '%payment towards%' OR t.merchant_name LIKE '%payment towards%'))))`
+                  (t.description LIKE '%payment towards%' OR t.merchant_name LIKE '%payment towards%' OR
+                   t.description LIKE '%refunded%flex%' OR t.merchant_name LIKE '%refunded%flex%'))))`
     );
     // Older versions classified Flex memos before the second leg arrived.
     // Keep explicit Flex rules, manual marks, splits and user tags intact.
     for (const t of rows) {
-      if (!isRepayment(t) || t.user_locked || t.has_split || t.hidden || t.transfer_pair_id) continue;
+      const sweep = isFlexRefundSweep(t.merchant_name, t.description);
+      if ((!isRepayment(t) && !sweep) || t.user_locked || t.has_split || t.hidden || t.transfer_pair_id) continue;
       const norm = normalizeMerchant(t.merchant_name, t.description);
       if (t.merchant_key !== norm.merchantKey || t.cleaned_merchant !== norm.cleanedMerchant) {
         db.run("UPDATE transactions SET cleaned_merchant=?, merchant_key=? WHERE id=?",
@@ -172,7 +177,7 @@ export function detectInternalTransfers(db: BankDatabase): { pairsMatched: numbe
       }
       if (!t.categorized_by?.startsWith("rule:") || t.is_internal_transfer) continue;
       const rule = db.get<RuleRow>("SELECT * FROM rules WHERE id=?", [t.categorized_by.slice(5)]);
-      if (!rule?.match_merchant || ruleMatchesTransaction(rule, t)) continue;
+      if (!rule || (!sweep && !rule.match_merchant) || ruleMatchesTransaction(rule, t)) continue;
       db.run("UPDATE transactions SET category=NULL, categorized_by=NULL, updated_at=? WHERE id=?",
         [db.nowIso(), t.id]);
       t.category = t.categorized_by = null;

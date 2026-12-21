@@ -524,6 +524,7 @@ export function getSpendingPatterns(
              AND t.status = 'booked'
              AND t.is_internal_transfer = 0
              AND t.is_non_cashflow_inflow = 0
+             AND (t.is_person_transfer = 0 OR LOWER(TRIM(COALESCE(t.category, ''))) NOT IN ('', 'transfers to people'))
              AND t.is_one_off = 0
              AND t.amount > 0
              AND t.amount_base IS NOT NULL

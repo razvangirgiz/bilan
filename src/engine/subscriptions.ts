@@ -29,7 +29,7 @@ import {
 } from "./alerts.js";
 import { buildEntityScope, DEFAULT_ENTITY_ID, resolveEntity } from "./entities.js";
 import type { FxRateService } from "../fx/rates.js";
-import { isCardRepaymentSummary, isProcessorPayout, merchantsMatchForDedup, normalizeMerchant } from "./merchants.js";
+import { isCardRepaymentSummary, isFlexRefundSweep, isProcessorPayout, merchantsMatchForDedup, normalizeMerchant } from "./merchants.js";
 
 export const SUBSCRIPTION_CADENCES = ["weekly", "monthly", "quarterly", "yearly"] as const;
 export const SUBSCRIPTION_REVIEW_ACTIONS = [
@@ -486,7 +486,8 @@ function loadCandidateTransactions(
   );
   const candidates: CandidateTx[] = [];
   for (const r of rows) {
-    if (isCardRepaymentSummary(r.description) || isCardRepaymentSummary(r.merchant_name)) continue;
+    if (isCardRepaymentSummary(r.description) || isCardRepaymentSummary(r.merchant_name) ||
+        isFlexRefundSweep(r.merchant_name, r.description)) continue;
     if (isProcessorPayout(r.merchant_name, r.description)) continue;
     const txCatLower = r.category?.trim().toLowerCase() ?? null;
     if (txCatLower && EXCLUDED_TX_CATEGORIES.has(txCatLower)) continue;
