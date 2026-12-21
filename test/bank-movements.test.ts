@@ -1,6 +1,9 @@
 import { FxRateService } from "../src/fx/rates.js";
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BankDatabase, type TransactionRow } from "../src/db/database.js";
 import { normalizeMerchant, isAtmWithdrawal, isLikelyPersonTransfer } from "../src/engine/merchants.js";
 import {
@@ -25,8 +28,8 @@ import { saveParty } from "../src/engine/destinations.js";
 import { computeRefundAttribution } from "../src/engine/refunds.js";
 import { partyFromBank } from "../src/providers/party.js";
 
-function fixture() {
-  const db = new BankDatabase(":memory:");
+function fixture(path = ":memory:") {
+  const db = new BankDatabase(path);
   db.db.exec(`
     INSERT INTO connections(id,provider,bank_name,country,created_at,updated_at)
       VALUES('m','monzo','Monzo','GB','',''), ('r','enable_banking','Revolut','RO','','');
@@ -193,6 +196,52 @@ it("recognizes organisations, spaced legal forms and short merchant names withou
   assert.equal(normalizeMerchant("FB ORADEA").merchantKey, "fb oradea");
   assert.equal(normalizeMerchant("DRM CLUJ BF1 C3").merchantKey, "drm cluj");
   assert.equal(normalizeMerchant("LOCAL MARKET CLUJ BF1 C3").merchantKey, "local market");
+});
+
+it("refreshes historical merchant fields and ignored plan keys on v6 upgrade without changing user decisions", t => {
+  const dir = mkdtempSync(join(tmpdir(), "bilan-v6-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "test.db");
+  const { db: old, tx } = fixture(path);
+  tx("first", "main", -15, "ACME FOODS S R L", "Card payment", "2024-01-03");
+  tx("next", "main", -15, "ACME FOODS S R L", "Card payment", "2024-02-03");
+  tx("org", "main", -20, "CHARITY FOR SHELTER", "Faster Payment", "2024-02-05");
+  tx("kept", "main", -20, "CHARITY FOR SHELTER", "Faster Payment", "2024-02-06");
+  tx("memo", "main", -80, "Flex", "Early payment towards OpenAI", "2024-03-01");
+  old.db.exec(`
+    UPDATE transactions SET cleaned_merchant='Acme Foods S R L', merchant_key='acme foods s r l'
+      WHERE id IN ('first','next');
+    UPDATE transactions SET is_person_transfer=1, cleaned_merchant='Charity FOR Shelter' WHERE id IN ('org','kept');
+    UPDATE transactions SET user_locked=1, categorized_by='manual', category='Personal', notes='keep' WHERE id='kept';
+    UPDATE transactions SET is_internal_transfer=1, categorized_by='ai', cleaned_merchant='OpenAI',
+      merchant_key='openai' WHERE id='memo';
+    INSERT INTO subscriptions(id,account_id,merchant_clean,merchant_key,amount_native,currency,cadence,status,
+      source,user_note,created_at,updated_at)
+    VALUES('ignore','main','Acme Foods S R L','acme foods s r l',15,'GBP','monthly','ignored','detected','keep','','');
+    INSERT INTO subscription_transactions SELECT 'ignore',id,-amount,booking_date FROM transactions
+      WHERE id IN ('first','next');
+    PRAGMA user_version=6;
+  `);
+  old.close();
+  const db = new BankDatabase(path);
+  const get = (id: string) => db.get<TransactionRow>("SELECT * FROM transactions WHERE id=?", [id])!;
+  assert.equal(get("org").is_person_transfer, 0);
+  assert.equal(get("org").cleaned_merchant, "Charity for Shelter");
+  assert.equal(get("kept").is_person_transfer, 1);
+  assert.equal(get("kept").category, "Personal");
+  assert.equal(get("kept").notes, "keep");
+  assert.equal(get("memo").merchant_key, "flex");
+  assert.equal(get("memo").is_internal_transfer, 1);
+  assert.equal(get("memo").description, "Early payment towards OpenAI");
+  assert.equal(get("first").merchant_name, "ACME FOODS S R L");
+  assert.equal(get("first").merchant_key, "acme foods");
+  const plan = db.get<Record<string,string>>("SELECT * FROM subscriptions WHERE id='ignore'")!;
+  assert.equal(plan.merchant_key, "acme foods");
+  assert.equal(plan.merchant_clean, "Acme Foods");
+  assert.equal(plan.status, "ignored");
+  assert.equal(plan.user_note, "keep");
+  assert.equal(db.all("PRAGMA foreign_key_check").length, 0);
+  db.close();
 });
 
 it("uses the bank reference to distinguish two same-amount pocket movements, and abstains on conflicts", () => {

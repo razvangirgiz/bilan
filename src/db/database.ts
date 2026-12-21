@@ -326,6 +326,48 @@ export class BankDatabase {
     return Number(row?.user_version ?? 0);
   }
 
+  // v7 changes the derived merchant fields. A normal sync only revisits
+  // recent dates, so refresh older imports here under the migration lock.
+  private refreshImportedMerchants(): void {
+    const rows = this.all<Pick<TransactionRow, "id" | "merchant_name" | "description" | "amount" |
+      "cleaned_merchant" | "merchant_key" | "is_internal_transfer" | "is_person_transfer" | "user_locked"> &
+      { subscription_id: string | null }>(
+      `SELECT t.id, t.merchant_name, t.description, t.amount, t.cleaned_merchant, t.merchant_key,
+              t.is_internal_transfer, t.is_person_transfer, t.user_locked, st.subscription_id
+       FROM transactions t LEFT JOIN subscription_transactions st ON st.transaction_id=t.id
+       WHERE t.merchant_key IS NULL OR (t.source IN ('open_banking','csv','pdf')
+         AND (NULLIF(TRIM(t.merchant_name),'') IS NOT NULL OR NULLIF(TRIM(t.description),'') IS NOT NULL))`
+    );
+    const update = this.db.prepare(
+      "UPDATE transactions SET cleaned_merchant=?, merchant_key=?, is_person_transfer=? WHERE id=?"
+    );
+    const plans = new Map<string, { previous: string; key: string; name: string }>();
+    for (const r of rows) {
+      const { cleanedMerchant, merchantKey } = normalizeMerchant(r.merchant_name, r.description);
+      const person = r.user_locked || r.is_internal_transfer ? r.is_person_transfer :
+        Number(isLikelyPersonTransfer({ merchantName: r.merchant_name, description: r.description, amount: r.amount }));
+      if (r.cleaned_merchant === cleanedMerchant && r.merchant_key === merchantKey && r.is_person_transfer === person) continue;
+      update.run(cleanedMerchant, merchantKey, person, r.id);
+      if (r.subscription_id && r.merchant_key && merchantKey && !r.is_internal_transfer && !person) {
+        plans.set(r.subscription_id, { previous: r.merchant_key, key: merchantKey, name: cleanedMerchant });
+      }
+    }
+
+    // Keep renewals and ignores attached to the same detected plan. Don't
+    // rename a plan when linked payments disagree or span different owners.
+    for (const [id, plan] of plans) {
+      this.run(
+        `UPDATE subscriptions SET merchant_clean=?, merchant_key=?
+         WHERE id=? AND source='detected' AND merchant_key=? AND NOT EXISTS (
+           SELECT 1 FROM subscription_transactions st JOIN transactions t ON t.id=st.transaction_id
+           JOIN accounts a ON a.id=t.account_id
+           WHERE st.subscription_id=subscriptions.id AND (t.merchant_key IS NOT ? OR a.entity_id<>subscriptions.entity_id)
+         )`,
+        [sanitizeBankText(plan.name, 120) ?? plan.name.slice(0, 120), plan.key, id, plan.previous, plan.key]
+      );
+    }
+  }
+
   private runMigrations(): void {
     const now = this.nowIso();
 
@@ -539,37 +581,7 @@ export class BankDatabase {
           UPDATE transactions SET user_locked = 1 WHERE categorized_by = 'manual' AND user_locked = 0;
         `);
 
-        // Backfill cleaned_merchant, merchant_key, and is_person_transfer on legacy rows
-        const unnormalized = this.all<{
-          id: string;
-          merchant_name: string | null;
-          description: string | null;
-          is_internal_transfer: number;
-          amount: number;
-        }>(
-          `SELECT id, merchant_name, description, is_internal_transfer, amount
-           FROM transactions
-           WHERE merchant_key IS NULL`
-        );
-        if (unnormalized.length > 0) {
-          const stmt = this.db.prepare(
-            `UPDATE transactions
-             SET cleaned_merchant = ?, merchant_key = ?, is_person_transfer = ?
-             WHERE id = ?`
-          );
-          for (const r of unnormalized) {
-            const norm = normalizeMerchant(r.merchant_name, r.description);
-            const isPerson = isLikelyPersonTransfer({
-              merchantName: r.merchant_name,
-              description: r.description,
-              isInternalTransfer: r.is_internal_transfer,
-              amount: r.amount,
-            })
-              ? 1
-              : 0;
-            stmt.run(norm.cleanedMerchant, norm.merchantKey, isPerson, r.id);
-          }
-        }
+        this.refreshImportedMerchants();
 
         // Atomically rebuild Single-Truth v_transaction_lines view inside the migration transaction
         this.db.exec(`
