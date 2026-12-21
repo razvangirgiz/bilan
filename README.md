@@ -3,7 +3,7 @@
 **Local-first, multi-currency Open Banking ledger & universal MCP server** for any AI agent: local coding harnesses (Antigravity, Claude Desktop, Claude Code, Codex, Cursor, Windsurf, OpenCode, Gemini CLI, VS Code, Zed, LM Studio) and remote/cloud agents or apps (Hark, Grokbot, ChatGPT, Claude web, OpenClaw, n8n, LangChain, custom apps).
 
 - Website: https://razvangirgiz.github.io/bilan/
-- npm: https://www.npmjs.com/package/bilan-mcp
+- [Installable GitHub releases](https://github.com/razvangirgiz/bilan/releases)
 
 Connect EU/EEA bank accounts for free via **Enable Banking (PSD2, Restricted Mode)** or import CSV statements for UK/US banks and brokers, organize accounts into **Personal** and **Business** workspaces (for example, a Romania SRL and a UK Ltd), and let your AI assistant analyze cashflow, track budgets, detect recurring subscriptions, and categorize transactions. Everything stays **strictly read-only and 100% local**.
 
@@ -25,10 +25,13 @@ Connect EU/EEA bank accounts for free via **Enable Banking (PSD2, Restricted Mod
 Requires **Node.js 22.13+** (uses built-in `node:sqlite`, zero native builds).
 
 ```bash
-npx bilan-mcp setup
+npm install -g https://github.com/razvangirgiz/bilan/releases/download/v0.3.1/bilan-mcp-0.3.1.tgz
+bilan setup
 ```
 
-*(Optional global install: `npm install -g bilan-mcp`, which exposes the short `bilan` command. Config, secrets, logs, and SQLite default to `~/.bilan` or `BILAN_HOME`.)*
+The attached package and its SHA-256 checksum are published on GitHub.
+The npm registry may contain an earlier version. Config, secrets, logs and
+SQLite default to `~/.bilan` or `BILAN_HOME`. Back up this directory before upgrading.
 
 The browser opens **bilan** at `http://127.0.0.1:8788`:
 
@@ -120,10 +123,36 @@ MCP: inspect `transactions[].counterparty`; local full-access clients can use `o
 | Category | Tools |
 |---|---|
 | **Read & Analytics (Read-Only)** | `overview`, `list_accounts`, `transactions`, `cashflow`, `recurring`, `list_uncategorized`, `budget_status`, `sync_status` |
+| **Planning** | `can_afford`, `wishlist`, `weekly_briefing`, `survival_view`, `configure_planning` (local write) |
 | **Entities, Budgets & Tagging (Local SQLite)** | `manage_entities`, `tag_transactions`, `manage_rules`, `manage_budgets`, `update_account` |
 | **Sync, Onboarding & Import** | `list_supported_banks`, `start_bank_connect`, `complete_bank_connect`, `sync_now`, `import_csv` |
 
 > For security, the MCP `import_csv` tool only reads `.csv`/`.tsv` files placed inside `<BILAN_HOME>/imports` (up to 5 MB). Web UI CSV imports are parsed strictly in memory.
+
+### Checking a purchase
+
+In **Planner**, choose the paying workspace and enter a price. The MCP equivalent
+is `can_afford` with `amount`, an optional `currency` and an `entity`. Use
+`id:<entity ID>` to select one person or company unambiguously. Each workspace
+has a separate reserve, payment calendar and wish list priority order. An
+aggregate summary is informational only.
+
+- `decision` is `yes`, `no` or `needs_info`. Only `yes` sets
+  `canAffordToday` to true. A wish with incomplete information gets no
+  positive notification. Check `reason`, `issues` and `breakdown` for the
+  balance timestamps, additional pending holds and unpaid obligations.
+- The window runs through the configured or inferred payday. With no
+  reliable payday, Bilan checks 30 calendar days of known payments.
+  Inference requires recurring receipts and excludes one-offs, refunds and
+  unclassified person-to-person transfers. A later affordability date based
+  on normalized monthly savings is an estimate.
+- For a card without an active repayment schedule, Bilan compares two
+  scenarios, no payment due and the entire outstanding balance due. When the
+  verdict depends on the statement, enter its remaining amount and due date
+  in Planner or pass `cardStatement` to `configure_planning` with `accountId`,
+  `amountDue` in the card currency and `dueDate` as YYYY-MM-DD. A zero amount
+  means this statement is covered. Later dated paired payments reduce it.
+  This entry expires after its due date. It never schedules a bank transfer.
 
 ### Reading the reports
 

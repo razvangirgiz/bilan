@@ -85,11 +85,16 @@ export async function runBriefingCli(argv: string[] = process.argv.slice(2)): Pr
 
     // 4. Wish List Updates
     const wl = briefing.sections.wishlistUpdates;
-    line(
-      paint.ink(
-        `4. Wish List (Free money now: ${wl.freeMoneyNowBase.toFixed(2)} ${ccy}, surplus: ${wl.normalizedMonthlySurplusBase.toFixed(2)} ${ccy}/mo)`
-      )
-    );
+    line(paint.ink("4. Wish List"));
+    for (const owner of wl.byEntity) {
+      const available = owner.maximumFreeMoneyBase == null ? "Check details" :
+        owner.freeMoneyNowBase.toFixed(2) + " " + ccy + " after reserve and payments";
+      line(`  ${owner.entityName}: ${available} (through ${owner.windowEnd})`);
+    }
+    line(`  Normalized surplus: ${wl.normalizedMonthlySurplusBase.toFixed(2)} ${ccy}/mo`);
+    for (const message of new Set(wl.planningIssues.map(i=>i.message))) {
+      line(`  ${mark("warn")} ${message}`);
+    }
     if (wl.newlyAffordableCount > 0) {
       for (const item of wl.affordableItems) {
         line(`  ${mark("ok")} Affordable now: ${item.name} (${item.price.toFixed(2)} ${item.currency})`);

@@ -195,6 +195,16 @@ export function createBankMcpServer(
     return new Set(rows.map((r) => r.id));
   };
 
+  // A token covering several companies can still choose which one pays.
+  // Never widen the scope or mix balances when a caller selects a workspace.
+  const planningEntity = (requested?: string) => {
+    if (!lockedEntity || !requested) return effectiveEntity(requested);
+    const allowed = getLockedEntityIds();
+    if (!allowed) return requested;
+    const owner = buildEntityScope(ctx.db, requested).entityId;
+    return owner && allowed.has(owner) ? "id:" + owner : lockedEntity;
+  };
+
   /**
    * Resolves the target entity ID for write tools while strictly enforcing locked token scopes
    * (including multi-entity locks like `entityScope = 'business'`).
@@ -277,7 +287,7 @@ export function createBankMcpServer(
   const server = new McpServer(
     {
       name: "bilan",
-      version: "0.3.0",
+      version: "0.3.1",
     },
     {
       // Strictly static instructions: never interpolate dynamic DB or bank strings here.
@@ -1127,7 +1137,7 @@ export function createBankMcpServer(
       async ({ entity, includeClosed }: { entity?: string; includeClosed?: boolean }) => {
         return jsonText(
           evaluateWishlist(ctx.db, ctx.fx, ctx.config.baseCurrency, {
-            entity: effectiveEntity(entity),
+            entity: planningEntity(entity),
             includeClosed,
             persist: false,
           })
@@ -1141,7 +1151,7 @@ export function createBankMcpServer(
     {
       title: "Can I Afford This Purchase?",
       description:
-        "Checks whether a given amount can be spent today without touching the configured safety buffer or unpaid bills, subscriptions, and debt repayments due before the next expected income — and if not, estimates when based on normalized monthly surplus.",
+        "Check one workspace against its reserve, available cash and upcoming obligations. Use decision (yes, no, needs_info), reason and issues. Ask about missing card statements when they change the result. A projected date from monthly surplus is an estimate.",
       inputSchema: {
         amount: z.number().positive().describe("Purchase amount."),
         currency: z.string().length(3).optional().describe("Currency code (defaults to base currency)."),
@@ -1158,7 +1168,7 @@ export function createBankMcpServer(
             canAfford(ctx.db, ctx.fx, ctx.config.baseCurrency, {
               amount,
               currency: validCurrency,
-              entity: effectiveEntity(entity),
+              entity: planningEntity(entity),
             })
           );
         } catch (err) {
@@ -1182,7 +1192,7 @@ export function createBankMcpServer(
     audited("weekly_briefing", async ({ entity }: { entity?: string }) => {
       return jsonText(
         getLatestWeeklyBriefing(ctx.db, ctx.fx, ctx.config.baseCurrency, {
-          entity: effectiveEntity(entity),
+          entity: planningEntity(entity),
           // Strictly ZERO SQLite writes on read_only tokens!
           persist: allowLedgerWrites,
           markDelivered: allowLedgerWrites,
@@ -2814,12 +2824,17 @@ export function createBankMcpServer(
     {
       title: "Configure Safety Buffer, Payday & Available Cash Accounts",
       description:
-        "Sets the safety buffer amount, expected payday day-of-month (1-31), and optional per-account include_in_available_cash overrides used by can_afford, wishlist, and survival_view.",
+        "Set the safety buffer, payday and cash overrides. With the user's confirmation, record a single card statement with the remaining amount in card currency and its due date. This creates no recurring payment or bank transfer.",
       inputSchema: {
         entity: z.string().optional().describe("Entity ID or name (default 'personal' or locked token entity)."),
         safetyBufferAmount: z.number().min(0).optional(),
         safetyBufferCurrency: z.string().length(3).optional(),
         expectedPaydayDay: z.number().int().min(1).max(31).nullable().optional(),
+        cardStatement: z.object({
+          accountId: z.string().min(1),
+          amountDue: z.number().nonnegative(),
+          dueDate: z.string().length(10),
+        }).optional(),
         accountCashOverrides: z
           .array(
             z.object({
@@ -2838,6 +2853,7 @@ export function createBankMcpServer(
         safetyBufferAmount?: number;
         safetyBufferCurrency?: string;
         expectedPaydayDay?: number | null;
+        cardStatement?: {accountId:string; amountDue:number; dueDate:string};
         accountCashOverrides?: Array<{ accountId: string; includeInAvailableCash: boolean | null }>;
       }) => {
         try {
@@ -2860,8 +2876,9 @@ export function createBankMcpServer(
             safetyBufferAmount: args.safetyBufferAmount,
             safetyBufferCurrency: validCcy,
             expectedPaydayDay: args.expectedPaydayDay,
+            cardStatement: args.cardStatement,
             accountCashOverrides: args.accountCashOverrides,
-          });
+          }, {fx:ctx.fx,baseCurrency:ctx.config.baseCurrency});
           return jsonText(settings);
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));

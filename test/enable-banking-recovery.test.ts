@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { loadConfig } from "../src/config.js";
 import { BankDatabase, type ConnectionRow } from "../src/db/database.js";
 import { SyncService } from "../src/engine/sync.js";
+import { addWish } from "../src/engine/wishlist.js";
 import { listUnmarkedTransfers } from "../src/engine/marking.js";
 import { FxRateService } from "../src/fx/rates.js";
 import { EnableBankingProvider } from "../src/providers/enable-banking.js";
@@ -140,7 +141,9 @@ it("keeps complete pages and the next account, avoids pending cleanup, and resum
     VALUES('pending','enable_banking:a',?,-20,'RON','pending','','')`,
     [date]
   );
+  addWish(db,{name:"Bicycle",price:50,currency:"RON"});
   const [result] = await sync.syncAll({ force: true });
+  assert.equal(db.get<{status:string}>("SELECT status FROM wish_items")!.status, "saving");
   assert.equal(result.status, "error");
   assert.equal(result.transactionsAdded, 2);
   assert.equal(result.accountsSynced, 1);
@@ -158,6 +161,7 @@ it("keeps complete pages and the next account, avoids pending cleanup, and resum
   assert.equal(healed.status, "success");
   assert.equal(healed.transactionsAdded, 1);
   assert.equal(healed.accountsSynced, 2);
+  assert.equal(db.get<{status:string}>("SELECT status FROM wish_items")!.status, "affordable");
   assert.ok(getConn().last_synced_at);
   assert.equal(getConn().last_error, null);
   assert.equal(db.all("SELECT id FROM transactions").length, 3);

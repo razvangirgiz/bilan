@@ -205,6 +205,7 @@ describe("Phase 6: Patterns, Survival, Wish List, Briefing, Lifecycle & Security
     assert.equal(gym.status, "pending_confirmation");
     reviewSubscription(db, {id: gym.id, action: "confirm"});
     // Balance = 12,000, Buffer = 2,000, 4 weekly occurrences = 400 -> freeMoneyNow = 9,600 RON!
+    db.run("UPDATE accounts SET balance_updated_at='2026-12-01T10:00:00Z'");
     const affordDec1 = canAfford(db, fx, "RON", { amount: 9600, asOfDate: "2026-12-01" });
     assert.equal(affordDec1.breakdown.upcomingObligationsBeforeIncomeBase, 400);
     assert.equal(affordDec1.freeMoneyNowBase, 9600);
@@ -262,6 +263,7 @@ describe("Phase 6: Patterns, Survival, Wish List, Briefing, Lifecycle & Security
     //   3. Jan 1 Landlord Rent: 2,000 RON (month-rollover!)
     //   Total obligations = 3,600 RON!
     //   Free money now = 12,000 - 2,000 (buffer) - 3,600 (obligations) = 6,400 RON!
+    db2.run("UPDATE accounts SET balance_updated_at='2026-12-20T10:00:00Z'");
     const affordDec20 = canAfford(db2, fx2, "RON", { amount: 10000, asOfDate: "2026-12-20" });
     assert.equal(affordDec20.breakdown.nextExpectedIncomeDate, "2027-01-05");
     assert.equal(affordDec20.breakdown.upcomingObligationsBeforeIncomeBase, 3600);
@@ -500,6 +502,26 @@ describe("Phase 6: Patterns, Survival, Wish List, Briefing, Lifecycle & Security
         arguments: { id: personalDebt.id, priority: "nice_to_have" },
       });
       assert.equal(mutatePersonalPriority.isError, true, "Business token must be blocked from changing personal debt priority");
+
+      // A token covering multiple companies can narrow its reports to one
+      // workspace and cannot set a personal statement.
+      const other = createEntity(db, { name: "Second Studio", kind: "business" });
+      db.run("UPDATE accounts SET account_type='card',balance=-4000,balance_updated_at=? WHERE id='acc_ron'",[now]);
+      db.run("UPDATE accounts SET balance_updated_at=? WHERE id='acc_biz'",[now]);
+      const statement = { accountId:"acc_ron", amountDue:400, dueDate:"2099-12-31" };
+      const denied = await rwClient.callTool({name:"configure_planning",arguments:{entity:biz.id,cardStatement:statement}});
+      assert.equal(denied.isError,true);
+      assert.equal(db.get("SELECT 1 FROM card_statements"),undefined);
+      const affordability = async (entity:string) => {
+        const res = await rwClient.callTool({name:"can_afford",arguments:{amount:500,entity}});
+        return JSON.parse((res.content as Array<{text:string}>)[0].text);
+      };
+      assert.equal((await affordability(biz.id)).decision,"yes");
+      assert.equal((await affordability(other.id)).decision,"no");
+      const scoped = await affordability("id:personal");
+      assert.equal(scoped.decision,"needs_info");
+      assert.equal(scoped.breakdown.cards.length,0);
+      assert.deepEqual(scoped.breakdown.balancesAsOf.map((a:{accountId:string})=>a.accountId),["acc_biz"]);
 
       await rwClient.close();
       db.close();

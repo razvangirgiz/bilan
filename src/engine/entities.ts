@@ -150,9 +150,10 @@ export function resolveEntityExact(
 ): EntityRow | undefined {
   const trimmed = idOrName.trim();
   if (!trimmed) return undefined;
+  if (trimmed.startsWith("id:")) return db.get<EntityRow>("SELECT * FROM entities WHERE id=?", [trimmed.slice(3)]);
   return db.get<EntityRow>(
-    `SELECT * FROM entities WHERE id = ? OR LOWER(name) = LOWER(?) LIMIT 1`,
-    [trimmed, trimmed]
+    `SELECT * FROM entities WHERE id = ? OR LOWER(name) = LOWER(?) ORDER BY id = ? DESC LIMIT 1`,
+    [trimmed, trimmed, trimmed]
   );
 }
 
@@ -161,7 +162,7 @@ export function resolveEntity(
   idOrName: string
 ): EntityRow | undefined {
   const exact = resolveEntityExact(db, idOrName);
-  if (exact) return exact;
+  if (exact || idOrName.trim().startsWith("id:")) return exact;
 
   const trimmed = idOrName.trim();
   if (!trimmed) return undefined;
@@ -197,6 +198,16 @@ export function buildEntityScope(
     };
   }
 
+  // An owner ID must remain unambiguous even if "personal" also denotes
+  // several personal profiles or an entity has another owner's ID as its name.
+  if (raw.startsWith("id:")) {
+    const owner = resolveEntityExact(db, raw);
+    if (!owner) throw new Error("Entity ID not found.");
+    return {
+      sql: "e.id = ?", params: [owner.id], label: owner.name, filter: raw,
+      entityId: owner.id, entityKind: owner.kind, country: owner.country,
+    };
+  }
   const lower = raw.toLowerCase();
 
   if (lower === "business" || lower === "businesses") {

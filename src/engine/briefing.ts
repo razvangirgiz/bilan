@@ -64,6 +64,9 @@ export interface WeeklyBriefingPayload {
     };
     wishlistUpdates: {
       freeMoneyNowBase: number;
+      planningIssues: ReturnType<typeof evaluateWishlist>["summary"]["issues"];
+      needsInfoCount: number;
+      byEntity: ReturnType<typeof evaluateWishlist>["byEntity"];
       normalizedMonthlySurplusBase: number;
       newlyAffordableCount: number;
       affordableItems: Array<{
@@ -212,6 +215,9 @@ export function buildWeeklyBriefingPayload(
       },
       wishlistUpdates: {
         freeMoneyNowBase: wishEval.summary.freeMoneyNowBase,
+        planningIssues: wishEval.summary.issues,
+        needsInfoCount: wishEval.items.filter(w=>w.decision==="needs_info").length,
+        byEntity: wishEval.byEntity,
         normalizedMonthlySurplusBase: wishEval.summary.normalizedMonthlySurplusBase,
         newlyAffordableCount: wishEval.items.filter((i) => i.status === "affordable").length,
         affordableItems: wishEval.items
@@ -221,7 +227,7 @@ export function buildWeeklyBriefingPayload(
             name: i.name,
             price: i.price,
             currency: i.currency,
-            priceBase: i.priceBase,
+            priceBase: i.priceBase!,
           })),
         possibleBoughtSuggestions: wishEval.items
           .filter((i) => i.possibleBoughtMatch !== null)

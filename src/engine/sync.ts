@@ -742,11 +742,6 @@ export class SyncService {
       }
       if (incomplete.length) throw new Error(incomplete.join(", "));
 
-      if (!options.skipPostProcess) {
-        postProcessed = true;
-        ({ transfersDetected, rulesMatched } = this.processSync(true));
-      }
-
       const finishedIso = this.db.nowIso();
       this.db.transaction(() => {
         renewLease();
@@ -763,6 +758,12 @@ export class SyncService {
            WHERE id = ?`,
           [finishedIso, upsertedAccounts.length, added, updated, runInsert.lastInsertRowid]
         );
+        // A recovered connection and its derived decisions must commit together.
+        // Otherwise planning sees yesterday's error on the first successful retry.
+        if (!options.skipPostProcess) {
+          postProcessed = true;
+          ({ transfersDetected, rulesMatched } = this.processSync(true));
+        }
       });
 
       return {

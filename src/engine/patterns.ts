@@ -1,4 +1,4 @@
-import { transferNameKey } from "./merchants.js";
+import { incomeLines, type LineRecord } from "./income.js";
 import type { BankDatabase } from "../db/database.js";
 import type { FxRateService } from "../fx/rates.js";
 import { redactSensitivePatterns, UNTRUSTED_BANK_DATA_WARNING } from "../security/sanitize.js";
@@ -131,24 +131,6 @@ export interface SpendingPatternsReport {
   incomeDrops: IncomeSourcePatternItem[];
 }
 
-interface LineRecord {
-  transaction_id: string;
-  account_id: string;
-  is_person_transfer: number;
-  entity_id: string;
-  booking_date: string;
-  month: string;
-  amount: number;
-  amount_base: number;
-  category: string;
-  cleaned_merchant: string | null;
-  merchant_key: string | null;
-  merchant_name: string | null;
-  description: string | null;
-  is_one_off: number;
-  is_non_cashflow_inflow: number;
-}
-
 /**
  * Computes spending patterns per category & income baselines per source with:
  *   - EUR-anchored dynamic currency thresholds (`150 EUR` one-off floor, `15 EUR` drift excess floor)
@@ -218,7 +200,7 @@ export function getSpendingPatterns(
           entity: options.entity,
         })
       : {
-          refundTransactionIds: new Set<string>(),
+          refundLineKeys: new Set<string>(),
           matches: [],
           offsetByMonthCategory: new Map<string, number>(),
           offsetByMonth: new Map<string, number>(),
@@ -509,60 +491,16 @@ export function getSpendingPatterns(
   // ---------------------------------------------------------------------------
   // Income tracking per source (strictly excludes refunds & non-cashflow inflows!)
   // ---------------------------------------------------------------------------
-  const creditLines: LineRecord[] =
-    availableCompleteMonths.length > 0
-      ? db.all<LineRecord>(
-          `SELECT t.transaction_id, t.account_id, t.is_person_transfer, a.entity_id, t.booking_date, substr(t.booking_date, 1, 7) AS month,
-                  t.amount, t.amount_base,
-                  COALESCE(t.category, '') AS category,
-                  t.cleaned_merchant, t.merchant_key, t.merchant_name, t.description,
-                  t.is_one_off, t.is_non_cashflow_inflow
-           FROM v_transaction_lines t
-           JOIN accounts a ON a.id = t.account_id
-           JOIN entities e ON e.id = a.entity_id
-           WHERE a.hidden = 0
-             AND t.status = 'booked'
-             AND t.is_internal_transfer = 0
-             AND t.is_non_cashflow_inflow = 0
-             AND (t.is_person_transfer = 0 OR LOWER(TRIM(COALESCE(t.category, ''))) NOT IN ('', 'transfers to people'))
-             AND t.is_one_off = 0
-             AND t.amount > 0
-             AND t.amount_base IS NOT NULL
-             AND t.booking_date >= ? AND t.booking_date <= ?${scopeClause}
-           ORDER BY t.booking_date ASC`,
-          [windowStart, windowEnd, ...scope.params]
-        )
-      : [];
+  const creditLines = availableCompleteMonths.length
+    ? incomeLines(db, options.entity, windowStart, windowEnd, refunds.refundLineKeys, debitLines)
+    : [];
 
   const incomeBySource = new Map<
     string,
     { label: string; byMonth: Map<string, number> }
   >();
 
-  // Compare only like-for-like person transfers within the same entity.
-  // Keep the original ledger amounts intact, including expense sharing.
-  const personKey = (line: LineRecord) => {
-    if (!line.is_person_transfer || /^(income|salary|payroll)$/i.test(line.category)) return null;
-    const name = transferNameKey(line.merchant_name, line.description);
-    return name ? JSON.stringify([line.entity_id, name]) : null;
-  };
-  const flows = new Map<string, { incoming: number; outgoing: number }>();
-  for (const line of [...debitLines, ...creditLines]) {
-    const key = personKey(line);
-    if (!key || refunds.refundTransactionIds.has(line.transaction_id)) continue;
-    const flow = flows.get(key) ?? { incoming: 0, outgoing: 0 };
-    if (line.amount > 0) flow.incoming += line.amount_base;
-    else flow.outgoing -= line.amount_base;
-    flows.set(key, flow);
-  }
-
   for (const line of creditLines) {
-    if (refunds.refundTransactionIds.has(line.transaction_id)) continue;
-    const flow = flows.get(personKey(line) ?? "");
-    if (flow && flow.outgoing >= flow.incoming * 0.8 && flow.outgoing <= flow.incoming * 1.25) continue;
-    if (/\b(?:reimbursement|expense split)\b/i.test(line.description ?? "") &&
-        !/^(income|salary|payroll)$/i.test(line.category)) continue;
-
     const srcKey = (line.merchant_key?.trim() || line.category.trim().toLowerCase() || "income").toLowerCase();
     const srcLabel =
       redactSensitivePatterns(line.cleaned_merchant ?? line.merchant_name ?? line.category) ||

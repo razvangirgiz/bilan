@@ -581,7 +581,7 @@ export class SetupWizardServer {
         }
         // Surface actionable domain validation messages as 400; scrub unexpected internal errors
         const isClientErr =
-          /^(Entity not found|Account not found|Agent token |Invalid |Could not detect|Mapped |Budget |An entity named|The default|Expected a 3-letter|Empty callback|No 'code' query|Cash Wallet|Only the managed Cash Wallet|Cannot |Refusing |Statement |CSV |Splits |Transaction |Rule |Auto-rule|Lender |balanceLeft |originalAmount |interestRateApr |monthlyPayment |dueDay |startDate |endDate |asOfDate |balanceAsOfDate |Linked liability|Paying account|Account '|Service name|priceAfter|reminderDaysBefore|daysBefore|Subscription|Debt |notes must|note must|category must|entity must)/i.test(
+          /^(Choose a visible card|Choose an account|This card already|Enter the remaining|Entity not found|Account not found|Agent token |Invalid |Could not detect|Mapped |Budget |An entity named|The default|Expected a 3-letter|Empty callback|No 'code' query|Cash Wallet|Only the managed Cash Wallet|Cannot |Refusing |Statement |CSV |Splits |Transaction |Rule |Auto-rule|Lender |balanceLeft |originalAmount |interestRateApr |monthlyPayment |dueDay |startDate |endDate |asOfDate |balanceAsOfDate |Linked liability|Paying account|Account '|Service name|priceAfter|reminderDaysBefore|daysBefore|Subscription|Debt |notes must|note must|category must|entity must)/i.test(
             rawMsg
           );
         if (isClientErr) {
@@ -1412,22 +1412,28 @@ export class SetupWizardServer {
       if (method === "POST" && pathname === "/api/planning") {
         const body = await readJsonBody<{
           entity?: string;
+          cardStatement?: {accountId:string; amountDue:number; dueDate:string};
           safetyBufferAmount?: number;
           safetyBufferCurrency?: string;
           expectedPaydayDay?: number | null;
           accountCashOverrides?: Array<{ accountId: string; includeInAvailableCash: boolean | null }>;
         }>(req);
-        const resolvedEnt = body.entity ? resolveEntity(this.db, body.entity)?.id : undefined;
+        const resolvedEnt = typeof body.entity === "string" && body.entity ? resolveEntity(this.db, body.entity)?.id : undefined;
+        if ((body.entity && !resolvedEnt) || (body.cardStatement && !resolvedEnt)) {
+          sendJson(res,400,{error:"Choose a workspace for the payment."});
+          return;
+        }
         sendJson(
           res,
           200,
           configurePlanning(this.db, {
             entityId: resolvedEnt,
+            cardStatement: body.cardStatement,
             safetyBufferAmount: body.safetyBufferAmount,
             safetyBufferCurrency: body.safetyBufferCurrency,
             expectedPaydayDay: body.expectedPaydayDay,
             accountCashOverrides: body.accountCashOverrides,
-          })
+          }, {fx:this.ctx.fx,baseCurrency:this.config.baseCurrency})
         );
         return;
       }

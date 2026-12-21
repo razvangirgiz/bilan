@@ -1277,6 +1277,14 @@ export function renderWizardHtml(params: {
     }
 
     /* Forms & Controls */
+    .pl-form { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
+    .pl-form .field { min-width:0; flex:1 1 144px; }
+    .pl-form input[type="date"] { min-width:0; height:36px; border:1px solid var(--hairline);
+      border-radius:var(--r); padding:0 10px; font:inherit; background:var(--surface); color:var(--ink); }
+    #plCardBox { padding-top:12px; border-top:1px solid var(--hairline); }
+    #plCardBox h3 { margin:0 0 6px; font-size:14px; }
+    #plCardBox .pl-form { margin-top:10px; }
+    #plVerdict:not(:empty) { color:var(--ink); background:var(--surface-subtle); padding:12px; border-radius:var(--r); }
     .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: end; }
     .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
@@ -5079,6 +5087,7 @@ export function renderWizardHtml(params: {
           </div>
         </div>
 
+        <div class="entity-bar" id="plEntityFilterBar" role="tablist" aria-label="Filter planner by entity"></div>
         <div class="obsidian-card">
           <div class="row-between">
             <div class="ledger-lbl" style="margin:0">
@@ -5108,6 +5117,33 @@ export function renderWizardHtml(params: {
               <div class="kpi-val-lg" id="plKpiFreeMoney">0.00</div>
               <div class="kpi-trend" id="plKpiSurplus"></div>
             </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row-between">
+            <h2>Can I afford it?</h2>
+            <span class="label-sm" id="plWindow"></span>
+          </div>
+          <form id="plDecision" class="pl-form">
+            <label class="field"><span class="label-md">Paying workspace</span><select id="plBuyer" required></select></label>
+            <label class="field"><span class="label-md" id="plAmountLabel">Price</span>
+              <input id="plPrice" type="number" step="0.01" min="0.01" required placeholder="0.00" /></label>
+            <button type="submit" class="btn btn-cobalt" id="plCheck">Check purchase</button>
+          </form>
+          <div class="body-sm" id="plVerdict" role="status"></div>
+          <div class="body-sm" id="plIssues"></div>
+          <div id="plCardBox" hidden>
+            <h3>Current card statement</h3>
+            <div class="body-sm">Enter only the amount still due for this statement. Saving it does not send money or schedule recurring payments.</div>
+            <form class="pl-form" id="plStatement">
+              <label class="field"><span class="label-md">Card</span><select id="plCard" required></select></label>
+              <label class="field"><span class="label-md" id="plDueLabel">Remaining payment</span>
+                <input id="plDueAmount" type="number" min="0" step="0.01" required /></label>
+              <label class="field"><span class="label-md">Due date</span>
+                <input id="plDueDate" type="date" required /></label>
+              <button type="submit" class="btn">Save statement</button>
+            </form>
           </div>
         </div>
 
@@ -5546,6 +5582,7 @@ export function renderWizardHtml(params: {
       overview: "Accounts",
       transactions: "Transactions",
       reports: "Reports",
+      planner: "Planner",
       key: "Bank access key",
       banks: "Banks",
       clients: "AI apps",
@@ -6988,7 +7025,7 @@ export function renderWizardHtml(params: {
         );
       }
       const html = pills.join("");
-      ["txEntityFilterBar", "repEntityFilterBar"].forEach((barId) => {
+      ["txEntityFilterBar", "repEntityFilterBar", "plEntityFilterBar"].forEach((barId) => {
         const bar = $(barId);
         if (!bar) return;
         bar.innerHTML = html;
@@ -6998,6 +7035,7 @@ export function renderWizardHtml(params: {
             await refreshStatus();
             if (activeStep === "transactions") await loadTransactions(true);
             if (activeStep === "reports") await loadReports();
+            if (activeStep === "planner") await loadPlanner();
           });
         });
       });
@@ -9466,8 +9504,120 @@ export function renderWizardHtml(params: {
       }
     });
 
+    let plannerVersion = 0;
+    let purchaseVersion = 0;
+    let planningOwners = [];
+    let planningCurrency = "RON";
+
+    function clearDecision() {
+      ++purchaseVersion;
+      $("plVerdict").textContent = "";
+      $("plCheck").disabled = !$("plBuyer").value;
+    }
+
+    function selectedBuyer() {
+      return planningOwners.find(x => x.entityId === $("plBuyer").value);
+    }
+
+    function fillCardPayment() {
+      const card = selectedBuyer()?.cards.find(c => c.accountId === $("plCard").value);
+      $("plDueLabel").textContent = "Remaining payment" + (card ? " (" + card.currency + ")" : "");
+      $("plDueAmount").value = card?.amountDue ?? "";
+      $("plDueAmount").max = card?.outstanding ?? "";
+      $("plDueDate").value = card?.dueDate ?? "";
+    }
+
+    function showBuyer() {
+      clearDecision();
+      const buyer = selectedBuyer();
+      const source = { configured_payday: "Set payday", inferred_income: "Estimated payday", default_next_month: "30-day window" };
+      $("plWindow").textContent = buyer ? source[buyer.nextIncomeSource] + " · through " + buyer.windowEnd : "";
+      $("plIssues").textContent = [...new Set((buyer?.issues || []).filter(i => i.code !== "card_statement").map(i => i.message))].join(" ");
+      $("plCardBox").hidden = !buyer?.cards.length;
+      $("plCard").replaceChildren(...(buyer?.cards || []).map(c => {
+        const name = appState?.overview?.accounts?.find(a => a.id === c.accountId)?.alias || "Card";
+        return new Option(name + " · " + c.outstanding.toFixed(2) + " " + c.currency + " owed", c.accountId);
+      }));
+      fillCardPayment();
+    }
+
+    function showPurchaseForms(data, currency) {
+      const previous = $("plBuyer").value;
+      planningCurrency = currency;
+      planningOwners = data.byEntity || [];
+      $("plBuyer").replaceChildren(...planningOwners.map(o => new Option(o.entityName, o.entityId)));
+      if (planningOwners.length !== 1) {
+        $("plBuyer").add(new Option("Choose a workspace", ""), 0);
+        $("plBuyer").value = planningOwners.some(o => o.entityId === previous) ? previous : "";
+      }
+      $("plAmountLabel").textContent = "Price (" + currency + ")";
+      $("plDueDate").min = data.asOfDate;
+      showBuyer();
+    }
+
+    $("plPrice").addEventListener("input", clearDecision);
+    $("plBuyer").addEventListener("change", showBuyer);
+    $("plCard").addEventListener("change", fillCardPayment);
+    $("plDecision").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const buyer = selectedBuyer();
+      if (!buyer) return;
+      const version = ++purchaseVersion;
+      $("plCheck").disabled = true;
+      $("plVerdict").textContent = "Checking…";
+      try {
+        const query = new URLSearchParams({ entity: "id:" + buyer.entityId, amount: $("plPrice").value, currency: planningCurrency });
+        const result = await api("GET", "/api/can-afford?" + query);
+        if (version !== purchaseVersion) return;
+        const label = { yes: "Yes", no: "No", needs_info: "More details needed" }[result.decision];
+        let available = "";
+        if (result.maximumFreeMoneyBase != null) {
+          available = " Available after the reserve and payments: " + result.freeMoneyNowBase.toFixed(2);
+          if (result.maximumFreeMoneyBase !== result.freeMoneyNowBase) available += " to " + result.maximumFreeMoneyBase.toFixed(2);
+          available += " " + planningCurrency + ".";
+        }
+        if (result.decision === "yes") available += " After purchase: " + result.freeMoneyAfterPurchaseBase.toFixed(2) + " " + planningCurrency + ".";
+        $("plVerdict").textContent = label + ". " + result.reason + available;
+        const b = result.breakdown;
+        const oldest = b.balancesAsOf.map(a => a.updatedAt?.slice(0,10)).filter(Boolean).sort()[0];
+        $("plIssues").textContent = "Reserve " + b.safetyBufferBase.toFixed(2) + " · upcoming payments " +
+          b.upcomingObligationsBeforeIncomeBase.toFixed(2) + " · additional holds " + b.pendingBase.toFixed(2) + " " + planningCurrency + ". " + (oldest ? "Oldest balance " + oldest + ". " : "") +
+          [...new Set(result.issues.filter(i => i.code !== "card_statement" && i.message !== result.reason).map(i => i.message))].join(" ");
+      } catch (err) {
+        if (version === purchaseVersion) $("plVerdict").textContent = err.message;
+      } finally {
+        if (version === purchaseVersion) $("plCheck").disabled = false;
+      }
+    });
+
+    $("plStatement").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const buyer = selectedBuyer();
+      if (!buyer) return;
+      const btn = e.currentTarget.querySelector("button");
+      btn.disabled = true;
+      try {
+        await api("POST", "/api/planning", { entity: buyer.entityId, cardStatement: {
+          accountId: $("plCard").value, amountDue: Number($("plDueAmount").value), dueDate: $("plDueDate").value,
+        } });
+        showToast("Statement saved", "The amount applies only to this cycle.", "ok");
+        await loadPlanner();
+        if (selectedBuyer()?.entityId === buyer.entityId && $("plPrice").value) $("plDecision").requestSubmit();
+      } catch (err) {
+        showToast("Could not save statement", err.message, "err");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
     async function loadPlanner() {
-      const entity = selectedEntityFilter && selectedEntityFilter !== "all" ? "?entity=" + encodeURIComponent(selectedEntityFilter) : "";
+      const version = ++plannerVersion;
+      clearDecision();
+      $("plCheck").disabled = true;
+      $("plCardBox").hidden = true;
+      const filter = selectedEntityFilter;
+      const exact = appState?.entities?.some(e => e.id === filter);
+      const entity = filter && filter !== "all" ? "?entity=" + encodeURIComponent(exact ? "id:" + filter : filter) : "";
       try {
         const [subsData, debtsData, survData, wishData, revData, briefData] = await Promise.all([
           api("GET", "/api/subscriptions" + entity),
@@ -9477,6 +9627,7 @@ export function renderWizardHtml(params: {
           api("GET", "/api/review-queue" + entity),
           api("GET", "/api/briefing" + entity),
         ]);
+        if (version !== plannerVersion || filter !== selectedEntityFilter) return;
         const ccy = subsData.baseCurrency || appState?.config?.baseCurrency || "RON";
         const fmt = (n) => Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + ccy;
 
@@ -9497,7 +9648,9 @@ export function renderWizardHtml(params: {
         $("plKpiRunway").textContent = survData.runway?.runwayMonthsAtMinimum != null
           ? survData.runway.runwayMonthsAtMinimum + " mo liquid · " + (survData.runway.runwayMonthsAtMinimumWithSavings ?? "-") + " mo w/ savings"
           : (survData.unprioritizedItems?.length || 0) + " item(s) need priority";
-        $("plKpiFreeMoney").textContent = fmt(wishData.summary?.freeMoneyNowBase || 0);
+        showPurchaseForms(wishData, ccy);
+        $("plKpiFreeMoney").textContent = planningOwners.length > 1 ? "By workspace" :
+          wishData.summary.maximumFreeMoneyBase == null ? "Check details" : fmt(wishData.summary.freeMoneyNowBase);
         $("plKpiSurplus").textContent = "Surplus: " + fmt(wishData.summary?.normalizedMonthlySurplusBase || 0) + "/mo";
 
         $("plSubsMeta").textContent = (subsData.count || 0) + " tracked";
@@ -9532,7 +9685,7 @@ export function renderWizardHtml(params: {
         const wishRows = (wishData.items || []).map((w) =>
           "<tr>" +
           "<td><strong>" + escapeHtml(w.name) + "</strong></td>" +
-          "<td><span class='mono'>" + escapeHtml(w.status) + "</span></td>" +
+          "<td><span class='mono'>" + escapeHtml(w.decision === "needs_info" ? "Needs details" : w.status) + "</span></td>" +
           "<td class='num mono'>" + Number(w.price).toFixed(2) + " " + escapeHtml(w.currency) + "</td>" +
           "<td class='num mono'>" + Number(w.coveragePct).toFixed(0) + "%</td>" +
           "<td class='num mono'>" + escapeHtml(w.expectedAffordableDate || "-") + "</td>" +
@@ -9581,6 +9734,8 @@ export function renderWizardHtml(params: {
           if (curVal) accSel.value = curVal;
         }
       } catch (err) {
+        if (version !== plannerVersion) return;
+        showPurchaseForms({ byEntity: [], asOfDate: "" }, planningCurrency);
         showToast("Planner refresh failed", err.message, "err");
       }
     }

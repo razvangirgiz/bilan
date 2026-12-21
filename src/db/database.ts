@@ -280,7 +280,7 @@ export class BankDatabase {
   public readonly dbPath: string;
   private txDepth = 0;
 
-  private static readonly SCHEMA_VERSION = 7;
+  private static readonly SCHEMA_VERSION = 8;
 
   constructor(dbPath: string) {
     this.dbPath = dbPath;
@@ -368,6 +368,20 @@ export class BankDatabase {
     }
   }
 
+  private finishPlanningMigration(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS card_statements (
+        account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+        entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+        currency TEXT NOT NULL,
+        amount_due REAL NOT NULL CHECK(amount_due >= 0),
+        due_date TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      PRAGMA user_version = ${BankDatabase.SCHEMA_VERSION};
+    `);
+  }
+
   private runMigrations(): void {
     const now = this.nowIso();
 
@@ -376,6 +390,8 @@ export class BankDatabase {
       this.transaction(() => {
         // Re-check inside BEGIN IMMEDIATE write lock to prevent TOCTOU races across concurrent processes
         if (this.getUserVersion() >= BankDatabase.SCHEMA_VERSION) return;
+        // Never replay the merchant backfill when only adding planning tables.
+        if (this.getUserVersion() >= 7) return this.finishPlanningMigration();
 
         // Replace the v5 view inside the same migration transaction.
         this.db.exec("DROP VIEW IF EXISTS transfer_identity");
@@ -763,7 +779,7 @@ export class BankDatabase {
           }
         }
 
-        this.db.exec(`PRAGMA user_version = ${BankDatabase.SCHEMA_VERSION}`);
+        this.finishPlanningMigration();
       });
     }
 

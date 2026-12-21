@@ -1,12 +1,12 @@
 import crypto from "node:crypto";
 import type { SQLInputValue } from "node:sqlite";
-import type {
-  BankDatabase,
-  EntitySettingsRow,
-  WishItemRow,
-} from "../db/database.js";
+import type { BankDatabase, EntitySettingsRow, WishItemRow } from "../db/database.js";
 import type { FxRateService } from "../fx/rates.js";
-import { redactSensitivePatterns, sanitizeBankText, UNTRUSTED_BANK_DATA_WARNING } from "../security/sanitize.js";
+import {
+  redactSensitivePatterns,
+  sanitizeBankText,
+  UNTRUSTED_BANK_DATA_WARNING,
+} from "../security/sanitize.js";
 import {
   addDaysIso,
   addMonthsIso,
@@ -21,9 +21,19 @@ import {
 import { resolveAlertsByRelated, upsertFinancialAlert } from "./alerts.js";
 import { buildEntityScope, DEFAULT_ENTITY_ID } from "./entities.js";
 import { getSpendingPatterns, type OneOffPaymentItem } from "./patterns.js";
+import { incomeLines, monthlyIncomes } from "./income.js";
 import { computeRefundAttribution } from "./refunds.js";
 import { computeAnchorDay, listSubscriptions } from "./subscriptions.js";
 import { computeAvailableBalances } from "./survival.js";
+import {
+  planningAccounts,
+  planningAmount,
+  planningOwners,
+  setCardStatement,
+  type CardStatementInput,
+  type Decision,
+  type PlanningIssue,
+} from "./planning.js";
 
 const FIXED_BILL_CATEGORIES = new Set([
   "housing",
@@ -61,16 +71,6 @@ const GENERIC_WISH_TOKENS = new Set([
   "mini",
 ]);
 
-const EUR_FALLBACK_RATES: Record<string, number> = {
-  EUR: 1,
-  RON: 4.98,
-  GBP: 0.85,
-  USD: 1.08,
-  CHF: 0.95,
-  HUF: 395,
-  PLN: 4.3,
-};
-
 function round2(n: number): number {
   return Number(n.toFixed(2));
 }
@@ -82,34 +82,8 @@ function fold(s: string): string {
     .toLowerCase();
 }
 
-function convertToCurrency(
-  fx: FxRateService | null,
-  amount: number,
-  fromCurrency: string,
-  toCurrency: string,
-  dateIso: string
-): number {
-  const from = fromCurrency.toUpperCase();
-  const to = toCurrency.toUpperCase();
-  if (from === to) return round2(amount);
-  if (fx) {
-    const conv = fx.tryConvert(amount, from, to, dateIso);
-    if (conv.amount !== null) return round2(conv.amount);
-  }
-  const f = EUR_FALLBACK_RATES[from];
-  const t = EUR_FALLBACK_RATES[to];
-  if (f && t) return round2((amount / f) * t);
-  return round2(amount);
-}
-
-export function getEntityPlanningSettings(
-  db: BankDatabase,
-  entityId: string
-): EntitySettingsRow | null {
-  return (
-    db.get<EntitySettingsRow>(`SELECT * FROM entity_settings WHERE entity_id = ?`, [entityId]) ??
-    null
-  );
+export function getEntityPlanningSettings(db: BankDatabase, entityId: string): EntitySettingsRow | null {
+  return db.get<EntitySettingsRow>(`SELECT * FROM entity_settings WHERE entity_id = ?`, [entityId]) ?? null;
 }
 
 export function configurePlanning(
@@ -119,8 +93,10 @@ export function configurePlanning(
     safetyBufferAmount?: number;
     safetyBufferCurrency?: string;
     expectedPaydayDay?: number | null;
+    cardStatement?: CardStatementInput;
     accountCashOverrides?: Array<{ accountId: string; includeInAvailableCash: boolean | null }>;
-  }
+  },
+  recalculate?: { fx: FxRateService; baseCurrency: string }
 ) {
   const entityId = input.entityId ?? DEFAULT_ENTITY_ID;
   const now = db.nowIso();
@@ -178,15 +154,26 @@ export function configurePlanning(
       ]
     );
 
+    if (input.cardStatement) setCardStatement(db, entityId, input.cardStatement);
     if (input.accountCashOverrides) {
       for (const ov of input.accountCashOverrides) {
-        const val =
-          ov.includeInAvailableCash === null ? null : ov.includeInAvailableCash ? 1 : 0;
-        db.run(
-          `UPDATE accounts SET include_in_available_cash = ?, updated_at = ? WHERE id = ?`,
-          [val, now, ov.accountId]
+        const val = ov.includeInAvailableCash === null ? null : ov.includeInAvailableCash ? 1 : 0;
+        const change = db.run(
+          `UPDATE accounts SET include_in_available_cash = ?, updated_at = ? WHERE id = ? AND entity_id = ?`,
+          [val, now, ov.accountId, entityId]
         );
+        if (!change.changes) throw new Error("Choose an account in the selected entity.");
       }
+    }
+    if (
+      recalculate &&
+      db.get("SELECT 1 FROM wish_items WHERE entity_id=? AND status IN ('saving','affordable')", [entityId])
+    ) {
+      evaluateWishlist(db, recalculate.fx, recalculate.baseCurrency, {
+        entity: "id:" + entityId,
+        asOfDate: formatLocalDate(new Date(now)),
+        persist: true,
+      });
     }
   });
 
@@ -219,7 +206,10 @@ export function addWish(
   const entityId = input.entityId ?? DEFAULT_ENTITY_ID;
   const currency = input.currency.trim().toUpperCase();
   const id = `wish_${crypto.randomBytes(6).toString("hex")}`;
-  const nameKey = fold(name).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+  const nameKey = fold(name)
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   const now = db.nowIso();
 
   db.run(
@@ -269,7 +259,10 @@ export function updateWish(
     : existing.name;
   const nextNameKey =
     patch.name !== undefined
-      ? fold(nextName).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim()
+      ? fold(nextName)
+          .replace(/[^a-z0-9\s]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim()
       : existing.name_key;
 
   if (patch.price !== undefined && (!Number.isFinite(patch.price) || patch.price <= 0)) {
@@ -281,8 +274,7 @@ export function updateWish(
 
   const now = db.nowIso();
   const nextStatus = patch.status ?? existing.status;
-  const boughtAt =
-    nextStatus === "bought" ? (existing.bought_at ?? now) : existing.bought_at;
+  const boughtAt = nextStatus === "bought" ? (existing.bought_at ?? now) : existing.bought_at;
 
   db.transaction(() => {
     db.run(
@@ -297,10 +289,20 @@ export function updateWish(
         patch.currency ? patch.currency.trim().toUpperCase() : existing.currency,
         patch.priority !== undefined ? Math.round(patch.priority) : existing.priority,
         patch.targetDate !== undefined ? patch.targetDate : existing.target_date,
-        patch.link !== undefined ? (patch.link?.trim() ? patch.link.trim().slice(0, 500) : null) : existing.link,
-        patch.note !== undefined ? (patch.note?.trim() ? sanitizeBankText(patch.note, 400) : null) : existing.note,
+        patch.link !== undefined
+          ? patch.link?.trim()
+            ? patch.link.trim().slice(0, 500)
+            : null
+          : existing.link,
+        patch.note !== undefined
+          ? patch.note?.trim()
+            ? sanitizeBankText(patch.note, 400)
+            : null
+          : existing.note,
         nextStatus,
-        patch.boughtTransactionId !== undefined ? patch.boughtTransactionId : existing.bought_transaction_id,
+        patch.boughtTransactionId !== undefined
+          ? patch.boughtTransactionId
+          : existing.bought_transaction_id,
         boughtAt,
         now,
         existing.id,
@@ -323,8 +325,7 @@ export function estimateNextIncomeDate(
   asOfDate: string = formatLocalDate()
 ): { nextIncomeDate: string; source: "configured_payday" | "inferred_income" | "default_next_month" } {
   const scope = buildEntityScope(db, entity);
-  const settingsEntityId = scope.entityId ?? DEFAULT_ENTITY_ID;
-  const settings = getEntityPlanningSettings(db, settingsEntityId);
+  const settings = scope.entityId ? getEntityPlanningSettings(db, scope.entityId) : null;
 
   const nextDateForDay = (day: number): string => {
     const [y, m, d] = asOfDate.split("-").map(Number);
@@ -341,38 +342,13 @@ export function estimateNextIncomeDate(
     };
   }
 
-  // Infer payday from trailing 90 days of non-refund cashflow inflows
-  const scopeClause = scope.sql ? ` AND ${scope.sql}` : "";
-  const dateFrom = addDaysIso(asOfDate, -95);
-  const refunds = computeRefundAttribution(db, { dateFrom, dateTo: asOfDate, entity });
-
-  const incomeRows = db.all<{ transaction_id: string; booking_date: string; amount_base: number }>(
-    `SELECT t.transaction_id, t.booking_date, t.amount_base
-     FROM v_transaction_lines t
-     JOIN accounts a ON a.id = t.account_id
-     JOIN entities e ON e.id = a.entity_id
-     WHERE a.hidden = 0
-       AND t.status = 'booked'
-       AND t.is_internal_transfer = 0
-       AND t.is_non_cashflow_inflow = 0
-       AND t.amount > 0
-       AND t.amount_base IS NOT NULL
-       AND t.booking_date >= ? AND t.booking_date <= ?${scopeClause}
-     ORDER BY t.amount_base DESC`,
-    [dateFrom, asOfDate, ...scope.params]
-  );
-
-  const nonRefundIncome = incomeRows.filter((r) => !refunds.refundTransactionIds.has(r.transaction_id));
-  if (nonRefundIncome.length > 0) {
-    // Take top income deposits (at least 40% of largest deposit) to find main payday
-    const largest = nonRefundIncome[0].amount_base;
-    const primaryDeposits = nonRefundIncome.filter((r) => r.amount_base >= largest * 0.4);
-    const days = primaryDeposits.map((r) => Number(r.booking_date.split("-")[2])).sort((a, b) => a - b);
-    const inferredDay = days[Math.floor(days.length / 2)];
-    return {
-      nextIncomeDate: nextDateForDay(inferredDay),
-      source: "inferred_income",
-    };
+  const primary = monthlyIncomes(db, entity, asOfDate)[0];
+  if (primary) {
+    let nextIncomeDate = nextDateForDay(primary.day);
+    if (nextIncomeDate.slice(0, 7) === primary.lastDate.slice(0, 7)) {
+      nextIncomeDate = addMonthsIso(nextIncomeDate, 1, primary.day);
+    }
+    return { nextIncomeDate, source: "inferred_income" };
   }
 
   return {
@@ -383,11 +359,12 @@ export function estimateNextIncomeDate(
 
 export interface UpcomingObligationItem {
   id: string;
-  kind: "subscription" | "trial" | "debt" | "fixed_bill";
+  accountId: string | null;
+  kind: "subscription" | "trial" | "debt" | "fixed_bill" | "card_statement";
   name: string;
   dueDate: string;
   overdue: boolean;
-  amountBase: number;
+  amountBase: number | null;
 }
 
 /**
@@ -430,9 +407,7 @@ export function computeUpcomingObligationsBeforeIncome(
   for (const sub of subs.subscriptions) {
     if (sub.status !== "active" && sub.status !== "trial") continue;
     const rawStart =
-      sub.status === "trial"
-        ? (sub.trialEndDate ?? sub.nextExpectedDate)
-        : sub.nextExpectedDate;
+      sub.status === "trial" ? (sub.trialEndDate ?? sub.nextExpectedDate) : sub.nextExpectedDate;
     if (!rawStart) continue;
 
     const histDates = db
@@ -441,8 +416,7 @@ export function computeUpcomingObligationsBeforeIncome(
         [sub.id]
       )
       .map((r) => r.charge_date);
-    const anchorDay =
-      histDates.length > 0 ? computeAnchorDay(histDates) : Number(rawStart.split("-")[2]);
+    const anchorDay = histDates.length > 0 ? computeAnchorDay(histDates) : Number(rawStart.split("-")[2]);
 
     const occs = expandOccurrencesInWindow({
       windowStart,
@@ -452,9 +426,8 @@ export function computeUpcomingObligationsBeforeIncome(
       dueDay: sub.cadence === "weekly" ? undefined : anchorDay,
     });
 
-    const amtNative =
-      sub.status === "trial" ? (sub.trialPriceAfter ?? sub.amountNative) : sub.amountNative;
-    const amtBase = convertToCurrency(fx, amtNative, sub.currency, baseCurrency, asOfDate);
+    const amtNative = sub.status === "trial" ? (sub.trialPriceAfter ?? sub.amountNative) : sub.amountNative;
+    const amtBase = planningAmount(fx, amtNative, sub.currency, baseCurrency, asOfDate);
 
     const paidLookbackDays = sub.cadence === "weekly" ? 3 : 7;
     for (let i = 0; i < occs.length; i++) {
@@ -470,6 +443,7 @@ export function computeUpcomingObligationsBeforeIncome(
 
       items.push({
         id: sub.id,
+        accountId: sub.accountId,
         kind: sub.status === "trial" && i === 0 ? "trial" : "subscription",
         name: sub.merchant,
         dueDate,
@@ -486,8 +460,14 @@ export function computeUpcomingObligationsBeforeIncome(
     monthly_payment: number;
     currency: string;
     due_day: number;
+    account_id: string | null;
+    start_date: string | null;
+    end_date: string | null;
+    balance_left: number;
+    interest_rate_apr: number;
   }>(
-    `SELECT d.id, d.lender, d.monthly_payment, d.currency, d.due_day
+    `SELECT d.id, d.lender, d.monthly_payment, d.currency, d.due_day, d.account_id,
+            d.start_date,d.end_date,d.balance_left,d.interest_rate_apr
      FROM debts d
      JOIN entities e ON e.id = d.entity_id
      LEFT JOIN accounts a ON a.id = d.account_id
@@ -497,8 +477,8 @@ export function computeUpcomingObligationsBeforeIncome(
        AND d.monthly_payment IS NOT NULL
        AND d.monthly_payment > 0
        AND d.due_day IS NOT NULL
-       AND (d.account_id IS NULL OR a.hidden = 0)
-       AND (d.linked_liability_account_id IS NULL OR la.hidden = 0)${scopeClause}`,
+       AND (d.account_id IS NULL OR (a.hidden = 0 AND a.entity_id=d.entity_id))
+       AND (d.linked_liability_account_id IS NULL OR (la.hidden = 0 AND la.entity_id=d.entity_id))${scopeClause}`,
     scope.params
   );
 
@@ -508,22 +488,28 @@ export function computeUpcomingObligationsBeforeIncome(
       windowEnd,
       dueDay: d.due_day,
     });
-    const amtBase = convertToCurrency(fx, d.monthly_payment, d.currency, baseCurrency, asOfDate);
+    let remaining = d.balance_left;
     for (const dueDate of occs) {
-      const paid = db.get<{ cnt: number }>(
-        `SELECT COUNT(*) AS cnt FROM debt_payments
+      if ((d.start_date && dueDate < d.start_date) || (d.end_date && dueDate > d.end_date)) continue;
+      const paid = db.get<{ total: number }>(
+        `SELECT COALESCE(SUM(amount_debt_currency),0) AS total FROM debt_payments
          WHERE debt_id = ? AND payment_date >= ? AND payment_date <= ?`,
         [d.id, addDaysIso(dueDate, -7), asOfDate]
+      )!.total;
+      const installment = round2(
+        Math.min(remaining * (1 + d.interest_rate_apr / 1200), d.monthly_payment - paid)
       );
-      if ((paid?.cnt ?? 0) > 0) continue;
+      if (installment <= 0) continue;
+      remaining = Math.max(0, round2(remaining * (1 + d.interest_rate_apr / 1200) - installment));
 
       items.push({
         id: d.id,
+        accountId: d.account_id,
         kind: "debt",
         name: redactSensitivePatterns(d.lender) ?? d.lender,
         dueDate,
         overdue: dueDate < asOfDate,
-        amountBase: amtBase,
+        amountBase: planningAmount(fx, installment, d.currency, baseCurrency, asOfDate),
       });
     }
   }
@@ -532,6 +518,7 @@ export function computeUpcomingObligationsBeforeIncome(
   const lookbackStart = addMonthsIso(asOfDate, -4);
   const billRows = db.all<{
     transaction_id: string;
+    account_id: string;
     booking_date: string;
     amount_base: number;
     category: string;
@@ -539,7 +526,7 @@ export function computeUpcomingObligationsBeforeIncome(
     cleaned_merchant: string | null;
     merchant_name: string | null;
   }>(
-    `SELECT t.transaction_id, t.booking_date, t.amount_base, t.category,
+    `SELECT t.transaction_id, t.account_id, t.booking_date, t.amount_base, t.category,
             t.merchant_key, t.cleaned_merchant, t.merchant_name
      FROM v_transaction_lines t
      JOIN accounts a ON a.id = t.account_id
@@ -562,6 +549,7 @@ export function computeUpcomingObligationsBeforeIncome(
     string,
     Array<{
       date: string;
+      accountId: string;
       ym: string;
       amountBase: number;
       label: string;
@@ -571,10 +559,11 @@ export function computeUpcomingObligationsBeforeIncome(
 
   for (const r of billRows) {
     if (!FIXED_BILL_CATEGORIES.has(r.category.trim().toLowerCase())) continue;
-    const key = `${r.category.trim().toLowerCase()}||${(r.merchant_key || r.category).trim().toLowerCase()}`;
+    const key = `${r.account_id}||${r.category.trim().toLowerCase()}||${(r.merchant_key || r.category).trim().toLowerCase()}`;
     const list = billGroups.get(key) ?? [];
     list.push({
       date: r.booking_date,
+      accountId: r.account_id,
       ym: r.booking_date.slice(0, 7),
       amountBase: Math.abs(r.amount_base),
       label: redactSensitivePatterns(r.cleaned_merchant ?? r.merchant_name ?? r.category) ?? r.category,
@@ -601,13 +590,12 @@ export function computeUpcomingObligationsBeforeIncome(
 
     for (const dueDate of occs) {
       // Skip if already paid within [dueDate - 7d, asOfDate]
-      const alreadyPaid = list.some(
-        (x) => x.date >= addDaysIso(dueDate, -7) && x.date <= asOfDate
-      );
+      const alreadyPaid = list.some((x) => x.date >= addDaysIso(dueDate, -7) && x.date <= asOfDate);
       if (alreadyPaid) continue;
 
       items.push({
         id: `bill:${key}`,
+        accountId: list[list.length - 1].accountId,
         kind: "fixed_bill",
         name: `${label} (${list[0].category})`,
         dueDate,
@@ -617,8 +605,8 @@ export function computeUpcomingObligationsBeforeIncome(
     }
   }
 
-  items.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || b.amountBase - a.amountBase);
-  const totalObligationsBase = round2(items.reduce((s, i) => s + i.amountBase, 0));
+  items.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || (b.amountBase ?? 0) - (a.amountBase ?? 0));
+  const totalObligationsBase = round2(items.reduce((s, i) => s + (i.amountBase ?? 0), 0));
 
   return {
     windowStart,
@@ -688,11 +676,12 @@ export function computeMonthlySurplus(
 
   const rows = db.all<{
     transaction_id: string;
+    split_id: number | null;
     amount: number;
     amount_base: number;
     is_non_cashflow_inflow: number;
   }>(
-    `SELECT t.transaction_id, t.amount, t.amount_base, t.is_non_cashflow_inflow
+    `SELECT t.transaction_id, t.split_id, t.amount, t.amount_base, t.is_non_cashflow_inflow
      FROM v_transaction_lines t
      JOIN accounts a ON a.id = t.account_id
      JOIN entities e ON e.id = a.entity_id
@@ -709,7 +698,7 @@ export function computeMonthlySurplus(
   for (const r of rows) {
     if (r.amount > 0) {
       if (r.is_non_cashflow_inflow === 1) continue;
-      if (refunds.refundTransactionIds.has(r.transaction_id)) continue;
+      if (refunds.refundLineKeys.has(r.transaction_id + "::" + (r.split_id ?? ""))) continue;
       totalIncome += r.amount_base;
     } else if (r.amount < 0) {
       totalGrossDebits += Math.abs(r.amount_base);
@@ -738,7 +727,8 @@ export function computeMonthlySurplus(
   const netNormalizedExpenses = Math.max(0, netRawExpenses - oneOffTotal);
 
   const div = activeMonths.length;
-  const avgMonthlyIncomeBase = round2(totalIncome / div);
+  const eligible = incomeLines(db, options.entity, windowStart, windowEnd, refunds.refundLineKeys);
+  const avgMonthlyIncomeBase = round2(eligible.reduce((sum, line) => sum + line.amount_base, 0) / div);
   const avgMonthlyRawExpensesBase = round2(netRawExpenses / div);
   const avgMonthlyNormalizedExpensesBase = round2(netNormalizedExpenses / div);
 
@@ -747,41 +737,119 @@ export function computeMonthlySurplus(
     avgMonthlyIncomeBase,
     avgMonthlyRawExpensesBase,
     avgMonthlyNormalizedExpensesBase,
-    rawMonthlySurplusBase: round2(avgMonthlyIncomeBase - avgMonthlyRawExpensesBase),
+    rawMonthlySurplusBase: round2(totalIncome / div - avgMonthlyRawExpensesBase),
     normalizedMonthlySurplusBase: round2(avgMonthlyIncomeBase - avgMonthlyNormalizedExpensesBase),
     excludedOneOffs,
   };
 }
 
-function getSafetyBufferBase(
+/** Shared cash and obligation model for the planner. A card balance is an
+ * exposure, not a second installment. Unknown payments are bounded separately. */
+export function planningWindow(
   db: BankDatabase,
   fx: FxRateService | null,
   baseCurrency: string,
-  entity?: string,
-  asOfDate: string = formatLocalDate()
-): number {
+  entity: string,
+  asOfDate: string,
+  through?: string
+) {
   const scope = buildEntityScope(db, entity);
-  if (scope.entityId) {
-    const s = getEntityPlanningSettings(db, scope.entityId);
-    if (!s || s.safety_buffer_amount <= 0) return 0;
-    return convertToCurrency(fx, s.safety_buffer_amount, s.safety_buffer_currency, baseCurrency, asOfDate);
+  const settings = scope.entityId ? getEntityPlanningSettings(db, scope.entityId) : null;
+  const balances = computeAvailableBalances(db, fx, baseCurrency, entity, asOfDate);
+  const snapshot = planningAccounts(db, fx, baseCurrency, entity, asOfDate);
+  const { accounts, cards, issues, pendingBase } = snapshot;
+  const buffer = settings
+    ? planningAmount(
+        fx,
+        settings.safety_buffer_amount,
+        settings.safety_buffer_currency,
+        baseCurrency,
+        asOfDate
+      )
+    : 0;
+  const nextIncome = estimateNextIncomeDate(db, entity, asOfDate);
+  const noPayday = nextIncome.source === "default_next_month";
+  // With no reliable payday, cover a full rolling month of known obligations.
+  const windowEnd = through ?? (noPayday ? addDaysIso(asOfDate, 29) : nextIncome.nextIncomeDate);
+  const obligations = computeUpcomingObligationsBeforeIncome(db, fx, baseCurrency, {
+    entity,
+    asOfDate,
+    nextIncomeDate: windowEnd,
+  });
+  if (noPayday)
+    issues.push({
+      code: "unknown_payday",
+      message: "No recurring payday confirmed. No new income assumed.",
+    });
+  let exposure = 0;
+  for (const card of cards) {
+    if (!card.dueDate) {
+      exposure += card.amountBase ?? 0;
+    } else if (card.dueDate <= windowEnd && card.amountDue) {
+      obligations.items.push({
+        id: "statement:" + card.accountId,
+        kind: "card_statement",
+        accountId: null,
+        name: "Card statement",
+        dueDate: card.dueDate,
+        overdue: false,
+        amountBase: card.amountBase,
+      });
+    }
   }
-
-  // Scope spans multiple entities (e.g. 'all' or 'business'): sum configured buffers in scope
-  const scopeClause = scope.sql ? `WHERE ${scope.sql}` : "";
-  const rows = db.all<EntitySettingsRow>(
-    `SELECT es.*
-     FROM entity_settings es
-     JOIN entities e ON e.id = es.entity_id
-     ${scopeClause}`,
-    scope.params
+  obligations.items.sort(
+    (a, b) => a.dueDate.localeCompare(b.dueDate) || (b.amountBase ?? 0) - (a.amountBase ?? 0)
   );
-  let total = 0;
-  for (const r of rows) {
-    if (r.safety_buffer_amount <= 0) continue;
-    total += convertToCurrency(fx, r.safety_buffer_amount, r.safety_buffer_currency, baseCurrency, asOfDate);
+  obligations.totalObligationsBase = round2(obligations.items.reduce((s, i) => s + (i.amountBase ?? 0), 0));
+  if (buffer === null || obligations.items.some((i) => i.amountBase === null)) {
+    issues.push({
+      code: "missing_fx",
+      message: "A stored rate is missing for the safety buffer or a payment.",
+    });
   }
-  return round2(total);
+  const incomplete = issues.some(
+    (i) => i.code === "missing_fx" || i.code === "stale_balance" || i.code === "incomplete_sync"
+  );
+  const upper = round2(
+    balances.liquidAvailableBase -
+      (balances.overdraftBase ?? 0) -
+      pendingBase -
+      (buffer ?? 0) -
+      obligations.totalObligationsBase
+  );
+  const lower = round2(upper - exposure);
+  return {
+    accounts,
+    cards,
+    balances,
+    obligations,
+    nextIncome,
+    issues,
+    incomplete,
+    safetyBufferBase: buffer ?? 0,
+    pendingBase,
+    unknownCardExposureBase: round2(exposure),
+    freeMoneyNowBase: incomplete ? 0 : Math.max(0, lower),
+    maximumFreeMoneyBase: incomplete ? null : Math.max(0, upper),
+  };
+}
+
+function assess(price: number | null, available: number, upper: number | null): Decision {
+  if (price === null || upper === null) return "needs_info";
+  if (price <= available) return "yes";
+  return price > upper ? "no" : "needs_info";
+}
+
+function funding(
+  db: BankDatabase,
+  fx: FxRateService | null,
+  baseCurrency: string,
+  entity: string,
+  asOfDate: string
+) {
+  const plan = planningWindow(db, fx, baseCurrency, entity, asOfDate);
+  const surplus = computeMonthlySurplus(db, fx, baseCurrency, { entity, asOfDate });
+  return { ...plan, surplus };
 }
 
 interface BoughtMatchCandidate {
@@ -796,7 +864,8 @@ interface BoughtMatchCandidate {
 function findBoughtCandidateForWish(
   db: BankDatabase,
   fx: FxRateService | null,
-  wish: WishItemRow
+  wish: WishItemRow,
+  asOfDate: string
 ): BoughtMatchCandidate | null {
   const createdDate = wish.created_at.slice(0, 10);
   const txs = db.all<{
@@ -818,11 +887,11 @@ function findBoughtCandidateForWish(
        AND t.status = 'booked'
        AND t.is_internal_transfer = 0
        AND t.amount < 0
-       AND t.booking_date >= ?
+       AND t.booking_date BETWEEN ? AND ?
        AND NOT EXISTS (SELECT 1 FROM subscription_transactions st WHERE st.transaction_id = t.id)
        AND NOT EXISTS (SELECT 1 FROM debt_payments dp WHERE dp.transaction_id = t.id)
      ORDER BY t.booking_date DESC`,
-    [wish.entity_id, createdDate]
+    [wish.entity_id, createdDate, asOfDate]
   );
 
   const distinctiveTokens = wish.name_key
@@ -836,13 +905,12 @@ function findBoughtCandidateForWish(
     if (tx.merchant_key === "apple.com/bill" || tx.merchant_key === "google play") continue;
 
     const absNative = Math.abs(tx.amount);
-    const txInWishCcy = convertToCurrency(fx, absNative, tx.currency, wish.currency, tx.booking_date);
+    const txInWishCcy = planningAmount(fx, absNative, tx.currency, wish.currency, tx.booking_date);
+    if (txInWishCcy === null) continue;
     const relDiff = Math.abs(txInWishCcy - wish.price) / Math.max(0.01, wish.price);
     if (relDiff > 0.1) continue;
 
-    const txBlob = fold(
-      `${tx.cleaned_merchant ?? ""} ${tx.merchant_name ?? ""} ${tx.description ?? ""}`
-    );
+    const txBlob = fold(`${tx.cleaned_merchant ?? ""} ${tx.merchant_name ?? ""} ${tx.description ?? ""}`);
 
     const hasDistinctiveHit =
       distinctiveTokens.length > 0 && distinctiveTokens.some((tok) => txBlob.includes(tok));
@@ -855,7 +923,8 @@ function findBoughtCandidateForWish(
     const candidate: BoughtMatchCandidate = {
       transactionId: tx.id,
       bookingDate: tx.booking_date,
-      merchant: redactSensitivePatterns(tx.cleaned_merchant ?? tx.merchant_name ?? tx.description) ?? "Unknown",
+      merchant:
+        redactSensitivePatterns(tx.cleaned_merchant ?? tx.merchant_name ?? tx.description) ?? "Unknown",
       amount: round2(absNative),
       currency: tx.currency,
       strongMatch: hasDistinctiveHit || exactMerchantKeyHit,
@@ -879,7 +948,8 @@ export interface EvaluatedWishItem {
   name: string;
   price: number;
   currency: string;
-  priceBase: number;
+  priceBase: number | null;
+  decision?: Decision;
   priority: number;
   targetDate: string | null;
   link: string | null;
@@ -887,7 +957,7 @@ export interface EvaluatedWishItem {
   status: "saving" | "affordable" | "bought" | "cancelled";
   allocatedNowBase: number;
   coveragePct: number;
-  remainingBase: number;
+  remainingBase: number | null;
   expectedAffordableDate: string | null;
   targetMonthlyRequiredBase: number | null;
   onTrackForTargetDate: boolean | null;
@@ -916,28 +986,58 @@ export function evaluateWishlist(
   const scope = buildEntityScope(db, options.entity);
   const asOfDate =
     options.asOfDate && isValidIsoDate(options.asOfDate) ? options.asOfDate : formatLocalDate();
+  const owners = planningOwners(db, options.entity);
+  const results = owners.map((owner) =>
+    ownerWishes(db, fx, baseCurrency, {
+      ...options,
+      entity: "id:" + owner.id,
+      asOfDate,
+    })
+  );
+  if (results.length === 1) return results[0];
+  const sum = (get: (s: (typeof results)[number]["summary"]) => number) =>
+    round2(results.reduce((total, x) => total + get(x.summary), 0));
+  return {
+    securityNotice: UNTRUSTED_BANK_DATA_WARNING,
+    baseCurrency,
+    entityScope: scope.label,
+    asOfDate,
+    summary: {
+      liquidAvailableBase: sum((s) => s.liquidAvailableBase),
+      safetyBufferBase: sum((s) => s.safetyBufferBase),
+      upcomingObligationsBeforeIncomeBase: sum((s) => s.upcomingObligationsBeforeIncomeBase),
+      nextExpectedIncomeDate: null,
+      nextIncomeSource: "per_entity",
+      freeMoneyNowBase: sum((s) => s.freeMoneyNowBase),
+      maximumFreeMoneyBase: null,
+      pendingBase: sum((s) => s.pendingBase),
+      unknownCardExposureBase: sum((s) => s.unknownCardExposureBase),
+      issues: results.flatMap((x) => x.summary.issues),
+      cards: results.flatMap((x) => x.summary.cards),
+      rawMonthlySurplusBase: sum((s) => s.rawMonthlySurplusBase),
+      normalizedMonthlySurplusBase: sum((s) => s.normalizedMonthlySurplusBase),
+      excludedOneOffs: results.flatMap((x) => x.summary.excludedOneOffs),
+    },
+    byEntity: results.flatMap((x) => x.byEntity),
+    upcomingObligations: results
+      .flatMap((x) => x.upcomingObligations)
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate)),
+    items: results.flatMap((x) => x.items),
+  };
+}
+
+function ownerWishes(
+  db: BankDatabase,
+  fx: FxRateService | null,
+  baseCurrency: string,
+  options: { entity: string; asOfDate: string; includeClosed?: boolean; persist?: boolean }
+) {
+  const scope = buildEntityScope(db, options.entity);
+  const { asOfDate } = options;
   const persist = options.persist === true;
   const now = db.nowIso();
-
-  const balances = computeAvailableBalances(db, fx, baseCurrency, options.entity);
-  const safetyBufferBase = getSafetyBufferBase(db, fx, baseCurrency, options.entity, asOfDate);
-  const nextIncome = estimateNextIncomeDate(db, options.entity, asOfDate);
-  const obligations = computeUpcomingObligationsBeforeIncome(db, fx, baseCurrency, {
-    entity: options.entity,
-    asOfDate,
-    nextIncomeDate: nextIncome.nextIncomeDate,
-  });
-  const surplus = computeMonthlySurplus(db, fx, baseCurrency, {
-    entity: options.entity,
-    asOfDate,
-  });
-
-  const freeMoneyNowBase = round2(
-    Math.max(
-      0,
-      balances.liquidAvailableBase - safetyBufferBase - obligations.totalObligationsBase
-    )
-  );
+  const plan = funding(db, fx, baseCurrency, options.entity, asOfDate);
+  const { balances, safetyBufferBase, obligations, nextIncome, surplus, freeMoneyNowBase } = plan;
 
   const conds: string[] = [];
   const params: SQLInputValue[] = [];
@@ -963,12 +1063,13 @@ export function evaluateWishlist(
   );
 
   let remainingFreeMoney = freeMoneyNowBase;
+  let remainingUpper = plan.maximumFreeMoneyBase;
   let cumulativeFundingNeeded = 0;
   const monthlySurplus = surplus.normalizedMonthlySurplusBase;
   const evaluated: EvaluatedWishItem[] = [];
 
   for (const w of rows) {
-    const priceBase = convertToCurrency(fx, w.price, w.currency, baseCurrency, asOfDate);
+    const priceBase = planningAmount(fx, w.price, w.currency, baseCurrency, asOfDate);
 
     if (w.status === "bought" || w.status === "cancelled") {
       evaluated.push({
@@ -984,7 +1085,7 @@ export function evaluateWishlist(
         link: w.link,
         note: w.note,
         status: w.status,
-        allocatedNowBase: w.status === "bought" ? priceBase : 0,
+        allocatedNowBase: w.status === "bought" ? (priceBase ?? 0) : 0,
         coveragePct: w.status === "bought" ? 100 : 0,
         remainingBase: 0,
         expectedAffordableDate: null,
@@ -998,7 +1099,7 @@ export function evaluateWishlist(
     }
 
     // Check bought match conservatively
-    const boughtCandidate = findBoughtCandidateForWish(db, fx, w);
+    const boughtCandidate = findBoughtCandidateForWish(db, fx, w, asOfDate);
     let effectiveStatus: "saving" | "affordable" | "bought" = w.status;
     let boughtTxId = w.bought_transaction_id;
     let boughtAt = w.bought_at;
@@ -1030,7 +1131,7 @@ export function evaluateWishlist(
         link: w.link,
         note: w.note,
         status: "bought",
-        allocatedNowBase: priceBase,
+        allocatedNowBase: priceBase ?? 0,
         coveragePct: 100,
         remainingBase: 0,
         expectedAffordableDate: null,
@@ -1051,20 +1152,56 @@ export function evaluateWishlist(
       };
     }
 
-    // Priority waterfall allocation
+    // A missing price also prevents a reliable allocation to lower priorities.
+    if (priceBase === null) {
+      plan.issues.push({ code: "missing_fx", message: "Refresh the exchange rate for a wish." });
+      remainingFreeMoney = 0;
+      remainingUpper = null;
+      if (persist && w.status === "affordable") {
+        db.run("UPDATE wish_items SET status='saving', updated_at=? WHERE id=?", [now, w.id]);
+        resolveAlertsByRelated(db, "wish", w.id, "wish_affordable", w.entity_id);
+      }
+      evaluated.push({
+        id: w.id,
+        entityId: w.entity_id,
+        entityName: w.entity_name,
+        name: redactSensitivePatterns(w.name) ?? w.name,
+        price: w.price,
+        currency: w.currency,
+        priceBase: null,
+        priority: w.priority,
+        targetDate: w.target_date,
+        link: w.link,
+        note: w.note,
+        status: "saving",
+        decision: "needs_info",
+        allocatedNowBase: 0,
+        coveragePct: 0,
+        remainingBase: null,
+        expectedAffordableDate: null,
+        targetMonthlyRequiredBase: null,
+        onTrackForTargetDate: null,
+        boughtTransactionId: null,
+        boughtAt: null,
+        possibleBoughtMatch,
+      });
+      continue;
+    }
+    const decision = assess(priceBase, remainingFreeMoney, remainingUpper);
+    if (remainingUpper !== null) remainingUpper = Math.max(0, round2(remainingUpper - priceBase));
     const allocatedNow = round2(Math.min(remainingFreeMoney, priceBase));
     remainingFreeMoney = round2(Math.max(0, remainingFreeMoney - allocatedNow));
     const remaining = round2(Math.max(0, priceBase - allocatedNow));
     const coveragePct = priceBase > 0 ? round2((allocatedNow / priceBase) * 100) : 100;
 
     let expectedAffordableDate: string | null = null;
-    if (remaining <= 0.01) {
+    if (decision === "yes") {
       effectiveStatus = "affordable";
       expectedAffordableDate = asOfDate;
     } else {
       effectiveStatus = "saving";
       cumulativeFundingNeeded = round2(cumulativeFundingNeeded + remaining);
-      if (monthlySurplus > 0) {
+      if (decision === "no" && monthlySurplus > 0) {
         const monthsNeeded = cumulativeFundingNeeded / monthlySurplus;
         const daysNeeded = Math.ceil(monthsNeeded * 30.4375);
         expectedAffordableDate = addDaysIso(asOfDate, Math.max(1, daysNeeded));
@@ -1074,8 +1211,8 @@ export function evaluateWishlist(
     // Target date tracking
     let targetMonthlyRequiredBase: number | null = null;
     let onTrackForTargetDate: boolean | null = null;
-    if (w.target_date) {
-      if (remaining <= 0.01) {
+    if (w.target_date && decision !== "needs_info") {
+      if (decision === "yes") {
         targetMonthlyRequiredBase = 0;
         onTrackForTargetDate = true;
       } else {
@@ -1086,8 +1223,7 @@ export function evaluateWishlist(
         } else {
           const monthsToTarget = Math.max(daysToTarget / 30.4375, 1 / 30);
           targetMonthlyRequiredBase = round2(remaining / monthsToTarget);
-          onTrackForTargetDate =
-            expectedAffordableDate !== null && expectedAffordableDate <= w.target_date;
+          onTrackForTargetDate = expectedAffordableDate !== null && expectedAffordableDate <= w.target_date;
         }
       }
     }
@@ -1131,6 +1267,7 @@ export function evaluateWishlist(
       link: w.link,
       note: w.note,
       status: effectiveStatus,
+      decision,
       allocatedNowBase: allocatedNow,
       coveragePct,
       remainingBase: remaining,
@@ -1148,11 +1285,30 @@ export function evaluateWishlist(
     baseCurrency,
     entityScope: scope.label,
     asOfDate,
+    byEntity: [
+      {
+        entityId: scope.entityId!,
+        entityName: scope.label,
+        freeMoneyNowBase,
+        maximumFreeMoneyBase: plan.maximumFreeMoneyBase,
+        safetyBufferBase,
+        expectedPaydayDay: getEntityPlanningSettings(db, scope.entityId!)?.expected_payday_day ?? null,
+        windowEnd: obligations.windowEnd,
+        nextIncomeSource: nextIncome.source,
+        issues: plan.issues,
+        cards: plan.cards,
+      },
+    ],
     summary: {
+      issues: plan.issues,
+      cards: plan.cards,
+      maximumFreeMoneyBase: plan.maximumFreeMoneyBase,
+      pendingBase: plan.pendingBase,
+      unknownCardExposureBase: plan.unknownCardExposureBase,
       liquidAvailableBase: balances.liquidAvailableBase,
       safetyBufferBase,
       upcomingObligationsBeforeIncomeBase: obligations.totalObligationsBase,
-      nextExpectedIncomeDate: nextIncome.nextIncomeDate,
+      nextExpectedIncomeDate: nextIncome.source === "default_next_month" ? null : nextIncome.nextIncomeDate,
       nextIncomeSource: nextIncome.source,
       freeMoneyNowBase,
       rawMonthlySurplusBase: surplus.rawMonthlySurplusBase,
@@ -1174,11 +1330,8 @@ export function refreshWishStatuses(
   baseCurrency: string,
   asOfDate?: string
 ): void {
-  evaluateWishlist(db, fx, baseCurrency, {
-    includeClosed: false,
-    asOfDate,
-    persist: true,
-  });
+  if (!db.get("SELECT 1 FROM wish_items WHERE status IN ('saving','affordable') LIMIT 1")) return;
+  db.transaction(() => evaluateWishlist(db, fx, baseCurrency, { asOfDate, persist: true }));
 }
 
 /**
@@ -1204,40 +1357,44 @@ export function canAfford(
   const asOfDate =
     options.asOfDate && isValidIsoDate(options.asOfDate) ? options.asOfDate : formatLocalDate();
   const currency = (options.currency?.trim() || baseCurrency).toUpperCase();
-  const amountBase = convertToCurrency(fx, options.amount, currency, baseCurrency, asOfDate);
-
-  const balances = computeAvailableBalances(db, fx, baseCurrency, options.entity);
-  const safetyBufferBase = getSafetyBufferBase(db, fx, baseCurrency, options.entity, asOfDate);
-  const nextIncome = estimateNextIncomeDate(db, options.entity, asOfDate);
-  const obligations = computeUpcomingObligationsBeforeIncome(db, fx, baseCurrency, {
-    entity: options.entity,
-    asOfDate,
-    nextIncomeDate: nextIncome.nextIncomeDate,
-  });
-  const surplus = computeMonthlySurplus(db, fx, baseCurrency, {
-    entity: options.entity,
-    asOfDate,
-  });
-
-  const freeMoneyNowBase = round2(
-    Math.max(
-      0,
-      balances.liquidAvailableBase - safetyBufferBase - obligations.totalObligationsBase
-    )
-  );
-  const affordableToday = freeMoneyNowBase + 0.005 >= amountBase;
-  const shortfallBase = round2(Math.max(0, amountBase - freeMoneyNowBase));
-  const freeMoneyAfterPurchaseBase = round2(freeMoneyNowBase - amountBase);
-
+  const owners = planningOwners(db, options.entity);
+  const selected = owners.length === 1;
+  const entity = selected ? "id:" + owners[0].id : options.entity || "all";
+  const amountBase = planningAmount(fx, options.amount, currency, baseCurrency, asOfDate);
+  const plan = funding(db, fx, baseCurrency, entity, asOfDate);
+  const { balances, safetyBufferBase, nextIncome, obligations, surplus } = plan;
+  const issues: PlanningIssue[] = selected
+    ? [...plan.issues]
+    : [{ code: "select_entity", message: "Select the person or company paying for this purchase." }];
+  if (amountBase === null)
+    issues.push({ code: "missing_fx", message: "Refresh the exchange rate for the purchase currency." });
+  const freeMoneyNowBase = selected ? plan.freeMoneyNowBase : 0;
+  const maximumFreeMoneyBase = selected ? plan.maximumFreeMoneyBase : null;
+  const decision = assess(amountBase, freeMoneyNowBase, maximumFreeMoneyBase);
+  const affordableToday = decision === "yes";
+  const shortfallBase =
+    amountBase === null || decision === "needs_info"
+      ? null
+      : round2(Math.max(0, amountBase - freeMoneyNowBase));
+  const freeMoneyAfterPurchaseBase =
+    amountBase === null || decision === "needs_info" ? null : round2(freeMoneyNowBase - amountBase);
   let expectedAffordableDate: string | null = affordableToday ? asOfDate : null;
   let monthsUntilAffordable: number | null = affordableToday ? 0 : null;
-
-  if (!affordableToday && surplus.normalizedMonthlySurplusBase > 0) {
+  if (decision === "no" && shortfallBase !== null && surplus.normalizedMonthlySurplusBase > 0) {
     monthsUntilAffordable = round2(shortfallBase / surplus.normalizedMonthlySurplusBase);
-    const daysNeeded = Math.ceil(monthsUntilAffordable * 30.4375);
-    expectedAffordableDate = addDaysIso(asOfDate, Math.max(1, daysNeeded));
+    expectedAffordableDate = addDaysIso(asOfDate, Math.max(1, Math.ceil(monthsUntilAffordable * 30.4375)));
   }
-
+  const reason =
+    decision === "needs_info"
+      ? (issues.find((i) => i.code !== "unknown_payday" && i.code !== "card_statement")?.message ??
+        "What is the outstanding payment for this cycle and when is it due?")
+      : affordableToday
+        ? plan.unknownCardExposureBase > 0
+          ? "The purchase fits even if the full outstanding card balance falls due."
+          : "The purchase leaves the reserve and upcoming payments covered."
+        : plan.unknownCardExposureBase > 0
+          ? "The purchase exceeds available cash even without an extra card payment."
+          : "The purchase would leave too little for the reserve and upcoming payments.";
   return {
     securityNotice: UNTRUSTED_BANK_DATA_WARNING,
     baseCurrency,
@@ -1245,6 +1402,10 @@ export function canAfford(
     requestedAmount: round2(options.amount),
     requestedCurrency: currency,
     requestedAmountBase: amountBase,
+    decision,
+    reason,
+    maximumFreeMoneyBase,
+    issues: decision === "needs_info" ? issues : issues.filter((i) => i.code !== "card_statement"),
     canAffordToday: affordableToday,
     shortfallBase,
     freeMoneyNowBase,
@@ -1252,10 +1413,19 @@ export function canAfford(
     expectedAffordableDate,
     monthsUntilAffordable,
     breakdown: {
+      entityId: selected ? owners[0].id : null,
+      scope: selected ? "single" : "summary_only",
       liquidAvailableBase: balances.liquidAvailableBase,
       savingsReserveBase: balances.savingsBase,
+      nextIncomeSource: nextIncome.source,
+      pendingBase: plan.pendingBase,
+      overdraftBase: balances.overdraftBase,
+      cardDebtBase: balances.cardDebtBase,
+      cards: plan.cards,
+      unknownCardExposureBase: plan.unknownCardExposureBase,
+      balancesAsOf: plan.accounts.map((a) => ({ accountId: a.accountId, updatedAt: a.updatedAt })),
       safetyBufferBase,
-      nextExpectedIncomeDate: nextIncome.nextIncomeDate,
+      nextExpectedIncomeDate: nextIncome.source === "default_next_month" ? null : nextIncome.nextIncomeDate,
       obligationsWindowStart: obligations.windowStart,
       obligationsWindowEnd: obligations.windowEnd,
       upcomingObligationsBeforeIncomeBase: obligations.totalObligationsBase,

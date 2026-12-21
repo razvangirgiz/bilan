@@ -14,6 +14,7 @@ import {
   lastDayOfMonth,
   listCompleteCalendarMonths,
 } from "../utils/dates.js";
+import { availableAmount, cashAccount } from "./planning.js";
 import { listDebts } from "./debts.js";
 import { buildEntityScope, DEFAULT_ENTITY_ID } from "./entities.js";
 import { getSpendingPatterns } from "./patterns.js";
@@ -173,7 +174,8 @@ export function computeAvailableBalances(
   db: BankDatabase,
   fx: FxRateService | null,
   baseCurrency: string,
-  entity?: string
+  entity?: string,
+  asOfDate?: string
 ): {
   liquidAvailableBase: number;
   savingsBase: number;
@@ -198,7 +200,7 @@ export function computeAvailableBalances(
   let cards: number | null = 0;
   let overdrafts: number | null = 0;
   const convert = (amount: number, currency: string) => fx
-    ? fx.tryConvert(amount, currency, baseCurrency).amount
+    ? fx.tryConvert(amount, currency, baseCurrency, asOfDate).amount
     : currency.toUpperCase() === baseCurrency.toUpperCase() ? amount : null;
 
   for (const acc of accounts) {
@@ -214,20 +216,12 @@ export function computeAvailableBalances(
       }
       continue;
     }
-    const available = acc.available_balance ?? acc.balance;
-    const nativeBal = creditLine ? Math.min(available, acc.balance) : available;
+    const nativeBal = availableAmount(acc);
     if (!Number.isFinite(nativeBal) || nativeBal <= 0) continue;
 
     const baseBal = convert(nativeBal, acc.currency) ?? 0;
 
-    const isExplicitLiquid = acc.include_in_available_cash === 1;
-    const isDefaultLiquid =
-      acc.include_in_available_cash === null &&
-      (acc.account_type === "checking" ||
-        acc.account_type === "pocket" ||
-        acc.account_type === "cash");
-
-    if (isExplicitLiquid || isDefaultLiquid) {
+    if (cashAccount(acc)) {
       liquid += baseBal;
     } else if (acc.account_type === "savings") {
       // Excluded from liquid cash explicitly, still counts in savings reserve
