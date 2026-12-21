@@ -600,6 +600,33 @@ export class BankDatabase {
             );
         `);
 
+        // A legacy review client could confirm a scored plan without setting
+        // the marker. With just two payments the score is at most 65 (below
+        // auto-activation). A resolved alert alone is ambiguous for longer runs.
+        this.db.exec(`
+          UPDATE subscriptions SET detection_reason='user_confirmed'
+          WHERE source='detected' AND status='active' AND cadence='monthly'
+            AND detection_reason='scored_recurring'
+            AND EXISTS (
+              SELECT 1 FROM financial_alerts f
+              WHERE f.entity_id=subscriptions.entity_id AND f.related_type='subscription'
+                AND f.related_id=subscriptions.id AND f.dedup_key='sub:new:'||subscriptions.id
+                AND f.kind='new_subscription' AND f.severity='action_required'
+                AND f.status='resolved' AND julianday(f.resolved_at)>julianday(f.created_at)
+            )
+            AND EXISTS (
+              SELECT 1 FROM subscription_transactions st JOIN transactions t ON t.id=st.transaction_id
+              JOIN accounts a ON a.id=t.account_id
+              WHERE st.subscription_id=subscriptions.id
+              GROUP BY st.subscription_id
+              HAVING COUNT(*)=2 AND MIN(st.charge_date)=subscriptions.first_seen_date
+                AND MAX(st.charge_date)=subscriptions.last_charge_date
+                AND SUM(t.account_id=subscriptions.account_id AND a.entity_id=subscriptions.entity_id
+                  AND t.status='booked' AND t.amount<0 AND t.is_internal_transfer=0
+                  AND t.merchant_key=subscriptions.merchant_key)=2
+            );
+        `);
+
         // Atomically rebuild Single-Truth v_transaction_lines view inside the migration transaction
         this.db.exec(`
           DROP VIEW IF EXISTS v_transaction_lines;

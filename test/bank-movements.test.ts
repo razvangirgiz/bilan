@@ -23,7 +23,7 @@ import {
 import { getSurvivalView } from "../src/engine/survival.js";
 import { listUnmarkedTransfers, markTransaction } from "../src/engine/marking.js";
 import { buildWeeklyBriefingPayload } from "../src/engine/briefing.js";
-import { refreshSubscriptions } from "../src/engine/subscriptions.js";
+import { listSubscriptions, refreshSubscriptions } from "../src/engine/subscriptions.js";
 import { saveParty } from "../src/engine/destinations.js";
 import { computeRefundAttribution } from "../src/engine/refunds.js";
 import { partyFromBank } from "../src/providers/party.js";
@@ -271,6 +271,50 @@ it("preserves reactivated monthly plans from before the confirmation marker with
     db.all<{ id: string }>("SELECT id FROM subscriptions WHERE detection_reason='user_confirmed'").map(s => s.id),
     ["rolled"]
   );
+  db.close();
+});
+
+it("keeps a legacy two-charge confirmation without promoting pending, unreviewed or auto-scored plans", t => {
+  const dir = mkdtempSync(join(tmpdir(), "bilan-confirmed-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "test.db");
+  const { db: old, tx } = fixture(path);
+  const asOfDate = "2026-12-12";
+  for (const id of ["confirmed", "unresolved", "netflix", "pending", "mismatch", "info"]) {
+    for (const month of id === "netflix" ? ["10", "11", "12"] : ["11", "12"]) {
+      tx(id + month, "main", -15, id, "Monthly plan", "2026-" + month + "-10");
+    }
+  }
+  refreshSubscriptions(old, new FxRateService(old, false), "GBP", { asOfDate });
+  assert.equal(old.all("SELECT id FROM subscriptions").length, 6);
+  // An older review client set active and resolved the request without
+  // changing the detection reason. A later sync can also resolve requests.
+  old.db.exec(`
+    UPDATE subscriptions SET status='active', updated_at=datetime(created_at, '+1 minute')
+      WHERE merchant_key!='pending';
+    UPDATE financial_alerts SET status='resolved', severity='action_required',
+      resolved_at=datetime(created_at, '+1 minute')
+      WHERE kind='new_subscription' AND related_id IN (
+        SELECT id FROM subscriptions WHERE merchant_key!='unresolved'
+      );
+    UPDATE financial_alerts SET severity='info'
+      WHERE related_id IN (SELECT id FROM subscriptions WHERE merchant_key='info');
+    UPDATE transactions SET account_id='flex' WHERE id='mismatch11';
+    PRAGMA user_version=6;
+  `);
+  old.close();
+  const db = new BankDatabase(path);
+  const fx = new FxRateService(db, false);
+  const confirmed = () => db.all<{ merchant_key: string }>(
+    "SELECT merchant_key FROM subscriptions WHERE detection_reason='user_confirmed'"
+  ).map(row => row.merchant_key);
+  assert.deepEqual(confirmed(), ["confirmed"]);
+  const active = () => listSubscriptions(db, fx, "GBP", { asOfDate, status: "active" })
+    .subscriptions.map(s => s.merchantKey).sort();
+  assert.deepEqual(active(), ["confirmed", "netflix"]);
+  refreshSubscriptions(db, fx, "GBP", { asOfDate });
+  assert.deepEqual(active(), ["confirmed", "netflix"]);
+  assert.deepEqual(confirmed(), ["confirmed"]);
   db.close();
 });
 
