@@ -25,7 +25,7 @@ Connect EU/EEA bank accounts for free via **Enable Banking (PSD2, Restricted Mod
 Requires **Node.js 22.13+** (uses built-in `node:sqlite`, zero native builds).
 
 ```bash
-npm install -g https://github.com/razvangirgiz/bilan/releases/download/v0.4.0/bilan-mcp-0.4.0.tgz
+npm install -g https://github.com/razvangirgiz/bilan/releases/download/v0.5.0/bilan-mcp-0.5.0.tgz
 bilan setup
 ```
 
@@ -35,9 +35,9 @@ SQLite default to `~/.bilan` or `BILAN_HOME`. Back up this directory before upgr
 
 Run `bilan setup` to open the local app at `http://127.0.0.1:8788`. The website has a separate [interactive demo](https://razvangirgiz.github.io/bilan/#demo) in Romanian and English with fictional data.
 
-### Working with the app from this branch
+### Using the app
 
-Run `npm ci` and `npm run setup` from the checkout. The GitHub archive above contains the last published version.
+To run from source, use `npm ci` and `npm run setup` from the checkout.
 
 1. Choose **Connect a bank** to set up read-only access with your own Enable Banking key. You can also choose **Import a statement**, pick a destination, preview the rows and confirm the import. Supported formats include CSV, TSV and selected PDF layouts.
 2. **Overview** opens on subsequent visits. Choose a workspace at the top. Select a balance to see that account’s activity or a recent payment to edit its category, tags and notes. The eye hides amounts on Overview.
@@ -232,7 +232,7 @@ remain missing. `needsInfoCount` counts saved forecasts requiring clarification.
 
 To connect cloud or external agents (Hark, Grokbot, ChatGPT, Claude web, OpenClaw, n8n, LangChain, custom apps):
 
-1. Open **3. AI apps -> Remote & cloud agents** in `bilan setup` (or run `bilan gateway --tunnel`).
+1. Open **AI apps → Cloud & remote** in `bilan setup` (or run `bilan gateway --tunnel`).
 2. Click **New API key**, choose **Read-only** (recommended) and optionally lock the key to a single entity (e.g. `Personal` or `UK Ltd`).
 3. Click **Start HTTPS tunnel** (uses `cloudflared` on isolated port `8789`, never exposing the Setup UI on `8788` or `.pem` keys).
 4. Paste the `/mcp` URL (or `/sse` for legacy SSE clients) and `Authorization: Bearer bilan_sk_...` header into your agent:
