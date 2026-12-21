@@ -713,16 +713,20 @@ export class BankDatabase {
 
     // Recover any stale sync_runs stuck in 'running' for > 30 minutes (only acquire write lock if needed)
     const staleCutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    const stale = `status = 'running' AND started_at < ? AND NOT EXISTS (
+      SELECT 1 FROM sync_locks l WHERE l.connection_id = sync_runs.connection_id
+        AND l.acquired_at <= sync_runs.started_at AND l.expires_at > ?
+    )`;
     const hasStale = this.get<{ one: number }>(
-      `SELECT 1 AS one FROM sync_runs WHERE status = 'running' AND started_at < ? LIMIT 1`,
-      [staleCutoff]
+      `SELECT 1 AS one FROM sync_runs WHERE ${stale} LIMIT 1`,
+      [staleCutoff, now]
     );
     if (hasStale) {
       this.run(
         `UPDATE sync_runs
          SET status = 'error', finished_at = ?, error_message = COALESCE(error_message, 'Interrupted (stale running state recovered)')
-         WHERE status = 'running' AND started_at < ?`,
-        [now, staleCutoff]
+         WHERE ${stale}`,
+        [now, staleCutoff, now]
       );
     }
   }

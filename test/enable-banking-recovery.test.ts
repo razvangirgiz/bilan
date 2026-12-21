@@ -1,0 +1,245 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { loadConfig } from "../src/config.js";
+import { BankDatabase, type ConnectionRow } from "../src/db/database.js";
+import { SyncService } from "../src/engine/sync.js";
+import { FxRateService } from "../src/fx/rates.js";
+import { EnableBankingProvider } from "../src/providers/enable-banking.js";
+import { addDaysLocal } from "../src/utils/dates.js";
+
+function bank(timeoutMs?:number) {
+  const cfg = {appId:"test", privateKeyPath:"unused", redirectUri:"http://localhost",
+    apiBaseUrl:"https://bank.invalid", timeoutMs};
+  const provider = new EnableBankingProvider(cfg);
+  provider.createJwt = () => "synthetic";
+  return provider;
+}
+
+it("reads a bounded per-attempt timeout and falls back safely on invalid config",()=>{
+  const homeDir = mkdtempSync(join(tmpdir(),"bilan-config-"));
+  try {
+    for(const [raw,want] of [["75000",75000],["0",60000],["oops",60000],["10000000000",60000]]) {
+      writeFileSync(join(homeDir,".env"),"BILAN_ENABLE_BANKING_TIMEOUT_MS="+raw);
+      const cfg = loadConfig({homeDir},{preferFileOverEnv:true});
+      assert.equal(cfg.enableBanking.timeoutMs,want);
+    }
+  } finally { rmSync(homeDir,{recursive:true,force:true}); }
+});
+
+it("retries a GET with a fresh signal on timeout and a gateway error, then succeeds",async t=>{
+  const provider=bank(75);
+  const signals: AbortSignal[] = [];
+  t.mock.method(globalThis,"fetch",async (_url:string, init:RequestInit)=>{
+    signals.push(init.signal!);
+    if(signals.length===1) throw new DOMException("timeout","TimeoutError");
+    if(signals.length===2) return new Response("",{status:502});
+    return Response.json({session_id:"ok"});
+  });
+  assert.equal((await provider.getSession("synthetic")).session_id,"ok");
+  assert.equal(new Set(signals).size,3);
+  assert.ok(signals[0].aborted);
+});
+
+it("bounds retries, avoids replaying consent requests and omits account identifiers from errors",async t=>{
+  const provider=bank();
+  let status=504, calls=0;
+  t.mock.method(globalThis,"fetch",async ()=>{
+    calls++;
+    return new Response("sensitive-response",{status});
+  });
+  await assert.rejects(provider.getSession("sensitive-id"), e=>String(e).includes("504") && !String(e).includes("sensitive"));
+  assert.equal(calls,3);
+  calls=0;
+  await assert.rejects(provider.exchangeCode("fixture"),/504/);
+  assert.equal(calls,1);
+  for (status of [400,401,403,429]) {
+    calls=0;
+    await assert.rejects(provider.getSession("fixture"),new RegExp(String(status)));
+    assert.equal(calls,1);
+  }
+});
+
+function setup() {
+  const db=new BankDatabase(":memory:");
+  const provider=bank();
+  const sync=new SyncService(db,new FxRateService(db,false),
+    loadConfig({dbPath:":memory:",baseCurrency:"RON",minSyncIntervalMinutes:0}),[provider]);
+  const conn=sync.saveEnableBankingConnection({sessionId:"fixture",bankName:"Test",country:"RO",
+    validUntil:new Date(Date.now()+864000000).toISOString(),rawAccounts:[]});
+  const getConn=()=>db.get<ConnectionRow>("SELECT * FROM connections WHERE id=?",[conn.id])!;
+  const date=addDaysLocal(-2);
+  const tx=(id:string)=>({transaction_id:id,booking_date:date,transaction_amount:{amount:"10",currency:"RON"},
+    credit_debit_indicator:"DBIT",creditor_name:"Spotify",status:"BOOK"});
+  const accounts=[{uid:"a",currency:"RON"},{uid:"b",currency:"RON"}];
+  const balances=[{balance_type:"CLBD",balance_amount:{amount:"100",currency:"RON"}}];
+  return {db,provider,sync,conn,getConn,date,tx,accounts,balances};
+}
+
+it("keeps complete pages and the next account, avoids pending cleanup, and resumes without duplicates",async()=>{
+  const {db,provider,sync,conn,getConn,date,tx,accounts,balances}=setup();
+  let fail=true;
+  const seen:string[]=[];
+  Object.assign(provider,{request:async (_method:string,path:string)=>{
+    if(path.startsWith("/sessions/")) return {accounts};
+    if(path.endsWith("/balances")) return {balances};
+    seen.push(path);
+    if(path.includes("/b/")) return {transactions:[tx("second")]};
+    if(path.includes("continuation_key=")) {
+      if(fail) throw new DOMException("timeout","TimeoutError");
+      return {transactions:[tx("later")]};
+    }
+    return {transactions:[tx("first")],continuation_key:"next"};
+  }});
+  db.run(`INSERT INTO accounts(id,connection_id,external_id,bank_name,alias,currency,created_at,updated_at)
+    VALUES('enable_banking:a',?,'a','Test','A','RON','','')`,[conn.id]);
+  db.run(`INSERT INTO transactions(id,account_id,booking_date,amount,currency,status,created_at,updated_at)
+    VALUES('pending','enable_banking:a',?,-20,'RON','pending','','')`,[date]);
+  const [result]=await sync.syncAll({force:true});
+  assert.equal(result.status,"error");
+  assert.equal(result.transactionsAdded,2);
+  assert.equal(result.accountsSynced,1);
+  assert.match(result.message!,/partial/i);
+  assert.equal(getConn().last_synced_at,null);
+  assert.ok(db.get("SELECT id FROM transactions WHERE id='pending'"));
+  assert.equal(db.all("SELECT id FROM transactions WHERE category='Subscriptions & Software'").length,2);
+  assert.equal(db.all("SELECT * FROM sync_locks").length,0);
+  const run=db.get<{transactions_added:number;accounts_synced:number}>("SELECT * FROM sync_runs")!;
+  assert.equal(run.transactions_added,2);
+  assert.equal(run.accounts_synced,1);
+  assert.equal(seen.length,3);
+  fail=false;
+  const healed=await sync.syncConnection(conn.id,{force:true});
+  assert.equal(healed.status,"success");
+  assert.equal(healed.transactionsAdded,1);
+  assert.equal(healed.accountsSynced,2);
+  assert.ok(getConn().last_synced_at);
+  assert.equal(getConn().last_error,null);
+  assert.equal(db.all("SELECT id FROM transactions").length,3);
+  assert.ok(!db.get("SELECT id FROM transactions WHERE id='pending'"));
+  assert.equal(db.all("PRAGMA foreign_key_check").length,0);
+  db.close();
+});
+
+it("continues after exhausted balance timeouts without replacing a known balance or advancing the sync date",async()=>{
+  const {db,provider,sync,conn,getConn,tx,accounts,balances}=setup();
+  let slow=false;
+  Object.assign(provider,{request:async (_method:string,path:string)=>{
+    if(path.startsWith("/sessions/")) return {accounts};
+    if(path.endsWith("/balances")) {
+      if(slow && path.includes("/a/")) throw new DOMException("timeout","TimeoutError");
+      return {balances};
+    }
+    return {transactions:slow?[tx(path.includes("/a/")?"a":"b")]:[]};
+  }});
+  assert.equal((await sync.syncConnection(conn.id,{force:true})).status,"success");
+  const prior=getConn().last_synced_at;
+  slow=true;
+  const result=await sync.syncConnection(conn.id,{force:true});
+  assert.equal(result.status,"error");
+  assert.match(result.message!,/balance/i);
+  assert.equal(result.transactionsAdded,2);
+  assert.equal(getConn().last_synced_at,prior);
+  assert.equal(db.get<{balance:number}>("SELECT balance FROM accounts WHERE external_id='a'")!.balance,100);
+  db.close();
+});
+
+it("does not mistake a repeated continuation key for complete bank history",async()=>{
+  const {db,provider,sync,conn,getConn,accounts,balances,tx}=setup();
+  Object.assign(provider,{request:async (_method:string,path:string)=>{
+    if(path.startsWith("/sessions/")) return {accounts:accounts.slice(0,1)};
+    if(path.endsWith("/balances")) return {balances};
+    return {transactions:[tx("same")],continuation_key:"repeated"};
+  }});
+  const result=await sync.syncConnection(conn.id,{force:true});
+  assert.equal(result.status,"error");
+  assert.equal(result.transactionsAdded,1);
+  assert.equal(getConn().last_synced_at,null);
+  db.close();
+});
+
+it("does not commit delayed data or overwrite a newer sync after the lock has changed owners",async()=>{
+  const {db,provider,sync,conn,getConn,accounts,balances,tx}=setup();
+  Object.assign(provider,{request:async (_method:string,path:string)=>{
+    if(path.startsWith("/sessions/")) return {accounts};
+    if(path.endsWith("/balances")) return {balances};
+    db.run("UPDATE sync_locks SET owner='newer' WHERE connection_id=?",[conn.id]);
+    db.run("UPDATE connections SET status='active',last_error=NULL WHERE id=?",[conn.id]);
+    return {transactions:[tx("late")]};
+  }});
+  const result=await sync.syncConnection(conn.id,{force:true});
+  assert.equal(result.status,"error");
+  assert.equal(db.all("SELECT id FROM transactions").length,0);
+  assert.ok(db.get("SELECT * FROM sync_locks WHERE owner='newer'"));
+  assert.equal(getConn().status,"active");
+  assert.equal(getConn().last_error,null);
+  db.close();
+});
+
+it("recognizes a live long-running lease when another reader opens the database",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"bilan-slow-"));
+  const file=join(dir,"test.db");
+  try {
+    const db=new BankDatabase(file);
+    const old=new Date(Date.now()-40*60_000).toISOString();
+    db.run("INSERT INTO sync_locks VALUES('live','owner',?,?)",[old,new Date(Date.now()+60_000).toISOString()]);
+    for(const id of ["live","dead"]) db.run("INSERT INTO sync_runs(connection_id,started_at,status) VALUES(?,?,'running')",[id,old]);
+    const reader=new BankDatabase(file);
+    assert.ok(reader.get("SELECT 1 FROM sync_runs WHERE connection_id='dead' AND status='error'"));
+    assert.ok(reader.get("SELECT 1 FROM sync_runs WHERE connection_id='live' AND status='running'"));
+    reader.close();
+    db.close();
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+});
+
+it("stops on 429 after page one, without dropping the page, retrying or contacting later accounts",async t=>{
+  const {db,sync,conn,accounts,balances,tx}=setup();
+  let requests=0;
+  t.mock.method(globalThis,"fetch",async (url:string)=>{
+    if(url.includes("/sessions/")) return Response.json({accounts});
+    if(url.endsWith("/balances")) return Response.json({balances});
+    requests++;
+    if(requests===1) return Response.json({transactions:[tx("first")],continuation_key:"sensitive-key"});
+    return new Response("sensitive-response",{status:429});
+  });
+  const result=await sync.syncConnection(conn.id,{force:true});
+  assert.equal(result.status,"error");
+  assert.equal(result.transactionsAdded,1);
+  assert.equal(requests,2);
+  assert.match(result.message!,/429/);
+  assert.ok(!JSON.stringify(result).includes("sensitive"));
+  assert.equal(db.all("SELECT * FROM sync_locks").length,0);
+  db.close();
+});
+
+it("preserves old pending rows outside the shorter period accepted by the bank",async t=>{
+  const {db,sync,conn,accounts,balances}=setup();
+  let count=0;
+  t.mock.method(globalThis,"fetch",async (url:string)=>{
+    if(url.includes("/sessions/")) return Response.json({accounts:accounts.slice(0,1)});
+    if(url.endsWith("/balances")) return Response.json({balances});
+    count++;
+    if(count===1) return new Response("WRONG_TRANSACTIONS_PERIOD",{status:400});
+    assert.ok(url.includes("date_from="+addDaysLocal(-89)));
+    return Response.json({transactions:[]});
+  });
+  db.run(`INSERT INTO accounts(id,connection_id,external_id,bank_name,alias,currency,created_at,updated_at)
+    VALUES('enable_banking:a',?,'a','Test','A','RON','','')`,[conn.id]);
+  db.run(`INSERT INTO transactions(id,account_id,booking_date,amount,currency,status,created_at,updated_at)
+    VALUES('earlier','enable_banking:a',?,-10,'RON','pending','','')`,[addDaysLocal(-110)]);
+  const result=await sync.syncConnection(conn.id,{force:true,daysBack:180});
+  assert.equal(result.status,"success");
+  assert.equal(count,2);
+  assert.ok(db.get("SELECT 1 FROM transactions WHERE id='earlier'"));
+  db.close();
+});
+
+it("does not leave a lock behind if recording the run fails",async()=>{
+  const {db,sync,conn}=setup();
+  db.db.exec("CREATE TRIGGER no_run BEFORE INSERT ON sync_runs BEGIN SELECT RAISE(ABORT,'write failed'); END;");
+  await assert.rejects(sync.syncConnection(conn.id,{force:true}),/write failed/);
+  assert.equal(db.all("SELECT * FROM sync_locks").length,0);
+  db.close();
+});

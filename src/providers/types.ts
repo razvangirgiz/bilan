@@ -55,7 +55,9 @@ export interface BankProvider {
     connection: ConnectionRow,
     account: AccountRow,
     dateFrom: string,
-    dateTo?: string
+    dateTo?: string,
+    /** Report a shorter bank-approved window before reconciling vanished pending rows. */
+    onRangeStart?: (actualFrom: string) => void
   ): Promise<NormalizedTransaction[]>;
 }
 

@@ -149,6 +149,23 @@ To connect cloud or external agents (Hark, Grokbot, ChatGPT, Claude web, OpenCla
 
 For a permanent custom domain instead of a quick tunnel URL, set `CLOUDFLARE_TUNNEL_TOKEN` (and optionally `CLOUDFLARE_TUNNEL_PUBLIC_URL`) in `.env`.
 
+## Slow banks and partial syncs
+
+Enable Banking requests time out after 60 seconds per attempt. To change
+this, set `BILAN_ENABLE_BANKING_TIMEOUT_MS` in your environment or Bilan
+`.env` file. Values must be whole milliseconds from 1 to 300000. Invalid
+values use the default. GET requests retry up to twice, after 0.5 and 1
+second, on timeouts or HTTP 502, 503 and 504. Authorization requests and
+HTTP 401, 403 and 429 responses are never automatically retried.
+
+If a bank still times out, Bilan keeps the pages it received and tries the
+remaining accounts. A partial result carries `status: "error"` and
+`partial: true` so clients can warn about gaps. The counters show saved
+transactions and complete account histories. The last successful sync time
+stays unchanged. Missing pending transactions are reconciled only within
+the date range of a complete response. Run `bilan sync` again when the bank
+recovers, using the same lookback for a custom historical import.
+
 ## Background Sync (Linux / Cron Alternative)
 
 On macOS, use **Banks -> Background auto-sync** or `bilan schedule enable 2x`. On Linux or custom setups:

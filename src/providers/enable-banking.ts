@@ -1,4 +1,6 @@
 import { partyFromBank } from "./party.js";
+import { setTimeout as delay } from "node:timers/promises";
+import { enableBankingTimeoutMs } from "../config.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import type { AccountRow, ConnectionRow } from "../db/database.js";
@@ -16,6 +18,7 @@ export interface EnableBankingConfig {
   privateKeyPath: string;
   redirectUri: string;
   apiBaseUrl: string;
+  timeoutMs?: number;
 }
 
 interface EbAspsp {
@@ -256,6 +259,23 @@ class EnableBankingHttpError extends Error {
   }
 }
 
+function transientReadError(error: unknown): boolean {
+  return (error instanceof Error && error.name === "TimeoutError") ||
+    (error instanceof EnableBankingHttpError && [502, 503, 504].includes(error.status));
+}
+
+export class IncompleteBalances extends Error {
+  constructor(readonly accounts: NormalizedAccount[], readonly missing: number) {
+    super(`${missing} balance request(s) failed after retries`);
+  }
+}
+
+export class IncompleteTransactions extends Error {
+  constructor(readonly transactions: NormalizedTransaction[], message: string, readonly canContinue = true) {
+    super(message);
+  }
+}
+
 export interface EnableBankingAppInfo {
   name: string;
   description?: string;
@@ -333,27 +353,36 @@ export class EnableBankingProvider implements BankProvider {
     endpoint: string,
     body?: unknown
   ): Promise<T> {
-    const token = this.createJwt();
     const url = `${this.cfg.apiBaseUrl.replace(/\/$/, "")}${endpoint}`;
-    const response = await fetch(url, {
-      method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(20000),
-    });
-
-    const text = await response.text();
-    if (!response.ok) {
-      throw new EnableBankingHttpError(
-        response.status,
-        `Enable Banking API error (${response.status} ${method} ${endpoint}): ${text.slice(0, 400)}`
-      );
+    const timeout = enableBankingTimeoutMs(this.cfg.timeoutMs);
+    for (let attempt = 0; ; attempt++) {
+      const signal = AbortSignal.timeout(timeout);
+      try {
+        const response = await fetch(url, {
+          method,
+          headers: {
+            Authorization: `Bearer ${this.createJwt()}`,
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+          signal,
+        });
+        if (!response.ok) {
+          // Endpoint paths, continuation keys and error bodies can contain bank identifiers.
+          const text = await response.text().catch(() => "");
+          const period = response.status === 400 && text.includes("WRONG_TRANSACTIONS_PERIOD") ? " WRONG_TRANSACTIONS_PERIOD" : "";
+          throw new EnableBankingHttpError(response.status,
+            `Enable Banking API error (${response.status} ${method})${period}`);
+        }
+        const text = await response.text();
+        return text ? (JSON.parse(text) as T) : ({} as T);
+      } catch (error) {
+        const cause = signal.aborted && !(error instanceof EnableBankingHttpError) ? signal.reason : error;
+        if (method !== "GET" || attempt >= 2 || !transientReadError(cause)) throw cause;
+        await delay(500 * 2 ** attempt);
+      }
     }
-    return text ? (JSON.parse(text) as T) : ({} as T);
   }
 
   /**
@@ -573,9 +602,19 @@ export class EnableBankingProvider implements BankProvider {
 
     const safeBankName = sanitizeBankText(connection.bank_name, 120) ?? connection.bank_name;
     const normalized: NormalizedAccount[] = [];
+    let missingBalances = 0;
     for (const acc of ebAccounts) {
       if (!acc.uid) continue;
-      const bal = await this.fetchAccountBalance(acc.uid);
+      let bal;
+      try {
+        bal = await this.fetchAccountBalance(acc.uid);
+      } catch (error) {
+        if (!transientReadError(error)) throw error;
+        missingBalances++;
+        // Without a currency, even identifying a reconnected account is unsafe.
+        if (!acc.currency) continue;
+        bal = { balance: null, availableBalance: null, currency: null };
+      }
       const last4 = acc.iban_last4 ?? null;
       const currency = normalizeCurrencyCode(acc.currency ?? bal.currency, "EUR");
       const extraLabel = sanitizeBankText(acc.details || acc.product, 80);
@@ -599,6 +638,7 @@ export class EnableBankingProvider implements BankProvider {
       });
     }
 
+    if (missingBalances) throw new IncompleteBalances(normalized, missingBalances);
     return normalized;
   }
 
@@ -606,7 +646,8 @@ export class EnableBankingProvider implements BankProvider {
     _connection: ConnectionRow,
     account: AccountRow,
     dateFrom: string,
-    dateTo?: string
+    dateTo?: string,
+    onRangeStart?: (actualFrom: string) => void
   ): Promise<NormalizedTransaction[]> {
     const fetchRange = async (from: string): Promise<NormalizedTransaction[]> => {
       const collected: NormalizedTransaction[] = [];
@@ -619,13 +660,20 @@ export class EnableBankingProvider implements BankProvider {
         if (dateTo) params.set("date_to", dateTo);
         if (continuationKey) params.set("continuation_key", continuationKey);
 
-        const res = await this.request<{
-          transactions?: EbTransaction[];
-          continuation_key?: string | null;
-        }>(
-          "GET",
-          `/accounts/${encodeURIComponent(account.external_id)}/transactions?${params.toString()}`
-        );
+        type Page = { transactions?: EbTransaction[]; continuation_key?: string | null };
+        let res: Page;
+        try {
+          res = await this.request<Page>(
+            "GET",
+            `/accounts/${encodeURIComponent(account.external_id)}/transactions?${params.toString()}`
+          );
+        } catch (error) {
+          const transient = transientReadError(error);
+          if (!transient && !collected.length) throw error;
+          const reason = error instanceof EnableBankingHttpError ? error.message :
+            transient ? "transaction request timed out" : "transaction request failed";
+          throw new IncompleteTransactions(collected, reason, transient);
+        }
 
         for (const tx of res.transactions ?? []) {
           const rawStatus = (tx.status ?? "").trim().toUpperCase();
@@ -696,20 +744,11 @@ export class EnableBankingProvider implements BankProvider {
 
         const nextKey = res.continuation_key?.trim();
         if (!nextKey) break;
-        if (seenKeys.has(nextKey)) {
-          process.stderr.write(
-            `[bilan] Stopped Enable Banking pagination on repeated continuation_key for ${account.id}\n`
-          );
-          break;
+        if (seenKeys.has(nextKey) || page === MAX_PAGES - 1) {
+          throw new IncompleteTransactions(collected, "incomplete transaction pagination");
         }
         seenKeys.add(nextKey);
         continuationKey = nextKey;
-
-        if (page === MAX_PAGES - 1) {
-          process.stderr.write(
-            `[bilan] Warning: reached ${MAX_PAGES}-page pagination cap for ${account.id} (from=${from}); narrow sync window if older transactions are missing.\n`
-          );
-        }
       }
 
       return collected;
@@ -720,9 +759,10 @@ export class EnableBankingProvider implements BankProvider {
     } catch (error) {
       // Some banks reject >90 days lookback with WRONG_TRANSACTIONS_PERIOD — retry with 89 days
       const msg = error instanceof Error ? error.message : String(error);
-      if (msg.includes("WRONG_TRANSACTIONS_PERIOD")) {
+      if (!(error instanceof IncompleteTransactions) && msg.includes("WRONG_TRANSACTIONS_PERIOD")) {
         const fallbackFrom = addDaysLocal(-89);
         if (fallbackFrom > dateFrom) {
+          onRangeStart?.(fallbackFrom);
           return fetchRange(fallbackFrom);
         }
       }

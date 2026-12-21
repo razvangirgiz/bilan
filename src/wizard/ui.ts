@@ -7281,7 +7281,8 @@ export function renderWizardHtml(params: {
         tbody.innerHTML = '<tr><td colspan="4" class="body-sm">No sync runs recorded yet.</td></tr>';
       } else {
         tbody.innerHTML = runs.map((r) => {
-          const badge = r.status === "success"
+          const partial = r.status === "error" && (r.errorMessage || "").startsWith("Partial sync:");
+          const badge = partial ? { cls: "warn", label: "Partial" } : r.status === "success"
             ? { cls: "ok", label: "Synced" }
             : r.status === "skipped_rate_limit"
               ? { cls: "neutral", label: "Rate guard" }
@@ -7291,7 +7292,7 @@ export function renderWizardHtml(params: {
           return '<tr' + (r.errorMessage ? ' title="' + escapeHtml(r.errorMessage) + '"' : '') + '>' +
             '<td class="title-md">' + escapeHtml(r.bankName) + '</td>' +
             '<td><span class="status-pill ' + badge.cls + '"><span class="dot ' + badge.cls + '"></span><span>' + badge.label + '</span></span></td>' +
-            '<td class="num body-sm tabular" style="color:var(--ink)">' + (r.status === "success" ? "+" + r.transactionsAdded + " tx" : "—") + '</td>' +
+            '<td class="num body-sm tabular" style="color:var(--ink)">' + (r.status === "success" || partial ? "+" + r.transactionsAdded + " tx" : "—") + '</td>' +
             '<td class="num body-sm tabular">' + escapeHtml(fmtRelative(r.startedAt)) + '</td>' +
           '</tr>';
         }).join("");
@@ -7802,7 +7803,8 @@ export function renderWizardHtml(params: {
           showToast("Nothing to sync", "Connect a bank or import a CSV first", "info");
         } else if (errors.length === list.length) {
           const msg = errors.map((r) => r.bankName + ": " + (r.message || r.status)).join(" · ");
-          showToast("Sync failed", msg.slice(0, 180), "err", 5500);
+          const partial = errors.some((r) => r.partial);
+          showToast(partial ? "Partial sync" : "Sync failed", msg.slice(0, 180), partial ? "warn" : "err", 5500);
         } else if (errors.length > 0 || skipped.length > 0) {
           const parts = [
             ok.length > 0 ? ok.length + " synced" : null,

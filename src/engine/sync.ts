@@ -8,6 +8,8 @@ import {
   type CsvColumnMapping,
 } from "../providers/csv-import.js";
 import {
+  IncompleteBalances,
+  IncompleteTransactions,
   stripSensitiveAccountMeta,
   type EbAccountObj,
 } from "../providers/enable-banking.js";
@@ -58,6 +60,7 @@ export interface SyncConnectionResult {
   transactionsUpdated: number;
   transfersDetected: number;
   rulesMatched: number;
+  partial?: boolean;
   message?: string;
 }
 
@@ -87,8 +90,8 @@ export class SyncService {
    * Acquires an atomic per-connection lock both in-process and in SQLite (`sync_locks`)
    * so overlapping MCP, Web UI, and `launchd` autosync invocations never hit the bank concurrently.
    */
-  private acquireSyncLock(connectionId: string): boolean {
-    if (this.inFlightConnections.has(connectionId)) return false;
+  private startSyncRun(connectionId: string): { lastInsertRowid: number } | null {
+    if (this.inFlightConnections.has(connectionId)) return null;
 
     const nowMs = Date.now();
     const nowIso = new Date(nowMs).toISOString();
@@ -104,13 +107,16 @@ export class SyncService {
         `SELECT owner FROM sync_locks WHERE connection_id = ?`,
         [connectionId]
       );
-      if (existing) return false;
+      if (existing) return null;
       this.db.run(
         `INSERT INTO sync_locks (connection_id, owner, acquired_at, expires_at)
          VALUES (?, ?, ?, ?)`,
         [connectionId, this.lockOwner, nowIso, expiresIso]
       );
-      return true;
+      return this.db.run(
+        `INSERT INTO sync_runs (connection_id, started_at, status) VALUES (?, ?, 'running')`,
+        [connectionId, nowIso]
+      );
     });
 
     if (acquired) {
@@ -482,6 +488,21 @@ export class SyncService {
     };
   }
 
+  private processSync(complete: boolean) {
+    const transfersDetected = detectInternalTransfers(this.db).pairsMatched;
+    syncBankCashMovements(this.db, this.fx, this.config.baseCurrency);
+    const rulesMatched = applyRules(this.db).matched;
+    // Missing pages are not evidence of cancellations or disappearing income.
+    if (complete) {
+      matchDebtPayments(this.db, this.fx);
+      refreshSubscriptions(this.db, this.fx, this.config.baseCurrency);
+      refreshWishStatuses(this.db, this.fx, this.config.baseCurrency);
+      getSpendingPatterns(this.db, this.fx, this.config.baseCurrency, { persistAlerts: true });
+      maybeGenerateWeeklyBriefing(this.db, this.fx, this.config.baseCurrency);
+    }
+    return { transfersDetected, rulesMatched };
+  }
+
   async syncAll(
     options: {
       force?: boolean;
@@ -507,7 +528,6 @@ export class SyncService {
 
     const results: SyncConnectionResult[] = [];
     const { onConnectionStart, onConnectionDone, connectionIds: _ignored, ...syncOptions } = options;
-    let anySucceeded = false;
     for (const conn of connections) {
       onConnectionStart?.(conn.bank_name);
       // Defer cross-bank transfer detection & rules until ALL connections finish syncing
@@ -516,26 +536,13 @@ export class SyncService {
         ...syncOptions,
         skipPostProcess: true,
       });
-      if (result.status === "success") anySucceeded = true;
       onConnectionDone?.(result);
       results.push(result);
     }
 
-    if (anySucceeded) {
-      const transfersDetected = detectInternalTransfers(this.db).pairsMatched;
-      syncBankCashMovements(this.db, this.fx, this.config.baseCurrency);
-      const rulesMatched = applyRules(this.db).matched;
-      matchDebtPayments(this.db, this.fx);
-      refreshSubscriptions(this.db, this.fx, this.config.baseCurrency);
-      refreshWishStatuses(this.db, this.fx, this.config.baseCurrency);
-      getSpendingPatterns(this.db, this.fx, this.config.baseCurrency, { persistAlerts: true });
-      maybeGenerateWeeklyBriefing(this.db, this.fx, this.config.baseCurrency);
-      const lastSuccess = [...results].reverse().find((r) => r.status === "success");
-      if (lastSuccess) {
-        lastSuccess.transfersDetected = transfersDetected;
-        lastSuccess.rulesMatched = rulesMatched;
-      }
-    }
+    const success = results.findLast(r => r.status === "success");
+    const processed = success ?? results.findLast(r => r.partial);
+    if (processed) Object.assign(processed, this.processSync(!!success));
 
     return results;
   }
@@ -623,7 +630,8 @@ export class SyncService {
     }
 
     // Acquire atomic cross-process sync lock so concurrent MCP/Web/launchd calls don't double-burn PSD2 quota
-    if (!this.acquireSyncLock(conn.id)) {
+    const runInsert = this.startSyncRun(conn.id);
+    if (!runInsert) {
       return {
         connectionId: conn.id,
         bankName: conn.bank_name,
@@ -637,11 +645,22 @@ export class SyncService {
       };
     }
 
-    const runInsert = this.db.run(
-      `INSERT INTO sync_runs (connection_id, started_at, status) VALUES (?, ?, 'running')`,
-      [conn.id, nowIso]
-    );
+    // A paginated GET with retries can outlive the original ten-minute lease.
+    const renewLease = () => {
+      const expires = new Date(Date.now() + SYNC_LOCK_TTL_MS).toISOString();
+      const changed = this.db.run(
+        `UPDATE sync_locks SET expires_at=? WHERE connection_id=? AND owner=?`,
+        [expires, conn.id, this.lockOwner]
+      ).changes;
+      if (!changed) throw new Error("Sync lock lost. Retry the sync.");
+    };
+    const heartbeat = setInterval(() => {
+      try { renewLease(); } catch { /* Rechecked before committing the next response. */ }
+    }, SYNC_LOCK_TTL_MS / 3).unref();
 
+    let accountsSynced = 0;
+    let savedBalance = false;
+    const incomplete: string[] = [];
     let added = 0;
     let updated = 0;
     let transfersDetected = 0;
@@ -650,8 +669,17 @@ export class SyncService {
 
     try {
       await this.fx.refreshIfNeeded();
-      const fetchedAccounts = await provider.fetchAccounts(conn);
+      let fetchedAccounts: NormalizedAccount[];
+      try {
+        fetchedAccounts = await provider.fetchAccounts(conn);
+      } catch (error) {
+        if (!(error instanceof IncompleteBalances) || !error.accounts.length) throw error;
+        incomplete.push(error.message);
+        fetchedAccounts = error.accounts;
+      }
+      renewLease();
       const upsertedAccounts = this.upsertAccounts(conn, fetchedAccounts);
+      savedBalance = fetchedAccounts.some(acc => acc.balance !== null);
 
       // Compute lookback window without silently missing gaps after >14 days offline
       let dateFrom: string;
@@ -680,40 +708,54 @@ export class SyncService {
       await this.fx.ensureHistoricalRates(dateFrom);
 
       for (const acc of upsertedAccounts) {
-        const rawTxs = await provider.fetchTransactions(conn, acc, dateFrom);
+        let actualFrom = dateFrom;
+        let rawTxs: NormalizedTransaction[];
+        let partial: IncompleteTransactions | undefined;
+        try {
+          rawTxs = await provider.fetchTransactions(conn, acc, dateFrom, undefined, from => {
+            if (from > actualFrom) actualFrom = from;
+          });
+        } catch (error) {
+          if (!(error instanceof IncompleteTransactions)) throw error;
+          partial = error;
+          rawTxs = error.transactions;
+          incomplete.push(error.message);
+        }
+        renewLease();
+        // Reconcile missing pending rows only with a complete account history.
+        // Upsert all received pages together to retain no-ID occurrence indexes.
         const res = this.upsertTransactions(acc, rawTxs, {
-          reconcilePendingFrom: dateFrom,
+          reconcilePendingFrom: partial ? undefined : actualFrom,
         });
         added += res.added;
         updated += res.updated;
+        if (!partial) accountsSynced++;
+        else if (!partial.canContinue) break;
       }
+      if (incomplete.length) throw new Error(incomplete.join(", "));
 
       if (!options.skipPostProcess) {
-        transfersDetected = detectInternalTransfers(this.db).pairsMatched;
-        syncBankCashMovements(this.db, this.fx, this.config.baseCurrency);
-        rulesMatched = applyRules(this.db).matched;
-        matchDebtPayments(this.db, this.fx);
-        refreshSubscriptions(this.db, this.fx, this.config.baseCurrency);
-        refreshWishStatuses(this.db, this.fx, this.config.baseCurrency);
-        getSpendingPatterns(this.db, this.fx, this.config.baseCurrency, { persistAlerts: true });
-        maybeGenerateWeeklyBriefing(this.db, this.fx, this.config.baseCurrency);
         postProcessed = true;
+        ({ transfersDetected, rulesMatched } = this.processSync(true));
       }
 
       const finishedIso = this.db.nowIso();
-      this.db.run(
-        `UPDATE connections
-         SET status = ?, last_synced_at = ?, last_error = NULL, updated_at = ?
-         WHERE id = ?`,
-        [nextHealthyStatus, finishedIso, finishedIso, conn.id]
-      );
-      this.db.run(
-        `UPDATE sync_runs
-         SET finished_at = ?, status = 'success', accounts_synced = ?,
-             transactions_added = ?, transactions_updated = ?
-         WHERE id = ?`,
-        [finishedIso, upsertedAccounts.length, added, updated, runInsert.lastInsertRowid]
-      );
+      this.db.transaction(() => {
+        renewLease();
+        this.db.run(
+          `UPDATE connections
+           SET status = ?, last_synced_at = ?, last_error = NULL, updated_at = ?
+           WHERE id = ?`,
+          [nextHealthyStatus, finishedIso, finishedIso, conn.id]
+        );
+        this.db.run(
+          `UPDATE sync_runs
+           SET finished_at = ?, status = 'success', accounts_synced = ?,
+               transactions_added = ?, transactions_updated = ?
+           WHERE id = ?`,
+          [finishedIso, upsertedAccounts.length, added, updated, runInsert.lastInsertRowid]
+        );
+      });
 
       return {
         connectionId: conn.id,
@@ -726,16 +768,29 @@ export class SyncService {
         rulesMatched,
       };
     } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+      const partial = savedBalance || accountsSynced > 0 || added > 0 || updated > 0;
+      const reason = error instanceof Error ? error.message : String(error);
+      const msg = partial
+        ? `Partial sync: ${accountsSynced} complete account histories, ${added} new, ${updated} updated. ${reason}`
+        : reason;
+      if (partial && !options.skipPostProcess && !postProcessed) {
+        try {
+          ({ transfersDetected, rulesMatched } = this.processSync(false));
+        } catch {
+          // Keep the original error and the actual number of committed rows.
+        }
+      }
       const finishedIso = this.db.nowIso();
       try {
         this.db.run(
-          `UPDATE connections SET status = 'error', last_error = ?, updated_at = ? WHERE id = ?`,
-          [msg.slice(0, 500), finishedIso, conn.id]
+          `UPDATE connections SET status = 'error', last_error = ?, updated_at = ? WHERE id = ?
+             AND EXISTS (SELECT 1 FROM sync_locks WHERE connection_id = connections.id AND owner = ?)`,
+          [msg.slice(0, 500), finishedIso, conn.id, this.lockOwner]
         );
         this.db.run(
-          `UPDATE sync_runs SET finished_at = ?, status = 'error', error_message = ? WHERE id = ?`,
-          [finishedIso, msg.slice(0, 500), runInsert.lastInsertRowid]
+          `UPDATE sync_runs SET finished_at = ?, status = 'error', accounts_synced = ?,
+              transactions_added = ?, transactions_updated = ?, error_message = ? WHERE id = ?`,
+          [finishedIso, accountsSynced, added, updated, msg.slice(0, 500), runInsert.lastInsertRowid]
         );
       } catch {
         // Preserve original sync error even if SQLite write failed
@@ -745,7 +800,8 @@ export class SyncService {
         connectionId: conn.id,
         bankName: conn.bank_name,
         status: "error",
-        accountsSynced: 0,
+        accountsSynced,
+        ...(partial ? { partial: true } : {}),
         transactionsAdded: added,
         transactionsUpdated: updated,
         transfersDetected,
@@ -753,21 +809,7 @@ export class SyncService {
         message: msg,
       };
     } finally {
-      // Ensure partial syncs (e.g. account 1 succeeded, account 2 failed) still run rules & transfer detection
-      if (!options.skipPostProcess && !postProcessed && (added > 0 || updated > 0)) {
-        try {
-          detectInternalTransfers(this.db);
-          syncBankCashMovements(this.db, this.fx, this.config.baseCurrency);
-          applyRules(this.db);
-          matchDebtPayments(this.db, this.fx);
-          refreshSubscriptions(this.db, this.fx, this.config.baseCurrency);
-          refreshWishStatuses(this.db, this.fx, this.config.baseCurrency);
-          getSpendingPatterns(this.db, this.fx, this.config.baseCurrency, { persistAlerts: true });
-          maybeGenerateWeeklyBriefing(this.db, this.fx, this.config.baseCurrency);
-        } catch {
-          // Best-effort post-processing
-        }
-      }
+      clearInterval(heartbeat);
       this.releaseSyncLock(conn.id);
     }
   }

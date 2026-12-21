@@ -69,6 +69,11 @@ export function parseDotEnv(envPath: string): Record<string, string> {
   return result;
 }
 
+export function enableBankingTimeoutMs(input?: string | number): number {
+  const ms = Number(input);
+  return Number.isInteger(ms) && ms > 0 && ms <= 300_000 ? ms : 60_000;
+}
+
 export interface AppConfig {
   homeDir: string;
   baseCurrency: string;
@@ -78,6 +83,7 @@ export interface AppConfig {
     privateKeyPath: string;
     redirectUri: string;
     apiBaseUrl: string;
+    timeoutMs?: number;
     configured: boolean;
   };
   /** Base URL of the bilan relay; empty turns it off. See src/wizard/relay.ts. */
@@ -132,6 +138,7 @@ export function loadConfig(
       appId,
       privateKeyPath,
       redirectUri,
+      timeoutMs: enableBankingTimeoutMs(getVar("BILAN_ENABLE_BANKING_TIMEOUT_MS")),
       apiBaseUrl:
         getVar("ENABLE_BANKING_API_URL")?.trim() ||
         "https://api.enablebanking.com",
