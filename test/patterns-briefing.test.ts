@@ -3,7 +3,7 @@ import { it } from "node:test";
 import { BankDatabase } from "../src/db/database.js";
 import { listFinancialAlerts, upsertFinancialAlert } from "../src/engine/alerts.js";
 import { getSpendingPatterns } from "../src/engine/patterns.js";
-import { buildWeeklyBriefingPayload } from "../src/engine/briefing.js";
+import { buildWeeklyBriefingPayload, getLatestWeeklyBriefing } from "../src/engine/briefing.js";
 
 function fixture() {
   const db = new BankDatabase(":memory:");
@@ -98,6 +98,23 @@ it("counts all visible alerts and separates yearly, pending and due confirmation
   assert.equal(upcomingNext7Days.pendingConfirmationCount,2);
   assert.equal(upcomingNext7Days.chargeCount,0);
   assert.equal(upcomingNext7Days.totalExpectedBase,0);
+  db.close();
+});
+
+it("keeps read-only briefing counts current without modifying the saved weekly snapshot", () => {
+  const {db,tx} = fixture();
+  tx("old","2026-12-09",-10,"Shop",null);
+  const original = getLatestWeeklyBriefing(db,null,"GBP",{...opts,persist:true,markDelivered:true});
+  assert.equal(original.sections.actionItems.uncategorizedTransactionsCount,1);
+  db.run("UPDATE transactions SET category='Food' WHERE merchant_name='Shop'");
+  upsertFinancialAlert(db,{kind:"new_subscription",title:"New",message:"New",dedupKey:"new"});
+  const before = db.get("SELECT total_changes() AS cnt");
+  const latest = getLatestWeeklyBriefing(db,null,"GBP",{...opts,persist:false});
+  assert.deepEqual(db.get("SELECT total_changes() AS cnt"),before);
+  assert.equal(latest.id,original.id);
+  assert.equal(latest.deliveredAt,original.deliveredAt);
+  assert.equal(latest.sections.actionItems.uncategorizedTransactionsCount,0);
+  assert.equal(latest.sections.actionItems.openAlertsCount,1);
   db.close();
 });
 

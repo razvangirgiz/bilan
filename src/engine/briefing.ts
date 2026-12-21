@@ -444,9 +444,6 @@ export function getLatestWeeklyBriefing(
   const markDelivered = options.markDelivered === true;
   const asOfDate =
     options.asOfDate && isValidIsoDate(options.asOfDate) ? options.asOfDate : formatLocalDate();
-  const scopeKey = resolveBriefingScopeKey(db, options.entity);
-  const weekStart = getIsoWeekStart(asOfDate);
-
   if (persist) {
     return generateWeeklyBriefing(db, fx, baseCurrency, {
       entity: options.entity,
@@ -456,24 +453,19 @@ export function getLatestWeeklyBriefing(
     });
   }
 
-  // Pure read-only path: return stored snapshot for current week if present, else compute fresh in memory (0 writes!)
-  const stored = db.get<WeeklyBriefingRow>(
-    `SELECT * FROM weekly_briefings WHERE entity_id = ? AND week_start = ?`,
-    [scopeKey, weekStart]
-  );
-  if (stored) {
-    try {
-      const parsed = JSON.parse(stored.payload_json) as WeeklyBriefingPayload;
-      parsed.id = stored.id;
-      parsed.deliveredAt = stored.delivered_at;
-      return parsed;
-    } catch {
-      // Fall through to pure recomputation
-    }
-  }
-
-  return buildWeeklyBriefingPayload(db, fx, baseCurrency, {
+  // Actions and upcoming dates can change between syncs. Preserve delivery
+  // metadata while computing the same live numbers as the writable path.
+  const payload = buildWeeklyBriefingPayload(db, fx, baseCurrency, {
     entity: options.entity,
     asOfDate,
   });
+  const stored = db.get<Pick<WeeklyBriefingRow, "id" | "delivered_at">>(
+    `SELECT id, delivered_at FROM weekly_briefings WHERE entity_id = ? AND week_start = ?`,
+    [resolveBriefingScopeKey(db, options.entity), payload.weekStart]
+  );
+  if (stored) {
+    payload.id = stored.id;
+    payload.deliveredAt = stored.delivered_at;
+  }
+  return payload;
 }
