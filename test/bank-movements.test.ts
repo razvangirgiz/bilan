@@ -245,6 +245,24 @@ it("requires transfer cues, normalized personal names on both sides and compatib
   db.close();
 });
 
+it("pairs Faster Payments with a matching Payment from segment, but not a conflicting payer or a card purchase", () => {
+  const { db, tx, get } = fixture();
+  tx("out", "main", -80, "John-Doe Smith", "Faster Payment");
+  tx("in", "revo", 80, "John Doe Smith", "John Doe Smith | Payment from John-Doe Smith");
+  db.run("UPDATE transactions SET currency='GBP' WHERE id='in'");
+  assert.equal(detectInternalTransfers(db).pairsMatched, 1);
+  assert.equal(get("out").transfer_pair_id, "in");
+  assert.equal(detectInternalTransfers(db).pairsMatched, 0);
+  db.run("UPDATE transactions SET description='John Doe Smith | Payment from Mary Jones' WHERE id='in'");
+  detectInternalTransfers(db);
+  assert.equal(get("out").is_internal_transfer, 0);
+  assert.equal(get("in").is_internal_transfer, 0);
+  db.run("UPDATE transactions SET description='Payment from John Doe Smith' WHERE id='in'");
+  db.run("UPDATE transactions SET description='Card payment' WHERE id='out'");
+  assert.equal(detectInternalTransfers(db).pairsMatched, 0);
+  db.close();
+});
+
 it("excludes card funding from income while keeping real credits and ATM fees", () => {
   const { db, tx } = fixture();
   tx("a", "revo", 60, "John Doe", "Apple Pay Top-Up by *1234");

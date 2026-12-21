@@ -85,10 +85,14 @@ function legacyMovement(debit: Leg, credit: Leg): boolean {
       debit.account_type === "checking" && credit.account_type === "checking" &&
       debit.source === "open_banking" && credit.source === "open_banking") {
     const cue = /\b(?:faster payments?|sent from revolut|transfer (?:to|from))\b/i;
+    // Enable Banking can append "| Payment from <name>" to the credit.
+    // The named payer must agree with both banks' counterparty fields.
+    const payer = credit.description?.match(/(?:^|\|)\s*payment\s+(from\s+[^|]+)/i)?.[1];
     if ((cue.test(d) || /^to\s/i.test(debit.description ?? "")) &&
-        (cue.test(c) || /^from\s/i.test(credit.description ?? "")) && (cue.test(d) || cue.test(c))) {
+        (cue.test(c) || payer || /^from\s/i.test(credit.description ?? "")) && (cue.test(d) || cue.test(c))) {
       const name = transferNameKey(debit.merchant_name, debit.description);
-      if (name && name === transferNameKey(credit.merchant_name, credit.description)) return true;
+      if (name && name === transferNameKey(credit.merchant_name, credit.description) &&
+          (!payer || name === transferNameKey(null, payer))) return true;
     }
   }
   if (/\btop[\s-]?up\b/i.test(d) && /\btop[\s-]?up\b/i.test(c)) return true;
