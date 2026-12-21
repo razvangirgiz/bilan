@@ -194,6 +194,29 @@ it("continues after exhausted balance timeouts without replacing a known balance
   db.close();
 });
 
+it("keeps a current unsplit overview read-only while still repairing missing split amounts", async () => {
+  const { db, sync, conn } = setup();
+  db.run(
+    `INSERT INTO accounts(id,connection_id,external_id,bank_name,alias,currency,created_at,updated_at)
+     VALUES('a',?,'a','Bank','Main','RON','','')`,
+    [conn.id]
+  );
+  db.db.exec(`
+    INSERT INTO transactions(id,account_id,booking_date,amount,currency,amount_base,base_currency,created_at,updated_at)
+    VALUES('paid','a','2026-01-03',-37,'RON',-37,'RON','','');
+    PRAGMA query_only=ON;
+  `);
+  assert.deepEqual(await sync.recalculateBaseAmounts("RON"), { updated: 0, missingFx: 0 });
+  db.db.exec(`
+    PRAGMA query_only=OFF;
+    INSERT INTO transaction_splits(transaction_id,category,amount,created_at,updated_at)
+    VALUES('paid','Food',-12,'',''),('paid','Other',-25,'','');
+  `);
+  await sync.recalculateBaseAmounts("RON");
+  assert.equal(db.get<{ n: number }>("SELECT SUM(amount_base) AS n FROM transaction_splits")?.n, -37);
+  db.close();
+});
+
 it("skips unchanged transaction, split and counterparty writes and counts only real changes", async () => {
   const { db, provider, sync, conn, accounts, balances, tx, date } = setup();
   let pending = true;

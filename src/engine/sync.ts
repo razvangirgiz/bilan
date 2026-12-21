@@ -223,7 +223,11 @@ export class SyncService {
       [base]
     );
     if (mismatched.length === 0) {
-      recomputeSplitBaseAmounts(this.db);
+      // Overview shares this path with sync. Avoid taking SQLite's writer
+      // lock for a ledger with no splits and no amounts to recalculate.
+      if (this.db.get("SELECT 1 FROM transaction_splits LIMIT 1")) {
+        recomputeSplitBaseAmounts(this.db);
+      }
       return { updated: 0, missingFx: 0 };
     }
 
