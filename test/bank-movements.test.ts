@@ -244,6 +244,36 @@ it("refreshes historical merchant fields and ignored plan keys on v6 upgrade wit
   db.close();
 });
 
+it("preserves reactivated monthly plans from before the confirmation marker without promoting other detections", t => {
+  const dir = mkdtempSync(join(tmpdir(), "bilan-reactivated-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "test.db");
+  const { db: old, tx } = fixture(path);
+  for (const [id, status, due] of [
+    ["rolled", "active", "2027-01-10"],
+    ["normal", "active", "2026-11-10"],
+    ["pending", "pending_confirmation", "2027-01-10"],
+    ["ignored", "ignored", "2027-01-10"],
+  ]) {
+    tx(id, "main", -15, id, "Monthly plan", "2026-10-10");
+    old.run(
+      `INSERT INTO subscriptions(id,account_id,merchant_clean,merchant_key,amount_native,currency,cadence,status,
+        source,detection_reason,last_charge_date,next_expected_date,created_at,updated_at)
+       VALUES(?,'main',?,?,15,'GBP','monthly',?,'detected','monthly_recurring','2026-10-10',?,'','')`,
+      [id, id, id, status, due]
+    );
+    old.run("INSERT INTO subscription_transactions VALUES(?,?,15,'2026-10-10')", [id, id]);
+  }
+  old.db.exec("PRAGMA user_version=6");
+  old.close();
+  const db = new BankDatabase(path);
+  assert.deepEqual(
+    db.all<{ id: string }>("SELECT id FROM subscriptions WHERE detection_reason='user_confirmed'").map(s => s.id),
+    ["rolled"]
+  );
+  db.close();
+});
+
 it("uses the bank reference to distinguish two same-amount pocket movements, and abstains on conflicts", () => {
   const { db, tx, get } = fixture();
   const ref = "4ac06169-4f20-4da6-a044-121a5cb84206";

@@ -583,6 +583,23 @@ export class BankDatabase {
 
         this.refreshImportedMerchants();
 
+        // Before user_confirmed existed, only reactivation advanced a monthly
+        // plan's reminder by multiple cycles without a new charge. Preserve
+        // that choice when the original charge still backs the plan.
+        this.db.exec(`
+          UPDATE subscriptions SET detection_reason='user_confirmed'
+          WHERE source='detected' AND status='active' AND cadence='monthly'
+            AND detection_reason='monthly_recurring'
+            AND julianday(next_expected_date) - julianday(last_charge_date) >= 56
+            AND EXISTS (
+              SELECT 1 FROM subscription_transactions st JOIN transactions t ON t.id=st.transaction_id
+              JOIN accounts a ON a.id=t.account_id
+              WHERE st.subscription_id=subscriptions.id AND st.charge_date=subscriptions.last_charge_date
+                AND t.account_id=subscriptions.account_id AND a.entity_id=subscriptions.entity_id
+                AND t.is_internal_transfer=0 AND t.status='booked'
+            );
+        `);
+
         // Atomically rebuild Single-Truth v_transaction_lines view inside the migration transaction
         this.db.exec(`
           DROP VIEW IF EXISTS v_transaction_lines;
