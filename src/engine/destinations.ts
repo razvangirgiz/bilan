@@ -10,10 +10,13 @@ export function saveParty(db: BankDatabase, id: string, party?: Party) {
   const conflict = prev?.conflict || party.conflict ||
     (prev?.fingerprint && party.fingerprint && prev.fingerprint !== party.fingerprint) ||
     (prev?.bank && party.bank && prev.bank !== party.bank);
+  const bank = conflict ? null : party.bank ?? prev?.bank ?? null;
+  const last4 = conflict ? null : party.last4 ?? prev?.last4 ?? null;
+  const fingerprint = conflict ? null : party.fingerprint ?? prev?.fingerprint ?? null;
+  if (prev && prev.bank === bank && prev.last4 === last4 && prev.fingerprint === fingerprint &&
+      Boolean(prev.conflict) === Boolean(conflict)) return;
   db.run(`INSERT OR REPLACE INTO transfer_parties(tx,bank,last4,fingerprint,conflict)
-          VALUES(?,?,?,?,?)`, [id, conflict ? null : party.bank ?? prev?.bank ?? null,
-    conflict ? null : party.last4 ?? prev?.last4 ?? null,
-    conflict ? null : party.fingerprint ?? prev?.fingerprint ?? null, conflict ? 1 : 0]);
+          VALUES(?,?,?,?,?)`, [id, bank, last4, fingerprint, conflict ? 1 : 0]);
 }
 
 // Only modify our own flags. Never overwrite manual decisions, splits, or paired legs.

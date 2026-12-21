@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { AppConfig } from "../config.js";
-import type { AccountRow, BankDatabase, ConnectionRow } from "../db/database.js";
+import type { AccountRow, BankDatabase, ConnectionRow, TransactionRow } from "../db/database.js";
 import type { FxRateService } from "../fx/rates.js";
 import {
   parseTransactionsCsv,
@@ -1321,17 +1321,6 @@ export class SyncService {
       updated++;
     };
 
-    type ExistingTxBrief = {
-      id: string;
-      amount: number;
-      status: string;
-      merchant_name: string | null;
-      description: string | null;
-      is_internal_transfer: number;
-      user_locked: number;
-      source: string;
-    };
-
     this.db.transaction(() => {
       // Pre-compute normalized inputs and resolve direct matches (Lookups 1-3) + 2-pass fuzzy reverse dedup
       const prepared = sorted.map((tx) => {
@@ -1417,26 +1406,21 @@ export class SyncService {
         // (2) ob_deterministic_id = computedId (for previously upgraded CSV/PDF rows!)
         // (3) account_id + external_id + amount check (prevents wire+fee reference collisions)
         // (4) pre-resolved 2-pass fuzzy 1-to-1 reverse-dedup against source IN ('csv', 'pdf')
-        let existing = this.db.get<ExistingTxBrief>(
-          `SELECT id, amount, status, merchant_name, description, is_internal_transfer, user_locked, source
-           FROM transactions
-           WHERE id = ?`,
+        let existing = this.db.get<TransactionRow>(
+          `SELECT * FROM transactions WHERE id = ?`,
           [computedId]
         );
 
         if (!existing && !isCsvAccount) {
-          existing = this.db.get<ExistingTxBrief>(
-            `SELECT id, amount, status, merchant_name, description, is_internal_transfer, user_locked, source
-             FROM transactions
-             WHERE account_id = ? AND ob_deterministic_id = ?`,
+          existing = this.db.get<TransactionRow>(
+            `SELECT * FROM transactions WHERE account_id = ? AND ob_deterministic_id = ?`,
             [account.id, computedId]
           );
         }
 
         if (!existing && !isCsvAccount && normalizedTx.externalId?.trim()) {
-          const extCand = this.db.get<ExistingTxBrief>(
-            `SELECT id, amount, status, merchant_name, description, is_internal_transfer, user_locked, source
-             FROM transactions
+          const extCand = this.db.get<TransactionRow>(
+            `SELECT * FROM transactions
              WHERE account_id = ? AND external_id = ? AND ABS(amount - ?) <= 0.01
              LIMIT 1`,
             [account.id, normalizedTx.externalId.trim(), normalizedTx.amount]
@@ -1530,38 +1514,52 @@ export class SyncService {
             existing.status === "booked" && normalizedTx.status === "pending"
               ? "booked"
               : normalizedTx.status;
-          // Preserve manual/AI categories, notes, user_locked, and transfer flags on re-sync
+          // A pending row is still present even when it needs no UPDATE.
+          seenIdsInBatch.add(existing.id);
+          const nextPerson = existing.user_locked || existing.is_internal_transfer
+            ? existing.is_person_transfer : isPerson;
+          const currency = normalizedTx.currency.toUpperCase();
+          const amountsChanged = existing.amount !== normalizedTx.amount || existing.currency !== currency ||
+            existing.amount_base !== fxConv.amount || existing.base_currency !== this.config.baseCurrency ||
+            existing.fx_rate !== fxConv.rate;
+          if (!amountsChanged && existing.booking_date === normalizedTx.bookingDate &&
+              existing.value_date === normalizedTx.valueDate && existing.status === nextStatus &&
+              existing.merchant_name === effectiveMerchant && existing.description === effectiveDesc &&
+              existing.cleaned_merchant === normMerch.cleanedMerchant && existing.merchant_key === normMerch.merchantKey &&
+              existing.is_person_transfer === nextPerson) {
+            if (normalizedTx.status === "booked") saveParty(this.db, existing.id, normalizedTx.party);
+            continue;
+          }
           this.db.run(
             `UPDATE transactions
              SET booking_date = ?, value_date = ?, amount = ?, currency = ?,
                  amount_base = ?, base_currency = ?, fx_rate = ?,
-                 merchant_name = COALESCE(?, merchant_name),
+                 merchant_name = ?,
                  cleaned_merchant = ?,
                  merchant_key = ?,
-                 description = COALESCE(?, description),
-                 is_person_transfer = CASE WHEN user_locked = 1 THEN is_person_transfer ELSE ? END,
+                 description = ?,
+                 is_person_transfer = ?,
                  status = ?, updated_at = ?
              WHERE id = ?`,
             [
               normalizedTx.bookingDate,
               normalizedTx.valueDate,
               normalizedTx.amount,
-              normalizedTx.currency.toUpperCase(),
+              currency,
               fxConv.amount,
               this.config.baseCurrency,
               fxConv.rate,
-              normalizedTx.merchantName,
+              effectiveMerchant,
               normMerch.cleanedMerchant,
               normMerch.merchantKey,
-              normalizedTx.description,
-              isPerson,
+              effectiveDesc,
+              nextPerson,
               nextStatus,
               now,
               existing.id,
             ]
           );
-          seenIdsInBatch.add(existing.id);
-          recomputeSplitBaseAmounts(this.db, {
+          if (amountsChanged) recomputeSplitBaseAmounts(this.db, {
             transactionIds: [existing.id],
             reconcileNativeAmount: Math.abs(existing.amount - normalizedTx.amount) > 0.005,
           });

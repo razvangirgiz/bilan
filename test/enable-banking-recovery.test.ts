@@ -147,6 +147,58 @@ it("continues after exhausted balance timeouts without replacing a known balance
   db.close();
 });
 
+it("skips unchanged transaction, split and counterparty writes and counts only real changes",async()=>{
+  const {db,provider,sync,conn,accounts,balances,tx,date}=setup();
+  let pending=true;
+  let memo:string|undefined="Card payment";
+  let agent="BRDEROBU";
+  Object.assign(provider,{request:async (_method:string,path:string)=>{
+    if(path.startsWith("/sessions/")) return {accounts:accounts.slice(0,1)};
+    if(path.endsWith("/balances")) return {balances};
+    return {transactions:[
+      {...tx("paid"),remittance_information:memo,creditor_agent:{bic_fi:agent}},
+      {...tx("hold"),status:pending ? "PDNG" : "BOOK",value_date:pending ? null : date},
+    ]};
+  }});
+  const run=async()=>{
+    const r=await sync.syncConnection(conn.id,{force:true});
+    assert.equal(r.status,"success",r.message);
+    const stored=db.get<{transactions_updated:number}>("SELECT transactions_updated FROM sync_runs ORDER BY id DESC LIMIT 1")!;
+    assert.equal(stored.transactions_updated,r.transactionsUpdated);
+    return [r.transactionsAdded,r.transactionsUpdated];
+  };
+  assert.deepEqual(await run(),[2,0]);
+  db.db.exec(`
+    UPDATE transactions SET user_locked=1,category='Personal',is_person_transfer=1,categorized_by='manual',
+      updated_at='original',notes='keep' WHERE external_id='paid';
+    INSERT INTO transaction_splits(transaction_id,category,amount,amount_base,created_at,updated_at)
+      SELECT id,'Personal',amount,amount_base,'','original' FROM transactions WHERE external_id='paid';
+    CREATE TEMP TABLE writes (kind TEXT);
+    CREATE TEMP TRIGGER changed_tx AFTER UPDATE ON transactions BEGIN INSERT INTO writes VALUES('tx'); END;
+    CREATE TEMP TRIGGER changed_parties AFTER INSERT ON transfer_parties BEGIN INSERT INTO writes VALUES('party'); END;
+    CREATE TEMP TRIGGER changed_split AFTER UPDATE ON transaction_splits BEGIN INSERT INTO writes VALUES('split'); END;
+  `);
+  assert.deepEqual(await run(),[0,0]);
+  assert.equal(db.all("SELECT * FROM writes").length,0);
+  memo=undefined;
+  assert.deepEqual(await run(),[0,0]);
+  pending=false;
+  assert.deepEqual(await run(),[0,1]);
+  assert.equal(db.get<{status:string}>("SELECT status FROM transactions WHERE external_id='hold'")!.status,"booked");
+  assert.equal(db.get<{updated_at:string}>("SELECT updated_at FROM transactions WHERE external_id='paid'")!.updated_at,"original");
+  memo="New bank details";
+  assert.deepEqual(await run(),[0,1]);
+  assert.deepEqual(await run(),[0,0]);
+  const saved=db.get<{description:string;notes:string;is_person_transfer:number;category:string}>(
+    "SELECT description,notes,is_person_transfer,category FROM transactions WHERE external_id='paid'")!;
+  assert.deepEqual([saved.description,saved.notes,saved.is_person_transfer,saved.category],[memo,"keep",1,"Personal"]);
+  assert.equal(db.all("SELECT * FROM writes WHERE kind='tx'").length,2);
+  agent="INGBROBU";
+  await run();
+  assert.equal(db.get<{conflict:number}>("SELECT conflict FROM transfer_parties")!.conflict,1);
+  db.close();
+});
+
 it("does not mistake a repeated continuation key for complete bank history",async()=>{
   const {db,provider,sync,conn,getConn,accounts,balances,tx}=setup();
   Object.assign(provider,{request:async (_method:string,path:string)=>{
@@ -198,6 +250,8 @@ it("returns payments to the personal transfer queue when a resync breaks a cross
   assert.ok(first.every(r=>r.status==="success"));
   assert.equal(db.all("SELECT id FROM transactions WHERE is_internal_transfer=1").length,2);
   assert.equal(listUnmarkedTransfers(db,{}).totalUnmarked,0);
+  const repeated=await sync.syncAll({force:true});
+  assert.ok(repeated.every(r=>r.status==="success" && r.transactionsUpdated===0));
   amount="15";
   const corrected=await sync.syncAll({force:true});
   assert.ok(corrected.every(r=>r.status==="success"));
