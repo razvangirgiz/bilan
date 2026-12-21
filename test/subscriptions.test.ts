@@ -902,6 +902,67 @@ describe("Subscription evidence and continuity across billing changes", () => {
     db.close();
   });
 
+  it("finds a card switch that was imported after a monthly reminder rolled forward", () => {
+    const { db, pay, sync, list } = fixture();
+    pay("Vodafone", "2026-09-10", 10);
+    pay("Vodafone", "2026-10-10", 10);
+    sync("2026-11-25");
+    const id = list()[0].id;
+    reviewSubscription(db, { id, action: "reactivate", note: "Keep" });
+    // Reactivation advances the reminder past the missing bank statement.
+    db.run("UPDATE subscriptions SET next_expected_date='2027-01-10' WHERE id=?", [id]);
+    pay("Vodafone", "2026-11-30", 42, "acc_ron");
+    assert.equal(sync().cardSwitches, 1);
+    assert.equal(sync().cardSwitches, 0);
+    assert.deepEqual(list().map(s => [s.id, s.status, s.userNote, s.occurrences, s.currency, s.nextExpectedDate]),
+      [[id, "active", "Keep", 3, "RON", "2026-12-30"]]);
+    db.close();
+  });
+
+  it("attaches a final payment on another card on the first import even with unrelated older charges", () => {
+    const { db, pay, sync, list } = fixture();
+    pay("Vodafone", "2026-02-01", 2, "acc_ron_2");
+    pay("Vodafone", "2026-09-10", 10);
+    pay("Vodafone", "2026-10-10", 10);
+    pay("Vodafone", "2026-11-30", 42, "acc_ron");
+    sync();
+    const plans = list();
+    assert.equal(plans.length, 1);
+    assert.equal(plans[0].occurrences, 3);
+    assert.equal(plans[0].accountId, "acc_ron");
+    assert.equal(plans[0].currency, "RON");
+    assert.equal(plans[0].lastChargeDate, "2026-11-30");
+    sync();
+    assert.deepEqual(list(), plans);
+    db.close();
+  });
+
+  it("keeps the normal grace period for new payments near an advanced reminder", () => {
+    const { db, pay, sync, list } = fixture();
+    pay("Vodafone", "2026-03-10", 10);
+    pay("Vodafone", "2026-04-10", 10);
+    sync("2026-11-25");
+    const id = list()[0].id;
+    reviewSubscription(db, { id, action: "reactivate" });
+    db.run("UPDATE subscriptions SET next_expected_date='2026-12-10' WHERE id=?", [id]);
+    pay("Vodafone", "2026-12-08", 42, "acc_ron");
+    assert.equal(sync().cardSwitches, 1);
+    assert.equal(list()[0].lastChargeDate, "2026-12-08");
+    db.close();
+  });
+
+  it("uses the last card's amount and date in the initial subscription alert", () => {
+    const { db, pay, sync } = fixture();
+    pay("Vodafone", "2026-02-01", 2, "acc_ron_2");
+    for (const month of ["08", "09", "10"]) pay("Vodafone", "2026-" + month + "-10", 10);
+    pay("Vodafone", "2026-11-10", 42, "acc_ron");
+    sync("2026-11-11");
+    const [alert] = listFinancialAlerts(db, { kind: "new_subscription" });
+    assert.match(alert.message, /42\.00 RON/);
+    assert.match(alert.message, /2026-12-10/);
+    db.close();
+  });
+
   it("links alternating monthly cards on backfill and after successive switches", () => {
     const { db, pay, sync, list } = fixture();
     pay("Vodafone", "2026-07-12", 10);

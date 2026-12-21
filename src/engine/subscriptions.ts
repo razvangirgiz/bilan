@@ -1438,9 +1438,35 @@ export function refreshSubscriptions(
     // Process each charge chronologically so a later renewal on the original
     // card cannot consume the next cycle before an intervening card switch.
     const renewalHistory = indexMerchantHistory(allCandidates);
+    const plansFor = (tx: CandidateTx) =>
+      renewableSubs().filter(s => s.entity_id === tx.entity_id && s.merchant_key === tx.merchantKey);
+    const switchTarget = (tx: CandidateTx, plans: SubscriptionRow[]) => {
+      // 2C: switching cards requires one possible plan and one payment in
+      // the cycle. Do not mix parallel plans, split bills or retail visits.
+      if (plans.some(s => s.account_id === tx.account_id) || isNonSubscriptionRetailOrHousing(tx)) return;
+      const switches = plans.filter(s => {
+        if (!s.account_id || !s.last_charge_date || !s.next_expected_date) return false;
+        if (calendarDaysBetween(s.last_charge_date, tx.booking_date) < cadenceMinGapDays(s.cadence)) return false;
+        const flexible = s.cadence === "monthly" && s.merchant_key !== "apple.com/bill" &&
+          (s.source !== "detected" || s.detection_reason === "user_confirmed" || hasSubscriptionEvidence(tx));
+        // Reactivation advances the reminder, even if a statement covering
+        // the intervening cycles has yet to arrive from the new bank.
+        const expected = flexible && calendarDaysBetween(s.last_charge_date, s.next_expected_date) > 45 &&
+            tx.booking_date < addDaysIso(s.next_expected_date, -cadenceGraceDays(s.cadence))
+          ? addMonthsIso(s.last_charge_date, 1) : s.next_expected_date;
+        const diff = calendarDaysBetween(expected, tx.booking_date);
+        if (diff < -cadenceGraceDays(s.cadence)) return false;
+        if (diff > cadenceGraceDays(s.cadence) + 14 &&
+            !(flexible && nearLaterCycle(expected, tx.booking_date))) return false;
+        if (!canSwitchPrice(fx, tx, s.amount_native, s.currency, flexible)) return false;
+        return !renewalHistory(tx).some(other => other.id !== tx.id &&
+          Math.abs(calendarDaysBetween(other.booking_date, tx.booking_date)) < cadenceMinGapDays(s.cadence));
+      });
+      return switches.length === 1 ? switches[0] : undefined;
+    };
     for (const tx of getUnlinked()) {
       if (isSuppressedByIgnored(tx.entity_id, tx.merchantKey, tx.currency, tx.absAmount, tx.account_id)) continue;
-      const plans = renewableSubs().filter(s => s.entity_id === tx.entity_id && s.merchant_key === tx.merchantKey);
+      const plans = plansFor(tx);
       const eligible = plans.filter(s => !s.last_charge_date ||
         calendarDaysBetween(s.last_charge_date, tx.booking_date) >= cadenceMinGapDays(s.cadence));
       const sameCard = eligible.filter(s => (!s.account_id || s.account_id === tx.account_id) &&
@@ -1476,22 +1502,8 @@ export function refreshSubscriptions(
         }
       }
 
-      // 2C: switching cards requires one possible plan and one payment in
-      // the cycle. Do not mix parallel plans, split bills or retail visits.
-      if (plans.some(s => s.account_id === tx.account_id) || isNonSubscriptionRetailOrHousing(tx)) continue;
-      const switches = eligible.filter(s => {
-        if (!s.account_id || !s.last_charge_date || !s.next_expected_date) return false;
-        const flexible = s.cadence === "monthly" && s.merchant_key !== "apple.com/bill" &&
-          (s.source !== "detected" || s.detection_reason === "user_confirmed" || hasSubscriptionEvidence(tx));
-        const diff = calendarDaysBetween(s.next_expected_date, tx.booking_date);
-        if (diff < -cadenceGraceDays(s.cadence)) return false;
-        if (diff > cadenceGraceDays(s.cadence) + 14 &&
-            !(flexible && nearLaterCycle(s.next_expected_date, tx.booking_date))) return false;
-        if (!canSwitchPrice(fx, tx, s.amount_native, s.currency, flexible)) return false;
-        return !renewalHistory(tx).some(other => other.id !== tx.id &&
-          Math.abs(calendarDaysBetween(other.booking_date, tx.booking_date)) < cadenceMinGapDays(s.cadence));
-      });
-      if (switches.length === 1) applyRenewalMatch(switches[0], tx, { isCardSwitch: true });
+      const match = switchTarget(tx, plans);
+      if (match) applyRenewalMatch(match, tx, { isCardSwitch: true });
     }
 
     // Pass 2D (Historical Backfill): Attach older statement-imported charges (booking_date < first_seen_date)
@@ -1701,40 +1713,6 @@ export function refreshSubscriptions(
     }
 
     // -------------------------------------------------------------------------
-    // Re-evaluate historical detections and newly matched renewals. Keep
-    // low-score links for audit/recovery, but suppress them in every report.
-    const scores = scoreTrackedPlans(db, subs, allCandidates);
-    for (const sub of subs) {
-      const score = scores.get(sub.id);
-      if (score === undefined || isSubHidden(sub)) continue;
-      if (score < REVIEW_SCORE) {
-        resolveAlertsByRelated(db, "subscription", sub.id, "trial_converted", sub.entity_id);
-        resolveAlertsByRelated(db, "subscription", sub.id, "price_increase", sub.entity_id);
-        if (sub.status === "possibly_cancelled") continue;
-      }
-      const next = score >= ACTIVE_SCORE ? "active" : "pending_confirmation";
-      const changed = sub.status !== next;
-      if (changed) {
-        if (next !== "active") {
-          resolveAlertsByRelated(db, "subscription", sub.id, "renewal_reminder", sub.entity_id);
-        }
-        sub.status = next;
-        if (sub.detection_reason !== "trial_auth_conversion") sub.detection_reason = "scored_recurring";
-        db.run("UPDATE subscriptions SET status = ?, detection_reason = ?, updated_at = ? WHERE id = ?",
-          [next, sub.detection_reason, now, sub.id]);
-      }
-      if (score < REVIEW_SCORE || (changed && next === "active")) {
-        resolveAlertByDedupKey(db, "sub:new:" + sub.id, sub.entity_id);
-      } else if (changed) {
-        upsertFinancialAlert(db, {
-          entityId: sub.entity_id, kind: "new_subscription", severity: "action_required",
-          title: `Confirm ${sub.cadence} subscription: ${sub.merchant_clean}`,
-          message: "Recurring payment needs confirmation before inclusion in fixed expenses.",
-          relatedType: "subscription", relatedId: sub.id, dedupKey: "sub:new:" + sub.id,
-        });
-      }
-    }
-
     // STAGE 4: Detect new recurring subscriptions & single-occurrence annual candidates
     // -------------------------------------------------------------------------
     const existingMerchantsByEntity = new Set<string>(
@@ -1753,13 +1731,14 @@ export function refreshSubscriptions(
       allCandidates
     );
 
+    const created = new Map<SubscriptionRow, DetectedClusterResult>();
     for (const det of newlyDetected) {
       const prior = det.txs.flatMap(t => reconsider.get(t.id) ?? []);
       if (prior.length > 1) continue; // Never merge multiple old records implicitly.
       const legacy = prior[0];
       const subId = legacy?.id ?? `sub_${crypto.randomBytes(6).toString("hex")}`;
       const remDays = defaultReminderDays(det.cadence);
-      const newSub: SubscriptionRow = {
+      let newSub: SubscriptionRow = {
         id: subId,
         entity_id: det.entityId,
         account_id: det.accountId,
@@ -1799,7 +1778,7 @@ export function refreshSubscriptions(
            newSub.price_anchor_cents, newSub.first_seen_date, newSub.last_charge_date,
            newSub.next_expected_date, now, subId]
         );
-        subs.push(db.get<SubscriptionRow>("SELECT * FROM subscriptions WHERE id = ?", [subId])!);
+        newSub = db.get<SubscriptionRow>("SELECT * FROM subscriptions WHERE id = ?", [subId])!;
       } else {
         db.run(
           `INSERT INTO subscriptions (
@@ -1830,13 +1809,68 @@ export function refreshSubscriptions(
             now,
           ]
         );
-        subs.push(newSub);
         stats.newDetected++;
       }
+      subs.push(newSub);
+      created.set(newSub, det);
       for (const tx of det.txs) {
         if (!reconsider.has(tx.id)) linkTx(newSub, tx);
       }
+    }
 
+    // -------------------------------------------------------------------------
+    // A first import may reveal both an older recurring plan and a single
+    // charge on the new card. Use the same safeguards without waiting for
+    // another sync. Leave existing and parallel plans alone.
+    if (created.size) {
+      for (const tx of getUnlinked()) {
+        const plans = plansFor(tx);
+        if (plans.length !== 1 || plans[0].cadence !== "monthly" || !created.has(plans[0]) ||
+            isSuppressedByIgnored(tx.entity_id, tx.merchantKey, tx.currency, tx.absAmount, tx.account_id)) continue;
+        const match = switchTarget(tx, plans);
+        if (match) applyRenewalMatch(match, tx, { isCardSwitch: true });
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Re-evaluate historical detections and newly matched renewals. Keep
+    // low-score links for audit/recovery, but suppress them in every report.
+    const scores = scoreTrackedPlans(db, subs, allCandidates);
+    for (const sub of subs) {
+      const score = scores.get(sub.id);
+      if (score === undefined || isSubHidden(sub)) continue;
+      if (score < REVIEW_SCORE) {
+        resolveAlertsByRelated(db, "subscription", sub.id, "trial_converted", sub.entity_id);
+        resolveAlertsByRelated(db, "subscription", sub.id, "price_increase", sub.entity_id);
+        if (sub.status === "possibly_cancelled") continue;
+      }
+      const next = score >= ACTIVE_SCORE ? "active" : "pending_confirmation";
+      const changed = sub.status !== next;
+      if (changed) {
+        if (next !== "active") {
+          resolveAlertsByRelated(db, "subscription", sub.id, "renewal_reminder", sub.entity_id);
+        }
+        sub.status = next;
+        if (sub.detection_reason !== "trial_auth_conversion") sub.detection_reason = "scored_recurring";
+        db.run("UPDATE subscriptions SET status = ?, detection_reason = ?, updated_at = ? WHERE id = ?",
+          [next, sub.detection_reason, now, sub.id]);
+      }
+      if (created.has(sub)) continue;
+      if (score < REVIEW_SCORE || (changed && next === "active")) {
+        resolveAlertByDedupKey(db, "sub:new:" + sub.id, sub.entity_id);
+      } else if (changed) {
+        upsertFinancialAlert(db, {
+          entityId: sub.entity_id, kind: "new_subscription", severity: "action_required",
+          title: `Confirm ${sub.cadence} subscription: ${sub.merchant_clean}`,
+          message: "Recurring payment needs confirmation before inclusion in fixed expenses.",
+          relatedType: "subscription", relatedId: sub.id, dedupKey: "sub:new:" + sub.id,
+        });
+      }
+    }
+
+    // Announce the final card, currency and next due date after matching.
+    for (const [newSub, det] of created) {
+      if ((scores.get(newSub.id) ?? REVIEW_SCORE) < REVIEW_SCORE) continue;
       if (newSub.status === "pending_confirmation") {
         upsertFinancialAlert(db, {
           entityId: newSub.entity_id,
@@ -1886,7 +1920,7 @@ export function refreshSubscriptions(
           kind: "price_increase",
           severity: "warning",
           title: `Price increase: ${newSub.merchant_clean}`,
-          message: `${newSub.merchant_clean} increased from ${det.priceHike.previousMedian.toFixed(2)} to ${det.priceHike.newAmount.toFixed(2)} ${newSub.currency} (+${pct}%) on ${det.priceHike.chargeDate}.`,
+          message: `${newSub.merchant_clean} increased from ${det.priceHike.previousMedian.toFixed(2)} to ${det.priceHike.newAmount.toFixed(2)} ${det.currency} (+${pct}%) on ${det.priceHike.chargeDate}.`,
           relatedType: "subscription",
           relatedId: newSub.id,
           dedupKey: `sub:price_increase:${newSub.id}:${det.priceHike.txId}`,
@@ -1895,7 +1929,7 @@ export function refreshSubscriptions(
             transactionId: det.priceHike.txId,
             previousAmount: det.priceHike.previousMedian,
             newAmount: round2(det.priceHike.newAmount),
-            currency: newSub.currency,
+            currency: det.currency,
             pctIncrease: pct,
           },
         });
@@ -1903,7 +1937,6 @@ export function refreshSubscriptions(
       }
     }
 
-    // -------------------------------------------------------------------------
     // STAGE 5A: Grace transition to `possibly_cancelled`
     // -------------------------------------------------------------------------
     for (const sub of subs) {
