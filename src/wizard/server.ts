@@ -403,6 +403,24 @@ async function readJsonBody<T>(
   }
 }
 
+// Source runs from src/wizard, installed builds from dist/src/wizard.
+// Only the files named here are public. No request path is used as a file path.
+const packageRoot = new URL(import.meta.url.endsWith(".ts") ? "../../" : "../../../", import.meta.url);
+const wizardAssets = new Map<string, { url: URL; type: string }>();
+function addWizardAsset(name: string, type: string, directory = "docs/assets") {
+  wizardAssets.set("/assets/" + name, { url: new URL(directory + "/" + name, packageRoot), type });
+}
+addWizardAsset("workspace.css", "text/css", "src/wizard/web");
+addWizardAsset("navigation.js", "text/javascript", "src/wizard/web");
+addWizardAsset("statements.js", "text/javascript", "src/wizard/web");
+addWizardAsset("guilloche.svg", "image/svg+xml");
+addWizardAsset("fonts/type.css", "text/css");
+for (const family of ["bricolage-grotesque", "plus-jakarta-sans"]) {
+  for (const subset of ["latin", "latin-ext"]) {
+    addWizardAsset("fonts/" + family + "-" + subset + "-wght-normal.woff2", "font/woff2");
+  }
+}
+
 export class SetupWizardServer {
   private server: http.Server | null = null;
   private httpsCallbackServer: https.Server | null = null;
@@ -815,6 +833,19 @@ export class SetupWizardServer {
     const url = new URL(req.url ?? "/", this.baseUrl);
     const pathname = url.pathname;
 
+    const asset = wizardAssets.get(pathname);
+    if (method === "GET" && asset) {
+      const file = await fs.promises.readFile(asset.url);
+      res.writeHead(200, {
+        "Content-Type": asset.type,
+        "Cache-Control": "no-cache",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.end(file);
+      return;
+    }
+
     // 1. Serve Setup Wizard UI with per-request CSP nonce
     if (method === "GET" && (pathname === "/" || pathname === "/setup")) {
       const cspNonce = crypto.randomBytes(16).toString("base64");
@@ -834,8 +865,8 @@ export class SetupWizardServer {
         "Content-Security-Policy": [
           "default-src 'self'",
           `script-src 'nonce-${cspNonce}'`,
-          "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-          "font-src 'self' https://fonts.gstatic.com",
+          "style-src 'self' 'unsafe-inline'",
+          "font-src 'self'",
           "img-src 'self' data:",
           "connect-src 'self'",
           "object-src 'none'",
@@ -2398,6 +2429,7 @@ export class SetupWizardServer {
       openingBalance?: number;
       closingBalance?: number;
       dryRun?: boolean;
+      createOnly?: boolean;
     }>(req, MAX_STATEMENT_BODY_BYTES);
 
     const csvContent = typeof body.csvContent === "string" ? body.csvContent : undefined;
@@ -2474,6 +2506,7 @@ export class SetupWizardServer {
           ? body.currentBalance
           : undefined,
       dryRun: Boolean(body.dryRun),
+      createOnly: body.createOnly === true,
     });
     sendJson(res, 200, result);
   }

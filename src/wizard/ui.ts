@@ -1,4 +1,17 @@
 const ICON_PATHS: Record<string, string> = {
+  home: '<path d="M3 10 12 3l9 7v9a2 2 0 0 1-2 2h-5v-7h-4v7H5a2 2 0 0 1-2-2Z"/>',
+  layers: '<path d="M3 7l9-4 9 4-9 4-9-4Zm0 5 9 4 9-4M3 17l9 4 9-4"/>',
+  swap: '<path d="M4 8h16l-4-4M20 16H4l4 4"/>',
+  sparkle: '<path d="M10 4c1.2 6 2 7 8 8-6 1-6.8 2-8 8-1-6-2-7-8-8 6-1 7-2 8-8ZM19 2v5m-2.5-2.5h5M19 17v4m-2-2h4"/>',
+  eye: '<path d="M2 12s3.2-7 10-7 10 7 10 7-3.2 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  eye_off: '<path d="M3 3l18 18M6 7c-3 2-4 5-4 5s3 7 10 7c2 0 3-.2 4-1M10 5h2c7 0 10 7 10 7s-.6 1.8-2.5 3.8M10 10a3 3 0 0 0 4 4"/>',
+  more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
+  bag: '<rect x="4" y="7" width="16" height="14" rx="3"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12h.01"/>',
+  timeline: '<path d="M3 17l6-6 4 4 8-9M15 6h6v6"/>',
+  inflow: '<path d="M18 6 6 18M6 8v10h10"/>',
+  outflow: '<path d="M6 18 18 6M8 6h10v10"/>',
+  refresh: '<path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/>',
   account_balance: '<path d="M3 10h18M5 10v8M10 10v8M14 10v8M19 10v8M2 21h20M12 3l9 5H3l9-5Z"/>',
   account_balance_wallet: '<path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><path d="M16 12h5v4h-5a2 2 0 0 1 0-4Z"/>',
   add: '<path d="M12 5v14M5 12h14"/>',
@@ -56,17 +69,9 @@ export function renderWizardHtml(params: {
   const nonceAttr = params.cspNonce
     ? ` nonce="${params.cspNonce.replace(/"/g, "")}"`
     : "";
-  const dynamicIconsJson = JSON.stringify({
-    add: iconSvgInner("add"),
-    chevron_left: iconSvgInner("chevron_left"),
-    chevron_right: iconSvgInner("chevron_right"),
-    close: iconSvgInner("close"),
-    delete: iconSvgInner("delete"),
-    edit: iconSvgInner("edit"),
-    expand_more: iconSvgInner("expand_more"),
-    receipt_long: iconSvgInner("receipt_long"),
-    tune: iconSvgInner("tune"),
-  }).replace(/</g, "\\u003c");
+  const dynamicIconsJson = JSON.stringify(
+    Object.fromEntries(Object.keys(ICON_PATHS).map(key => [key, iconSvgInner(key)]))
+  ).replace(/</g, "\\u003c");
 
   const faviconSvg = encodeURIComponent(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0A0A0A"/><g transform="translate(6.4 6.4) scale(0.8)"><path d="M 14 10 Q 14 8 16 8 H 22.5 Q 24.5 8 24.5 10 V 21.64 A 18 18 0 0 1 42.75 23.57 L 35.13 31.19 A 7.5 7.5 0 0 0 25.19 41.13 L 17.57 48.75 A 18 18 0 0 1 14 38 Z" fill="#FFFFFF"/><path d="M 46.43 27.25 A 18 18 0 0 1 21.25 52.43 L 28.87 44.81 A 7.5 7.5 0 0 0 38.81 34.87 Z" fill="#FFFFFF"/></g></svg>`
@@ -79,9 +84,7 @@ export function renderWizardHtml(params: {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>bilan</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${faviconSvg}" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="/assets/fonts/type.css" rel="stylesheet" />
   <style>
     :root {
       --canvas: #fafafa;
@@ -115,7 +118,7 @@ export function renderWizardHtml(params: {
       --on-error-tint: #450a0a;
       --font-display: "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, sans-serif;
       --font-body: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --font-mono: var(--font-body);
       --r-sm: 4px;
       --r: 6px;
       --r-md: 8px;
@@ -136,26 +139,11 @@ export function renderWizardHtml(params: {
       padding: 0;
       min-height: 100%;
       background-color: var(--canvas);
-      background-image: radial-gradient(#d4d4d8 1px, transparent 1px);
-      background-size: 20px 20px;
       color: var(--ink);
       font-family: var(--font-body);
       font-size: 14px;
       line-height: 20px;
       -webkit-font-smoothing: antialiased;
-    }
-
-    body.dot-canvas-ready {
-      background-image: none;
-    }
-
-    #dotField {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-      z-index: 0;
     }
 
     .ms {
@@ -223,389 +211,7 @@ export function renderWizardHtml(params: {
     .mono { font-family: var(--font-mono); font-size: 12px; line-height: 18px; }
     .hidden { display: none !important; }
 
-    /* Top Sticky Bar (Frosted Glass · Vercel / Mercury Craft) */
-    .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 30;
-      background: rgba(255, 255, 255, 0.86);
-      backdrop-filter: blur(16px) saturate(180%);
-      -webkit-backdrop-filter: blur(16px) saturate(180%);
-      border-bottom: 1px solid rgba(228, 228, 231, 0.92);
-      box-shadow: 0 1px 2px rgba(10, 10, 10, 0.03);
-    }
-
-    .topbar-inner {
-      max-width: 1152px;
-      margin: 0 auto;
-      padding: 0 16px;
-      height: 54px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-    }
-
-    .top-left {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-width: 0;
-      flex-shrink: 0;
-    }
-
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-      text-decoration: none;
-      color: var(--ink);
-      border-radius: var(--r);
-      white-space: nowrap;
-      flex-shrink: 0;
-      transition: opacity 120ms ease-out;
-    }
-    .brand:hover { opacity: 0.85; }
-    .brand:focus-visible { outline: 2px solid var(--swiss-cobalt); outline-offset: 2px; }
-    .brand-mark {
-      display: block;
-      border-radius: 7px;
-      box-shadow: 0 1px 3px rgba(10, 10, 10, 0.16);
-      flex-shrink: 0;
-    }
-    .brand-word {
-      font-family: var(--font-display);
-      font-size: 19px;
-      line-height: 22px;
-      letter-spacing: -0.035em;
-      font-weight: 700;
-    }
-
-    .top-slash {
-      color: var(--hairline-strong);
-      flex-shrink: 0;
-      display: block;
-    }
-    .top-crumb {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-    }
-    .top-crumb-title {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--ink);
-      letter-spacing: -0.01em;
-      white-space: nowrap;
-    }
-    .top-scope-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 2px 8px;
-      border-radius: var(--r-full);
-      border: 1px solid var(--hairline);
-      background: var(--canvas);
-      font-size: 11px;
-      font-weight: 600;
-      color: #52525b;
-      white-space: nowrap;
-    }
-    .top-scope-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: #71717a;
-      flex-shrink: 0;
-    }
-
-    .top-search-btn {
-      flex: 0 1 280px;
-      height: 34px;
-      padding: 0 8px 0 11px;
-      border-radius: var(--r-md);
-      border: 1px solid var(--hairline);
-      background: var(--canvas);
-      color: var(--muted-ink);
-      display: inline-flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      font-family: var(--font-body);
-      font-size: 12.5px;
-      cursor: pointer;
-      min-width: 0;
-      box-shadow: inset 0 1px 1px rgba(10, 10, 10, 0.02);
-      transition: border-color 130ms ease-out, background-color 130ms ease-out, color 130ms ease-out, box-shadow 130ms ease-out;
-    }
-    .top-search-btn:hover {
-      background: var(--surface);
-      border-color: #a1a1aa;
-      color: var(--ink);
-      box-shadow: 0 1px 2px rgba(10, 10, 10, 0.04);
-    }
-    .top-search-left {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      min-width: 0;
-      overflow: hidden;
-    }
-    .top-search-left .ms { font-size: 15px; color: var(--muted-ink); }
-    .top-search-placeholder {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .top-kbd {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      font-weight: 600;
-      line-height: 1;
-      padding: 3px 5px;
-      border-radius: 4px;
-      border: 1px solid var(--hairline);
-      background: var(--surface);
-      color: var(--muted-ink);
-      box-shadow: 0 1px 0 var(--hairline);
-      flex-shrink: 0;
-    }
-
-    .top-right {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-      flex-shrink: 0;
-    }
-
-    .top-capsule {
-      display: inline-flex;
-      align-items: center;
-      height: 34px;
-      border-radius: var(--r-md);
-      border: 1px solid var(--hairline);
-      background: var(--surface);
-      box-shadow: 0 1px 2px rgba(10, 10, 10, 0.03);
-      overflow: hidden;
-    }
-    .top-status-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      height: 100%;
-      padding: 0 11px;
-      border: 0;
-      background: transparent;
-      color: #52525b;
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      font-weight: 500;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background-color 120ms ease-out, color 120ms ease-out;
-    }
-    .top-status-btn:hover { background: var(--canvas); color: var(--ink); }
-    .top-local-ico {
-      font-size: 13px;
-      color: var(--muted-ink);
-      flex-shrink: 0;
-    }
-    .top-status-btn:hover .top-local-ico { color: var(--ink); }
-    .top-vsep {
-      width: 1px;
-      height: 16px;
-      background: var(--hairline);
-      flex-shrink: 0;
-    }
-    .top-sync-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 32px;
-      height: 100%;
-      border: 0;
-      background: transparent;
-      color: var(--muted-ink);
-      cursor: pointer;
-      transition: background-color 120ms ease-out, color 120ms ease-out;
-    }
-    .top-sync-btn:hover:not(:disabled) { background: var(--canvas); color: var(--ink); }
-    .top-sync-btn:disabled { opacity: 0.45; cursor: default; }
-    .top-sync-btn .ms { font-size: 15px; }
-    .top-sync-btn.spinning .ms { animation: topSpin 0.9s linear infinite; }
-    @keyframes topSpin { to { transform: rotate(360deg); } }
-
-    .summary-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-      height: 34px;
-      padding: 0 12px;
-      border-radius: var(--r-md);
-      background: var(--surface);
-      border: 1px solid var(--hairline-strong);
-      box-shadow: 0 1px 2px rgba(10, 10, 10, 0.04);
-      color: var(--ink);
-      cursor: pointer;
-      font-family: var(--font-body);
-      text-decoration: none;
-      white-space: nowrap;
-      transition: border-color 140ms ease-out, background-color 140ms ease-out, color 140ms ease-out;
-    }
-    .summary-chip:hover {
-      border-color: var(--obsidian);
-      background: var(--obsidian);
-      color: var(--on-obsidian);
-    }
-    .summary-chip:hover .summary-count { color: var(--obsidian-muted); }
-    .summary-chip:hover .summary-total { color: var(--on-obsidian); }
-    .summary-chip:hover .top-vsep { background: #27272a; }
-    .summary-chip:focus-visible { outline: 2px solid var(--swiss-cobalt); outline-offset: 2px; }
-    .summary-count { font-family: var(--font-mono); font-size: 11.5px; font-weight: 500; color: var(--muted-ink); transition: color 140ms ease-out; }
-    .summary-total { font-size: 13px; font-weight: 700; letter-spacing: -0.015em; color: var(--ink); transition: color 140ms ease-out; }
-
-    @media (max-width: 920px) {
-      .top-scope-pill, .top-search-placeholder, .top-kbd { display: none; }
-      .top-search-btn { flex: 0 0 auto; width: 34px; padding: 0; justify-content: center; }
-    }
-    @media (max-width: 640px) {
-      .top-slash, .top-crumb, .top-capsule { display: none; }
-      .summary-count, .summary-chip .top-vsep { display: none; }
-    }
-
-    /* Shell Grid */
-    .shell {
-      position: relative;
-      z-index: 1;
-      max-width: 1152px;
-      width: 100%;
-      margin: 0 auto;
-      padding: 18px 16px 48px;
-      display: grid;
-      grid-template-columns: 208px minmax(0, 1fr);
-      gap: 18px;
-      align-items: start;
-    }
-
-    /* Left Navigation Rail Card */
-    .rail-card {
-      position: sticky;
-      top: 72px;
-      background: var(--surface);
-      border: 1px solid var(--hairline);
-      border-radius: 10px;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-      padding: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .nav-group {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .nav-group-lbl {
-      padding: 0 10px;
-      font-size: 10px;
-      line-height: 14px;
-      font-weight: 600;
-      letter-spacing: 0.7px;
-      text-transform: uppercase;
-      color: var(--muted-ink);
-    }
-    .nav-divider {
-      height: 1px;
-      background: var(--hairline);
-      margin: 2px 4px;
-    }
-    .nav-badge {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 20px;
-      height: 18px;
-      padding: 0 6px;
-      border-radius: var(--r-full);
-      background: var(--surface-subtle);
-      border: 1px solid var(--hairline);
-      color: var(--ink);
-      font-size: 11px;
-      font-weight: 600;
-    }
-    .nav-btn[aria-current="page"] .nav-badge {
-      background: var(--obsidian-surface);
-      border-color: #3f3f46;
-      color: var(--on-obsidian);
-    }
-
-    .nav-list {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-
-    .nav-btn {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 7px 10px;
-      border-radius: var(--r);
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--ink);
-      font-family: var(--font-body);
-      font-size: 13px;
-      line-height: 18px;
-      font-weight: 600;
-      cursor: pointer;
-      text-align: left;
-      transition: background-color 100ms ease-out, border-color 100ms ease-out, color 100ms ease-out;
-    }
-    .nav-btn:hover { background: var(--surface-subtle); }
-    .nav-btn:focus-visible { outline: 2px solid var(--swiss-cobalt); outline-offset: 1px; }
-    .nav-btn .nav-icon { color: var(--muted-ink); }
-    .nav-btn .nav-check { color: var(--success-ink); display: none; }
-    .nav-btn.done .nav-check { display: inline-block; }
-
-    .nav-btn[aria-current="page"] {
-      background: var(--obsidian);
-      color: var(--on-obsidian);
-      border-color: var(--obsidian);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
-    }
-    .nav-btn[aria-current="page"] .nav-icon { color: var(--on-obsidian); }
-    .nav-btn[aria-current="page"] .nav-check { color: var(--obsidian-muted); }
-
-    .nav-left {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-      overflow: hidden;
-    }
-    .nav-left > span:last-child {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .rail-footer {
-      padding: 9px 4px 0;
-      border-top: 1px solid var(--hairline);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      font-size: 11.5px;
-      font-weight: 500;
-      color: var(--muted-ink);
-    }
-
+    /* The main navigation and responsive layout are in workspace.css. */
     /* Main Column & Modular Cards */
     .main-col {
       min-width: 0;
@@ -1050,99 +656,6 @@ export function renderWizardHtml(params: {
       .vg-acc i { background: var(--obsidian); border-color: var(--obsidian); }
     }
 
-    /* Guided setup: what to do now, on every screen, until bilan works end to end */
-    .rail-card.setup-first #navSetupGroup { order: -2; }
-    .rail-card.setup-first .nav-divider { order: -1; }
-    .setup-guide {
-      background: var(--surface);
-      border: 1px solid var(--hairline-strong);
-      border-radius: 10px;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-      margin-bottom: 12px;
-      overflow: hidden;
-    }
-    .sg-main {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px 20px;
-      padding: 14px 18px;
-    }
-    .sg-text { min-width: 0; flex: 1 1 320px; }
-    .sg-kicker { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted-ink); }
-    .sg-title { margin-top: 2px; font-family: var(--font-display); font-size: 17px; line-height: 22px; letter-spacing: -0.3px; font-weight: 600; color: var(--ink); }
-    .sg-sub { margin-top: 3px; font-size: 13px; line-height: 19px; color: var(--muted-ink); max-width: 62ch; }
-    .sg-actions { display: flex; align-items: center; gap: 8px; flex: none; }
-    .sg-steps {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      border-top: 1px solid var(--hairline);
-      margin-top: -1px;
-      background: var(--surface-subtle);
-    }
-    .sg-steps li { min-width: 0; }
-    .sg-steps li + li { border-left: 1px solid var(--hairline); }
-    .sg-steps button {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 9px 18px;
-      border: 0;
-      background: transparent;
-      font-family: var(--font-body);
-      font-size: 12.5px;
-      line-height: 18px;
-      font-weight: 500;
-      color: var(--muted-ink);
-      cursor: pointer;
-      text-align: left;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .sg-steps button:hover { color: var(--ink); }
-    .sg-num {
-      flex: none;
-      width: 18px;
-      height: 18px;
-      border-radius: 50%;
-      border: 1px solid var(--hairline-strong);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 11px;
-      font-weight: 600;
-      background: var(--surface);
-      color: var(--muted-ink);
-    }
-    .sg-steps li.now button { color: var(--ink); font-weight: 600; background: var(--surface); }
-    .sg-steps li.now .sg-num { background: var(--obsidian); border-color: var(--obsidian); color: var(--on-obsidian); }
-    .sg-steps li.done button { color: var(--ink); }
-    .sg-steps li.done .sg-num { background: var(--surface-subtle); color: var(--ink); }
-    .sg-prompts { display: flex; flex-direction: column; gap: 6px; padding: 0 18px 14px; }
-    .sg-prompts button {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 8px 12px;
-      border: 1px solid var(--hairline);
-      border-radius: var(--r);
-      background: var(--surface-subtle);
-      font-family: var(--font-body);
-      font-size: 13px;
-      color: var(--ink);
-      cursor: pointer;
-      text-align: left;
-    }
-    .sg-prompts button:hover { border-color: var(--hairline-strong); }
-    .sg-prompts .ms { color: var(--muted-ink); flex: none; }
-
     /* The key walkthrough: every step visible, in order, in plain words */
     .walk { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; counter-reset: walk; }
     .walk > li {
@@ -1178,7 +691,8 @@ export function renderWizardHtml(params: {
     .walk-p strong { color: var(--ink); font-weight: 600; }
     .walk .btn { align-self: flex-start; }
     .guide-body a.btn-obsidian { color: var(--on-obsidian); text-decoration: none; }
-    .walk .copy-bar { max-width: 560px; }
+    .walk .copy-bar { max-width: min(100%, 560px); flex-wrap: wrap; }
+    .walk-p, .copy-bar code { overflow-wrap: anywhere; }
     details.adv { border-top: 1px solid var(--hairline); padding-top: 10px; }
     details.adv > summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--muted-ink); list-style: none; display: inline-flex; align-items: center; gap: 4px; }
     details.adv > summary::-webkit-details-marker { display: none; }
@@ -1186,11 +700,6 @@ export function renderWizardHtml(params: {
     details.adv[open] > summary .ms { transform: rotate(180deg); }
     details.adv > .adv-body { margin-top: 10px; display: flex; flex-direction: column; gap: 12px; }
     .link-btn { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-    @media (max-width: 720px) {
-      .sg-steps { grid-template-columns: 1fr; }
-      .sg-steps li + li { border-left: 0; border-top: 1px solid var(--hairline); }
-    }
-
     /* Collapsible Guide */
     details.guide-card {
       background: var(--surface);
@@ -1617,49 +1126,6 @@ export function renderWizardHtml(params: {
       white-space: nowrap;
     }
 
-    /* Personal / Business Entity Switcher & Composer */
-    .entity-bar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
-    }
-    .entity-pill {
-      height: 32px;
-      padding: 0 11px;
-      border-radius: var(--r-full);
-      border: 1px solid var(--hairline);
-      background: var(--surface);
-      color: var(--muted-ink);
-      font-family: var(--font-body);
-      font-size: 12px;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background-color 100ms ease-out, border-color 100ms ease-out, color 100ms ease-out;
-    }
-    .entity-pill:hover { border-color: var(--hairline-strong); color: var(--ink); }
-    .entity-pill.active {
-      background: var(--obsidian);
-      border-color: var(--obsidian);
-      color: var(--on-obsidian);
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-    }
-    .entity-pill.active .ep-cnt { color: var(--obsidian-muted); }
-    .entity-pill-add {
-      border-style: dashed;
-      border-color: var(--hairline-strong);
-      color: var(--ink);
-      background: var(--surface);
-    }
-    .entity-pill-add:hover {
-      border-color: var(--ink);
-      background: var(--surface-subtle);
-      color: var(--ink);
-    }
     .entity-dot {
       width: 7px;
       height: 7px;
@@ -1668,11 +1134,9 @@ export function renderWizardHtml(params: {
       flex-shrink: 0;
       box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
     }
-    .entity-pill.active .entity-dot,
     .obsidian-card .entity-dot {
       box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.32);
     }
-    .ep-cnt { font-size: 11px; font-weight: 500; color: var(--muted-ink); }
 
     .entity-composer {
       background: var(--surface);
@@ -3041,8 +2505,8 @@ export function renderWizardHtml(params: {
     .merchant-rank-row:hover { background: var(--surface-subtle); }
     .merchant-rank-idx {
       font-family: var(--font-mono);
-      font-size: 10.5px;
-      color: #a1a1aa;
+      font-size: 12px;
+      color: var(--muted-ink);
     }
     .merchant-rank-bar {
       width: 100%;
@@ -3259,13 +2723,12 @@ export function renderWizardHtml(params: {
       align-items: center;
       gap: 6px;
       padding: 3px 9px;
-      border-radius: var(--r-full);
       border: 1px solid var(--hairline-strong);
       background: var(--surface-subtle);
-      font-family: var(--font-mono);
-      font-size: 10.5px;
+      font-size: var(--small);
       color: #27272a;
-      white-space: nowrap;
+      white-space: normal;
+      border-radius: 10px;
     }
     .flow-grid {
       display: grid;
@@ -3377,7 +2840,8 @@ export function renderWizardHtml(params: {
       font-family: var(--font-mono);
       font-size: 11.5px;
       color: var(--muted-ink);
-      flex-shrink: 0;
+      flex-wrap: wrap;
+      min-width: 0;
     }
     .flow-kind-tag {
       padding: 1px 7px;
@@ -3479,9 +2943,8 @@ export function renderWizardHtml(params: {
       font-size: 12.5px;
       font-weight: 600;
       color: var(--ink);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      overflow-wrap: anywhere;
+      min-width: 0;
     }
     .breakdown-track {
       width: 100%;
@@ -3617,14 +3080,6 @@ export function renderWizardHtml(params: {
     }
 
     @media (max-width: 820px) {
-      .shell {
-        grid-template-columns: 1fr;
-        padding: 14px 12px 48px;
-        gap: 14px;
-      }
-      .rail-card { position: static; gap: 8px; }
-      .nav-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-      .nav-btn { padding: 7px 10px; }
       .grid-2, .grid-3, .grid-4, .prompt-grid, .tx-filter-grid { grid-template-columns: 1fr; }
       .tx-summary-grid, .kpi-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .ledger-top { grid-template-columns: 1fr; gap: 12px; }
@@ -3657,65 +3112,52 @@ export function renderWizardHtml(params: {
       }
     }
   </style>
+  <link href="/assets/workspace.css" rel="stylesheet" />
 </head>
 <body>
-  <canvas id="dotField" aria-hidden="true"></canvas>
-  <!-- Top Sticky Bar -->
+  <a class="skip-main" href="#content">Skip to content</a>
   <header class="topbar">
-    <div class="topbar-inner">
-      <div class="top-left">
-        <a class="brand" href="#" id="brandHomeLink">
-          <svg class="brand-mark" width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-            <rect width="64" height="64" rx="14" fill="#0A0A0A"/>
-            <g transform="translate(6.4 6.4) scale(0.8)">
-              <path d="M 14 10 Q 14 8 16 8 H 22.5 Q 24.5 8 24.5 10 V 21.64 A 18 18 0 0 1 42.75 23.57 L 35.13 31.19 A 7.5 7.5 0 0 0 25.19 41.13 L 17.57 48.75 A 18 18 0 0 1 14 38 Z" fill="#FFFFFF"/>
-              <path d="M 46.43 27.25 A 18 18 0 0 1 21.25 52.43 L 28.87 44.81 A 7.5 7.5 0 0 0 38.81 34.87 Z" fill="#FFFFFF"/>
-            </g>
-          </svg>
-          <span class="brand-word">bilan</span>
-        </a>
-        <svg class="top-slash" width="14" height="16" viewBox="0 0 14 16" fill="none" aria-hidden="true">
-          <path d="M9.8 2.2L4.2 13.8" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
-        </svg>
-        <div class="top-crumb">
-          <span class="top-crumb-title" id="topSectionCrumb">Accounts</span>
-          <span class="top-scope-pill" id="topScopePill">
-            <span class="top-scope-dot" id="topScopeDot" aria-hidden="true"></span>
-            <span id="topScopeLabel">All</span>
-          </span>
-        </div>
-      </div>
-
-      <button type="button" class="top-search-btn" id="topSearchBtn" aria-label="Search transactions (Command K)">
-        <span class="top-search-left">
-          ${iconSpan("search")}
-          <span class="top-search-placeholder">Search transactions, merchants...</span>
-        </span>
-        <kbd class="top-kbd" id="topSearchKbd">⌘K</kbd>
-      </button>
-
-      <div class="top-right">
-        <div class="top-capsule">
-          <button type="button" class="top-status-btn" id="topAutoSyncPill" data-goto="banks" title="Local read-only ledger & auto-sync settings">
-            ${iconSpan("lock", "top-local-ico")}
-            <span class="tabular" id="topAutoSyncLabel">Local · 127.0.0.1</span>
-          </button>
-          <span class="top-vsep" aria-hidden="true"></span>
-          <button type="button" class="top-sync-btn" id="topQuickSyncBtn" aria-label="Sync all banks now" title="Sync all banks now">
-            ${iconSpan("sync")}
-          </button>
-        </div>
-
-        <button type="button" class="summary-chip" data-goto="overview" title="View balance sheet">
-          <span class="summary-count tabular" id="topCount">0 accounts</span>
-          <span class="top-vsep" aria-hidden="true"></span>
-          <span class="summary-total tabular" id="topTotal">0.00 RON</span>
+    <a class="brand" href="#home" aria-label="bilan home" id="brandHomeLink">
+      <svg class="brand-mark" width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <rect width="64" height="64" rx="14" fill="#0A0A0A"/>
+        <g transform="translate(6.4 6.4) scale(0.8)">
+          <path d="M 14 10 Q 14 8 16 8 H 22.5 Q 24.5 8 24.5 10 V 21.64 A 18 18 0 0 1 42.75 23.57 L 35.13 31.19 A 7.5 7.5 0 0 0 25.19 41.13 L 17.57 48.75 A 18 18 0 0 1 14 38 Z" fill="#FFFFFF"/>
+          <path d="M 46.43 27.25 A 18 18 0 0 1 21.25 52.43 L 28.87 44.81 A 7.5 7.5 0 0 0 38.81 34.87 Z" fill="#FFFFFF"/>
+        </g>
+      </svg>
+      <span class="brand-word">bilan</span>
+    </a>
+    <div class="top-tools">
+      <label id="workspaceControl">
+        ${iconSpan("layers")}
+        <select id="workspaceSelect" aria-label="Workspace"><option value="all">All workspaces</option></select>
+        ${iconSpan("expand_more")}
+      </label>
+      <div class="top-actions">
+        <button type="button" class="search-launch" id="topSearchBtn" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog">
+          ${iconSpan("search")}<span>Search or jump to…</span><kbd id="topSearchKbd" aria-hidden="true">⌘ K</kbd>
+        </button>
+        <button type="button" class="btn" id="topQuickSyncBtn" title="Sync all banks" aria-label="Sync all banks">
+          ${iconSpan("sync")}<span>Sync</span>
+        </button>
+        <button type="button" class="btn btn-obsidian" id="addBtn" aria-label="Add or import" aria-haspopup="dialog">
+          ${iconSpan("add")}<span>Add</span>
         </button>
       </div>
     </div>
   </header>
 
-  <!-- First-run onboarding: full screen, one step per screen. The admin underneath is unchanged. -->
+  <dialog id="commandDialog" aria-labelledby="commandTitle">
+    <div class="command-head"><h2 id="commandTitle">Search</h2>
+      <button type="button" id="commandClose" aria-label="Close menu">${iconSpan("close")}</button>
+    </div>
+    <label class="command-input" id="commandSearch">
+      ${iconSpan("search")}<input id="commandInput" type="search" aria-label="Find a page, action or transaction" autocomplete="off" placeholder="Find a page, action or transaction…" />
+    </label>
+    <div id="commandList"></div>
+  </dialog>
+
+  <!-- First-run onboarding -->
   <div class="onb hidden" id="onb" tabindex="-1" role="dialog" aria-modal="true" aria-label="Set up bilan">
     <div class="onb-top">
       <div class="onb-brand" id="onbBrand"></div>
@@ -3731,16 +3173,16 @@ export function renderWizardHtml(params: {
         <div class="onb-eyes blink" id="onbEyes" aria-hidden="true"><span class="onb-eye"><i class="onb-pupil"></i><i class="onb-lid up"></i><i class="onb-lid dn"></i></span><span class="onb-eye"><i class="onb-pupil"></i><i class="onb-lid up"></i><i class="onb-lid dn"></i></span></div>
 
         <section class="onb-s" data-s="welcome">
-          <h2>Let your AI see your money.</h2>
-          <p class="onb-p">Three steps, about five minutes. Your data stays on this computer.</p>
+          <h2>Start with your accounts</h2>
+          <p class="onb-p">Connect a bank for read-only access. You can also import a statement without a bank connection.</p>
           <div class="onb-piece">
             <ol class="onb-list">
-              <li><span>1</span><div><b>Get your bank access key</b><small>Your own key, from Enable Banking</small></div></li>
-              <li><span>2</span><div><b>Connect a bank</b><small>Read-only, approved on your bank's own page</small></div></li>
-              <li><span>3</span><div><b>Connect your AI app</b><small>One click for the app you already use</small></div></li>
+              <li><span>1</span><div><b>Get an access key</b><small>Register once with Enable Banking.</small></div></li>
+              <li><span>2</span><div><b>Choose a bank</b><small>Approve access on your bank’s own page.</small></div></li>
+              <li><span>3</span><div><b>Add an AI app if you like</b><small>You can use the ledger on its own.</small></div></li>
             </ol>
           </div>
-          <p class="onb-fine"><button type="button" class="onb-link" id="onbHaveKey">I already have a key file</button></p>
+          <p class="onb-fine"><button type="button" class="onb-link" id="onbHaveKey">I have a key</button> · <button type="button" class="onb-link" id="onbImport">Import a statement</button></p>
         </section>
 
         <section class="onb-s" data-s="signin">
@@ -3821,7 +3263,7 @@ export function renderWizardHtml(params: {
           <p class="onb-p">The <span class="mono">.pem</span> file from your Downloads folder.</p>
           <div class="onb-piece" id="onbDropSlot"></div>
           <div class="onb-note hidden" id="onbDropNote"><span id="onbDropNoteText"></span><span class="onb-note-btns"><button class="btn btn-sm hidden" type="button" id="onbActivatePhone">On my phone</button><button class="btn btn-sm" type="button" id="onbRecheck">Check again</button></span></div>
-          <p class="onb-fine">No bank in the EU or EEA? <button type="button" class="onb-link" id="onbCsv">Import a CSV statement instead</button></p>
+          <p class="onb-fine">No bank in the EU or EEA? <button type="button" class="onb-link" id="onbCsv">Import a statement instead</button></p>
         </section>
 
         <section class="onb-s" data-s="bank">
@@ -3866,205 +3308,107 @@ export function renderWizardHtml(params: {
     </div>
   </div>
 
-  <!-- Main Workspace -->
   <div class="shell">
-    <!-- Left Navigation Rail -->
     <aside class="rail-card" id="railCard">
-      <div class="nav-group">
-        <div class="nav-group-lbl">Ledger</div>
-        <nav class="nav-list" aria-label="Ledger views">
-          <button class="nav-btn" type="button" data-step="overview">
-            <span class="nav-left">
-              ${iconSpan("account_balance_wallet", "nav-icon")}
-              <span>Accounts</span>
-            </span>
-          </button>
-
-          <button class="nav-btn" type="button" data-step="transactions">
-            <span class="nav-left">
-              ${iconSpan("receipt_long", "nav-icon")}
-              <span>Transactions</span>
-            </span>
-            <span class="nav-badge tabular hidden" id="navUncatBadge" title="Uncategorized transactions">0</span>
-          </button>
-
-          <button class="nav-btn" type="button" data-step="reports">
-            <span class="nav-left">
-              ${iconSpan("bar_chart", "nav-icon")}
-              <span>Reports</span>
-            </span>
-          </button>
-
-          <button class="nav-btn" type="button" data-step="planner">
-            <span class="nav-left">
-              ${iconSpan("event_repeat", "nav-icon")}
-              <span>Planner</span>
-            </span>
-          </button>
-        </nav>
-      </div>
-
-      <div class="nav-divider"></div>
-
-      <div class="nav-group" id="navSetupGroup">
-        <div class="nav-group-lbl">Setup</div>
-        <nav class="nav-list" aria-label="Setup steps">
-          <button class="nav-btn" type="button" data-step="key" aria-current="page">
-            <span class="nav-left">
-              ${iconSpan("vpn_key", "nav-icon")}
-              <span>1. Access key</span>
-            </span>
-            ${iconSpan("check_circle", "nav-check")}
-          </button>
-
-          <button class="nav-btn" type="button" data-step="banks">
-            <span class="nav-left">
-              ${iconSpan("account_balance", "nav-icon")}
-              <span>2. Banks</span>
-            </span>
-            ${iconSpan("check_circle", "nav-check")}
-          </button>
-
-          <button class="nav-btn" type="button" data-step="clients">
-            <span class="nav-left">
-              ${iconSpan("smart_toy", "nav-icon")}
-              <span>3. AI apps</span>
-            </span>
-            ${iconSpan("check_circle", "nav-check")}
-          </button>
-        </nav>
-      </div>
-
+      <nav class="nav-list" aria-label="Ledger">
+        <button class="nav-btn" type="button" data-step="home">${iconSpan("home")}<span>Overview</span></button>
+        <button class="nav-btn" type="button" data-step="overview">${iconSpan("account_balance_wallet")}<span>Accounts</span></button>
+        <button class="nav-btn" type="button" data-step="transactions">${iconSpan("swap")}<span>Transactions</span><span id="navUncatBadge" class="nav-badge hidden" title="Uncategorized transactions"></span></button>
+        <button class="nav-btn" type="button" data-step="planner">${iconSpan("calendar_today")}<span>Planner</span></button>
+        <button class="nav-btn" type="button" data-step="reports">${iconSpan("bar_chart")}<span>Reports</span></button>
+      </nav>
+      <nav class="nav-list" aria-label="Manage">
+        <span class="nav-group-lbl">Manage</span>
+        <button class="nav-btn" type="button" data-step="statements">${iconSpan("upload_file")}<span>Statements</span></button>
+        <button class="nav-btn" type="button" data-step="banks">${iconSpan("account_balance")}<span>Banks</span></button>
+        <button class="nav-btn" type="button" data-step="clients">${iconSpan("sparkle")}<span>AI apps</span></button>
+        <button class="nav-btn" type="button" data-step="key">${iconSpan("tune")}<span>Settings</span></button>
+      </nav>
       <div class="rail-footer">
-        <span>Local · Read-only</span>
-        ${iconSpan("lock")}
+        <button type="button" id="guideBtn" data-guide>${iconSpan("menu_book")}<span>Setup guide</span></button>
+        <button type="button" id="topAutoSyncPill" data-goto="banks/schedule" title="Manage sync schedule">
+          ${iconSpan("lock")}<span id="topAutoSyncLabel">Local ledger</span>
+        </button>
       </div>
+      <nav class="mobile-nav" aria-label="Main">
+        <button type="button" data-step="home">${iconSpan("home")}Home</button>
+        <button type="button" data-step="overview">${iconSpan("account_balance_wallet")}Accounts</button>
+        <button type="button" data-step="transactions">${iconSpan("swap")}Activity</button>
+        <button type="button" data-step="planner">${iconSpan("calendar_today")}Planner</button>
+        <button type="button" id="moreBtn" aria-haspopup="dialog">${iconSpan("more")}More</button>
+      </nav>
     </aside>
 
-    <!-- Main Panels -->
-    <main class="main-col">
+    <main class="main-col" id="content" tabindex="-1">
+      <div class="card hidden" id="statusError" role="alert">
+        <h2>Couldn’t load your ledger</h2>
+        <button type="button" class="btn" id="retryStatus">Try again</button>
+      </div>
+      <section class="panel" id="panel-home">
+        <div class="page-head">
+          <h1>Overview</h1>
+          <time id="today" class="body-sm"></time>
+        </div>
 
-      <!-- Guided setup: one sentence on what to do now, on every screen, until all three steps are done -->
-      <div class="setup-guide hidden" id="setupGuide" role="region" aria-label="Setup progress">
-        <div class="sg-main" id="sgMain">
-          <div class="sg-text">
-            <div class="sg-kicker" id="sgKicker">Setup</div>
-            <div class="sg-title" id="sgTitle"></div>
-            <div class="sg-sub" id="sgSub"></div>
+        <div id="homeEmpty" hidden>
+          <div class="start-panel">
+            ${iconSpan("account_balance_wallet")}
+            <h2 id="homeEmptyTitle">Add your first account</h2>
+            <p id="homeEmptyText">Connect a bank for automatic updates or bring a statement from your computer.</p>
+            <div class="start-actions">
+              <button type="button" class="btn btn-obsidian" data-action="connect">${iconSpan("account_balance")}Connect a bank</button>
+              <button type="button" class="btn" data-goto="statements">${iconSpan("upload_file")}Import a statement</button>
+            </div>
           </div>
-          <div class="sg-actions">
-            <button class="btn btn-sm hidden" type="button" id="sgDismissBtn">Hide</button>
-            <button class="btn btn-obsidian" type="button" id="sgBtn">
-              <span id="sgBtnLabel">Continue</span>
-              ${iconSpan("arrow_forward")}
+          <button type="button" class="link-btn" data-goto="overview">Manage accounts</button>
+        </div>
+
+        <div id="homeGrid" class="home-grid" hidden>
+          <div class="balance-plate">
+            <div class="balance-label">
+              <span>Net worth</span>
+              <button type="button" id="concealBalance" aria-pressed="false" aria-label="Hide overview amounts" title="Hide overview amounts">${iconSpan("eye")}${iconSpan("eye_off")}</button>
+            </div>
+            <strong id="homeTotal" class="amount"></strong>
+            <button type="button" class="plate-link" data-goto="overview"><span id="homeCount"></span>${iconSpan("chevron_right")}</button>
+            <div id="homeFx" hidden>Some balances have no exchange rate.</div>
+            <div class="plate-flow">
+              <button type="button" data-flow="credit"><span>${iconSpan("inflow")}Income <span class="flow-month"></span></span><strong id="homeIn" class="amount"></strong></button>
+              <button type="button" data-flow="debit"><span>${iconSpan("outflow")}Spending <span class="flow-month"></span></span><strong id="homeOut" class="amount"></strong></button>
+            </div>
+          </div>
+          <div class="dashboard-block shortcuts">
+            <h2>Quick actions</h2>
+            <button type="button" data-goto="planner/purchase">${iconSpan("bag")}Check a purchase${iconSpan("chevron_right")}</button>
+            <button type="button" data-goto="planner">${iconSpan("timeline")}See 30-day forecast${iconSpan("chevron_right")}</button>
+            <button type="button" data-goto="reports/budgets">${iconSpan("target")}Manage budgets${iconSpan("chevron_right")}</button>
+            <button type="button" data-goto="statements">${iconSpan("upload_file")}Import a statement${iconSpan("chevron_right")}</button>
+          </div>
+          <div class="dashboard-block recent">
+            <div class="row-between"><h2>Recent transactions</h2>
+              <button type="button" class="view-all" data-action="allTx">View all${iconSpan("arrow_forward")}</button>
+            </div>
+            <div id="homeActivity" aria-live="polite"></div>
+            <button class="uncat-link" type="button" data-action="uncategorized" id="homeUncat" hidden>
+              ${iconSpan("tune")}<span></span>${iconSpan("arrow_forward")}
             </button>
           </div>
-        </div>
-        <div class="sg-prompts hidden" id="sgPrompts"></div>
-        <ol class="sg-steps" id="sgSteps">
-          <li data-sg="key"><button type="button" data-goto="key"><span class="sg-num">1</span><span>Get your bank access key</span></button></li>
-          <li data-sg="banks"><button type="button" data-goto="banks"><span class="sg-num">2</span><span>Connect a bank</span></button></li>
-          <li data-sg="clients"><button type="button" data-goto="clients"><span class="sg-num">3</span><span>Connect your AI app</span></button></li>
-        </ol>
-      </div>
-
-      <!-- 1. KEY -->
-      <section class="panel active" id="panel-key">
-        <div class="page-head">
-          <div>
-            <h1>Bank access key</h1>
-            <div class="body-sm" id="keyLead" style="margin-top:2px;max-width:68ch">bilan reads your banks through Enable Banking, a licensed Open Banking provider. You register your own key there once, so nothing sits between you and your bank. It takes about 5 minutes.</div>
-          </div>
-          <span class="status-pill neutral" id="keyStatusPill" role="status">
-            <span class="dot muted" id="keyStatusDot" aria-hidden="true"></span>
-            <span id="keyStatusText">Checking...</span>
-          </span>
-        </div>
-
-        <!-- Live Connection Status Strip (hidden until there is a key to report on) -->
-        <div class="card hidden" id="keyStrip">
-          <div class="row-between">
-            <div style="display:flex;align-items:center;gap:12px">
-              <div class="icon-box">
-                ${iconSpan("verified_user")}
-              </div>
-              <div>
-                <div class="title-md" id="stripTitle">Checking</div>
-                <div class="body-sm" id="stripSub">Verifying local key</div>
-              </div>
+          <div class="dashboard-block primary-accounts">
+            <div class="row-between"><h2>Accounts</h2>
+              <button type="button" class="view-all" data-goto="overview">View all${iconSpan("arrow_forward")}</button>
             </div>
-            <a class="btn btn-cobalt" id="stripActionBtn" href="https://enablebanking.com/cp/" target="_blank" rel="noreferrer">
-              ${iconSpan("bolt")}
-              <span id="stripActionLabel">Activate</span>
-            </a>
+            <div id="homeAccounts"></div>
           </div>
         </div>
-
-        <!-- The walkthrough: open while there is no working key, folded once there is one -->
-        <details class="guide-card" id="ebGuide" open>
-          <summary>
-            <span style="display:inline-flex;align-items:center;gap:8px">
-              ${iconSpan("menu_book", "", 'style="color:var(--swiss-cobalt)"')}
-              <span>How to get your key</span>
-            </span>
-            ${iconSpan("expand_more", "guide-chev")}
-          </summary>
-          <div class="guide-body">
-            <ol class="walk">
-              <li>
-                <div class="walk-h">Sign in to Enable Banking</div>
-                <div class="walk-p">Enter your email and follow the link they send you. There is no password. A new account is created the first time you sign in.</div>
-                <a class="btn btn-obsidian btn-sm" href="https://enablebanking.com/sign-in/" target="_blank" rel="noreferrer">
-                  <span>Open Enable Banking</span>
-                  ${iconSpan("open_in_new")}
-                </a>
-              </li>
-              <li>
-                <div class="walk-h">Add an application</div>
-                <div class="walk-p">In the top menu open <strong>API applications</strong> and add a new one. Choose <strong>Production</strong>. When it asks how to generate a private RSA key and certificate, keep <strong>Generate in the browser</strong>: the browser creates the key and downloads it as a <span class="mono">.pem</span> file when you finish. Name it anything, for example bilan. Paste this as the redirect URL:</div>
-                <div class="copy-bar">
-                  <code class="mono tabular" id="guideRedirectVal">https://razvangirgiz.github.io/bilan/callback.html</code>
-                  <button class="btn btn-sm" type="button" id="copyGuideRedirectBtn">
-                    ${iconSpan("content_copy")}
-                    <span>Copy</span>
-                  </button>
-                </div>
-                <div class="walk-p">Production also asks for a description, a data protection email, a privacy policy URL and a terms of service URL. The form is built for companies; here the only user is you. Use your own email, and for the two links <span class="mono">https://razvangirgiz.github.io/bilan/privacy.html</span> and <span class="mono">https://razvangirgiz.github.io/bilan/terms.html</span>. For the description: Personal finance on my own computer. Read-only access to my own accounts. Enable Banking does not check them for personal use.</div>
-              </li>
-              <li>
-                <div class="walk-h">Register and keep the file</div>
-                <div class="walk-p">Press <strong>Register</strong>. A file ending in <span class="mono">.pem</span>, named after your application ID, lands in your Downloads folder. That file is your key.</div>
-              </li>
-              <li>
-                <div class="walk-h">Activate it with your own accounts</div>
-                <div class="walk-p">The new application shows <strong>Inactive</strong>. Press <strong>Activate by linking accounts</strong> and approve at your bank. Link every account you want bilan to read: Enable Banking hides the ones you did not link.</div>
-              </li>
-              <li>
-                <div class="walk-h">Drop the file below</div>
-                <div class="walk-p">bilan checks it with Enable Banking and tells you if it works.</div>
-              </li>
-            </ol>
-          </div>
-        </details>
-
-        <!-- Private Key Dropzone Card -->
-        <div class="card">
-          <div class="row-between">
-            <h2>Your key file</h2>
-          </div>
-          <div class="dropzone" id="pemDropzone" tabindex="0" role="button" aria-label="Drop .pem private key">
-            <input type="file" id="pemFileInput" accept=".pem,.key" hidden />
-            <div class="dropzone-circle">
-              ${iconSpan("upload_file")}
-            </div>
-            <div class="title-md" id="dropzoneTitle">Drop the .pem file here, or click to choose it</div>
-            <div class="body-sm" id="dropzoneSub">It is saved on this computer only</div>
-          </div>
-          <div class="body-sm">No bank in the EU or EEA? Skip the key and <button type="button" class="link-btn" id="skipToCsvBtn">import a CSV statement</button> instead.</div>
-        </div>
-
-        <!-- Compact Settings Form Card -->
-        <form class="card" id="settingsForm">
+      </section>
+      <section class="panel" id="panel-key">
+        <div class="page-head"><h1>Settings</h1></div>
+        <nav class="subnav" aria-label="Settings">
+          <button type="button" data-view="general">General</button>
+          <button type="button" data-view="access">Bank access</button>
+        </nav>
+        <form class="card" id="settingsForm" data-pane="general" hidden>
+          <h2>Display currency</h2>
           <label class="field" style="max-width:320px">
             <span class="label-md">Show totals in</span>
             <select id="baseCurrency">
@@ -4078,7 +3422,7 @@ export function renderWizardHtml(params: {
           </label>
 
           <details class="adv">
-            <summary>Advanced ${iconSpan("expand_more")}</summary>
+            <summary>Advanced bank settings ${iconSpan("expand_more")}</summary>
             <div class="adv-body">
               <label class="field">
                 <span class="label-md">Redirect URL</span>
@@ -4105,447 +3449,481 @@ export function renderWizardHtml(params: {
           </details>
 
           <div class="form-footer">
-            <button class="btn" type="submit" id="saveSettingsBtn">Save</button>
-            <button class="btn btn-obsidian" type="button" data-goto="banks">
-              <span>Next: connect a bank</span>
-              ${iconSpan("arrow_forward")}
-            </button>
+            <button class="btn btn-obsidian" type="submit" id="saveSettingsBtn">Save changes</button>
           </div>
         </form>
+        <div data-pane="access" hidden>
+          <div class="card hidden" id="keyStrip">
+            <div class="row-between">
+              <div style="display:flex;align-items:center;gap:12px">
+                <div class="icon-box">
+                  ${iconSpan("verified_user")}
+                </div>
+                <div>
+                  <div class="title-md" id="stripTitle">Checking</div>
+                  <div class="body-sm" id="stripSub">Verifying local key</div>
+                </div>
+              </div>
+              <a class="btn btn-cobalt" id="stripActionBtn" href="https://enablebanking.com/cp/" target="_blank" rel="noreferrer">
+                ${iconSpan("bolt")}
+                <span id="stripActionLabel">Activate</span>
+              </a>
+            </div>
+          </div>
+          <div class="card">
+            <div class="row-between">
+              <h2>Enable Banking</h2>
+              <span class="status-pill neutral" id="keyStatusPill" role="status">
+                <span class="dot muted" id="keyStatusDot" aria-hidden="true"></span>
+                <span id="keyStatusText">Checking...</span>
+              </span>
+            </div>
+            <div class="body-sm" id="keyLead">Use a .pem key for read-only access to your bank.</div>
+            <div class="dropzone" id="pemDropzone" tabindex="0" role="button">
+              <input type="file" id="pemFileInput" accept=".pem,.key" hidden />
+              <div class="dropzone-circle">
+                ${iconSpan("upload_file")}
+              </div>
+              <div class="title-md" id="dropzoneTitle">Drop the .pem file here, or click to choose it</div>
+              <div class="body-sm" id="dropzoneSub">It is saved on this computer only</div>
+            </div>
+            <div class="body-sm">You can also <button type="button" class="link-btn" id="skipToCsvBtn">import a statement</button> without connecting a bank.</div>
+            <button class="btn btn-obsidian" id="connectWithKey" type="button" data-goto="banks/connect" hidden>Connect a bank</button>
+          </div>
+          <details class="guide-card" id="ebGuide">
+            <summary>
+              <span style="display:inline-flex;align-items:center;gap:8px">
+                ${iconSpan("menu_book", "", 'style="color:var(--swiss-cobalt)"')}
+                <span>How to get your key</span>
+              </span>
+              ${iconSpan("expand_more", "guide-chev")}
+            </summary>
+            <div class="guide-body">
+              <ol class="walk">
+                <li>
+                  <div class="walk-h">Sign in to Enable Banking</div>
+                  <div class="walk-p">Use the sign-in link sent to your email.</div>
+                  <a class="btn btn-obsidian btn-sm" href="https://enablebanking.com/sign-in/" target="_blank" rel="noreferrer">
+                    <span>Open Enable Banking</span>
+                    ${iconSpan("open_in_new")}
+                  </a>
+                </li>
+                <li>
+                  <div class="walk-h">Add an application</div>
+                  <div class="walk-p">Under <strong>API applications</strong>, add a <strong>Production</strong> app. Choose <strong>Generate in the browser</strong> for the key. Name the app and copy this redirect URL.</div>
+                  <div class="copy-bar">
+                    <code class="mono tabular" id="guideRedirectVal">https://razvangirgiz.github.io/bilan/callback.html</code>
+                    <button class="btn btn-sm" type="button" id="copyGuideRedirectBtn">
+                      ${iconSpan("content_copy")}
+                      <span>Copy</span>
+                    </button>
+                  </div>
+                  <div class="walk-p">Use your contact email and describe how you use the app. For personal use you can refer to Bilan’s <a href="https://razvangirgiz.github.io/bilan/privacy.html" target="_blank" rel="noreferrer">privacy policy</a> and <a href="https://razvangirgiz.github.io/bilan/terms.html" target="_blank" rel="noreferrer">terms</a>.</div>
+                </li>
+                <li>
+                  <div class="walk-h">Register and keep the file</div>
+                  <div class="walk-p">Press <strong>Register</strong> and keep the downloaded .pem file. Its name contains the app ID.</div>
+                </li>
+                <li>
+                  <div class="walk-h">Activate it with your own accounts</div>
+                  <div class="walk-p">Choose <strong>Activate by linking accounts</strong> and approve access at your bank. Only linked accounts are available.</div>
+                </li>
+                <li>
+                  <div class="walk-h">Choose the key file</div>
+                  <div class="walk-p">Bilan checks the connection and shows the result here.</div>
+                </li>
+              </ol>
+            </div>
+          </details>
+        </div>
       </section>
 
       <!-- 2. BANKS -->
       <section class="panel" id="panel-banks">
-        <div class="page-head">
-          <div>
-            <h1>Banks</h1>
-            <div class="body-sm" style="margin-top:2px">Connect a bank, then let bilan keep it up to date in the background.</div>
-          </div>
-          <div class="segmented" role="tablist" aria-label="Import method">
-            <button type="button" role="tab" aria-selected="true" data-bank-tab="psd2">Open Banking</button>
-            <button type="button" role="tab" aria-selected="false" data-bank-tab="csv">CSV</button>
-          </div>
+        <div class="page-head"><h1>Banks</h1>
+          <button class="btn" type="button" data-goto="statements">Import a statement</button>
         </div>
-
-        <!-- Open Banking Card -->
-        <div class="card" id="bankTabPsd2">
-          <div>
-            <h2>Connect a bank</h2>
-            <div class="body-sm" style="margin-top:2px">Pick your bank and approve read-only access on its own page. bilan never sees your bank password and cannot move money.</div>
-          </div>
-          <div class="grid-2">
-            <label class="field">
-              <span class="label-md">Country</span>
-              <select id="countrySelect">
-                <option value="RO">Romania (RO)</option>
-                <option value="DE">Germany (DE)</option>
-                <option value="FR">France (FR)</option>
-                <option value="NL">Netherlands (NL)</option>
-                <option value="ES">Spain (ES)</option>
-                <option value="IT">Italy (IT)</option>
-                <option value="BE">Belgium (BE)</option>
-                <option value="LT">Lithuania (LT)</option>
-                <option value="PL">Poland (PL)</option>
-              </select>
-            </label>
-
-            <label class="field onb-hide">
-              <span class="label-md">Add to workspace</span>
-              <select id="bankEntitySelect">
-                <option value="personal">Personal</option>
-              </select>
-            </label>
-
-            <div class="field onb-hide">
-              <span class="label-md">Account type</span>
-              <div class="acct-toggle" role="group" aria-label="Account type">
-                <button type="button" data-psu-type="personal" aria-pressed="true">Personal</button>
-                <button type="button" data-psu-type="business" aria-pressed="false">Business</button>
+        <nav class="subnav" aria-label="Banks">
+          <button type="button" data-view="connected">Connected</button>
+          <button type="button" data-view="connect">Add bank</button>
+          <button type="button" data-view="schedule">Sync schedule</button>
+        </nav>
+        <div data-pane="connected" hidden>
+          <div class="card-flush">
+            <div class="card-head">
+              <div>
+                <h2>Connected</h2>
+                <div class="body-sm" id="connectedSubLabel">Read-only institutions</div>
               </div>
-            </div>
-
-            <label class="field">
-              <span class="label-md">Find your bank</span>
-              <div class="search-wrap">
-                ${iconSpan("search")}
-                <input type="search" id="bankSearchInput" placeholder="Filter by bank name..." />
-              </div>
-            </label>
-          </div>
-
-          <div class="bank-list" id="bankList">
-            <div class="bank-row"><span class="body-sm">The list of banks appears once your access key works.</span><button type="button" class="btn btn-sm" data-goto="key">Go to step 1</button></div>
-          </div>
-
-          <!-- Inline Approval Drawer -->
-          <div class="approval-drawer" id="approvalDrawer">
-            <div class="row-between">
-              <div style="display:inline-flex;align-items:center;gap:8px">
-                ${iconSpan("progress_activity", "spin", 'id="drawerSpinner" style="color:var(--swiss-cobalt)"')}
-                <span class="title-md" id="drawerTitle" style="color:var(--on-cobalt-tint)">Waiting for approval</span>
-              </div>
-              <button class="btn btn-sm" type="button" id="closeDrawerBtn" aria-label="Close drawer" style="padding:4px 6px">
-                ${iconSpan("close")}
+              <button class="btn btn-sm btn-obsidian" type="button" id="syncAllBtn">
+                ${iconSpan("sync")}
+                <span>Sync all</span>
               </button>
             </div>
-
-            <div class="drawer-grid">
-              <div class="qr-card" id="authQrBox" aria-label="Bank approval QR code"></div>
-              <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
-                <span class="body-sm" id="drawerHint" style="color:var(--on-cobalt-tint)">Approve in the tab that just opened, or scan this to do it on your phone.</span>
-                <div style="display:flex;flex-wrap:wrap;gap:8px">
-                  <a class="btn btn-sm btn-obsidian" id="openAuthTabBtn" href="#" target="_blank" rel="noopener">
-                    ${iconSpan("open_in_new")}
-                    <span id="openAuthTabLabel">Open tab</span>
-                  </a>
-                  <button class="btn btn-sm" type="button" id="copyAuthLinkBtn">
-                    ${iconSpan("content_copy")}
-                    <span>Copy link</span>
-                  </button>
-                </div>
-
-                <details id="manualPasteDetails">
-                  <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--swiss-cobalt)">Paste callback URL</summary>
-                  <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
-                    <input class="mono" type="url" id="callbackPasteInput" placeholder="https://razvangirgiz.github.io/bilan/callback.html?code=..." style="flex:1;min-width:180px;height:32px" />
-                    <button class="btn btn-sm btn-cobalt" type="button" id="completeCallbackBtn">Verify</button>
-                  </div>
-                </details>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- CSV Card -->
-        <div class="card hidden" id="bankTabCsv">
-          <div class="dropzone" id="csvDropzone" tabindex="0" role="button" aria-label="Drop CSV statement">
-            <input type="file" id="csvFileInput" accept=".csv,text/csv" hidden />
-            <div class="dropzone-circle">
-              ${iconSpan("table_view")}
-            </div>
-            <div class="title-md" id="csvDropTitle">Drop .csv statement</div>
-          </div>
-
-          <div class="grid-2">
-            <label class="field">
-              <span class="label-md">Bank</span>
-              <input type="text" id="csvBankName" placeholder="Banca Transilvania" />
-            </label>
-            <label class="field">
-              <span class="label-md">Account</span>
-              <input type="text" id="csvAccountAlias" placeholder="BT Personal RON" />
-            </label>
-          </div>
-
-          <div class="grid-3">
-            <label class="field">
-              <span class="label-md">Link to entity</span>
-              <select id="csvEntitySelect">
-                <option value="personal">Personal</option>
-              </select>
-            </label>
-            <label class="field">
-              <span class="label-md">Currency</span>
-              <select id="csvCurrency">
-                <option value="RON">RON</option>
-                <option value="EUR">EUR</option>
-                <option value="GBP">GBP</option>
-                <option value="USD">USD</option>
-              </select>
-            </label>
-            <label class="field">
-              <span class="label-md">Balance (optional)</span>
-              <input class="tabular" type="number" step="0.01" id="csvBalance" placeholder="Auto" />
-            </label>
-          </div>
-
-          <div style="display:flex;justify-content:flex-end">
-            <button class="btn btn-obsidian" type="button" id="importCsvBtn">Import</button>
-          </div>
-        </div>
-
-        <!-- Connected Banks Table Card -->
-        <div class="card-flush">
-          <div class="card-head">
-            <div>
-              <h2>Connected</h2>
-              <div class="body-sm" id="connectedSubLabel">Read-only institutions</div>
-            </div>
-            <button class="btn btn-sm btn-obsidian" type="button" id="syncAllBtn">
-              ${iconSpan("sync")}
-              <span>Sync all</span>
-            </button>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Bank</th>
-                  <th>Entity</th>
-                  <th>Status</th>
-                  <th class="num">Expires</th>
-                  <th class="num col-hide-sm">Synced</th>
-                  <th class="num" aria-label="Actions"></th>
-                </tr>
-              </thead>
-              <tbody id="connectionsTbody">
-                <tr><td colspan="6" class="body-sm">No banks connected yet.</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-        <!-- Background Auto-Sync Card (below the banks: it only matters once one is connected) -->
-        <div class="card" id="autoSyncCard">
-          <div class="row-between">
-            <div style="display:flex;align-items:center;gap:12px">
-              <div class="icon-box">
-                ${iconSpan("schedule")}
-              </div>
-              <div>
-                <div class="title-md">Background auto-sync</div>
-                <div class="body-sm" id="autoSyncSub">macOS LaunchAgent · stays within PSD2 4x/day bank limit</div>
-              </div>
-            </div>
-            <span class="status-pill neutral" id="autoSyncStatusPill">
-              <span class="dot muted" id="autoSyncStatusDot" aria-hidden="true"></span>
-              <span id="autoSyncStatusText">Off</span>
-            </span>
-          </div>
-
-          <div class="autosync-controls">
-            <div class="preset-row" id="autoSyncPresets" role="group" aria-label="Sync frequency">
-              <button type="button" class="preset-btn" data-sync-preset="1x" aria-pressed="false" title="08:00">1x daily</button>
-              <button type="button" class="preset-btn" data-sync-preset="2x" aria-pressed="true" title="08:00 · 20:00">2x daily</button>
-              <button type="button" class="preset-btn" data-sync-preset="3x" aria-pressed="false" title="08:00 · 14:00 · 20:00">3x daily</button>
-              <button type="button" class="preset-btn" data-sync-preset="4x" aria-pressed="false" title="07:00 · 12:00 · 17:00 · 22:00">4x max</button>
-            </div>
-            <div style="display:flex;align-items:center;gap:8px">
-              <button type="button" class="btn btn-sm btn-obsidian" id="autoSyncToggleBtn">Enable auto-sync</button>
-            </div>
-          </div>
-
-          <div class="autosync-meta tabular" id="autoSyncMeta"></div>
-
-          <details class="sync-runs-log" id="syncRunsDetails">
-            <summary>
-              <span style="display:inline-flex;align-items:center;gap:7px">
-                ${iconSpan("history", "", 'style="font-size:16px"')}
-                <span id="syncRunsSummaryLabel">Recent sync runs</span>
-              </span>
-              ${iconSpan("expand_more", "chev")}
-            </summary>
             <div class="table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>Bank</th>
+                    <th>Workspace</th>
                     <th>Status</th>
-                    <th class="num">Added</th>
-                    <th class="num">When</th>
+                    <th class="num">Expires</th>
+                    <th class="num col-hide-sm">Synced</th>
+                    <th class="num" aria-label="Actions"></th>
                   </tr>
                 </thead>
-                <tbody id="syncRunsTbody">
-                  <tr><td colspan="4" class="body-sm">No sync runs recorded yet.</td></tr>
+                <tbody id="connectionsTbody">
+                  <tr><td colspan="6" class="body-sm">No banks connected yet.</td></tr>
                 </tbody>
               </table>
             </div>
-          </details>
+          </div>
         </div>
+        <div data-pane="connect" hidden>
+          <div class="card" id="bankTabPsd2">
+            <div>
+              <h2>Connect a bank</h2>
+              <div class="body-sm" style="margin-top:2px">Pick your bank and approve read-only access on its own page. bilan never sees your bank password and cannot move money.</div>
+            </div>
+            <div id="bankKeyRequired" class="row-between">
+              <span class="body-sm">Set up your Enable Banking key to see available banks.</span>
+              <button type="button" class="btn btn-obsidian" data-goto="key/access">Set up key</button>
+            </div>
+            <div class="grid-2" id="bankFields" hidden>
+              <label class="field">
+                <span class="label-md">Country</span>
+                <select id="countrySelect">
+                  <option value="RO">Romania (RO)</option>
+                  <option value="DE">Germany (DE)</option>
+                  <option value="FR">France (FR)</option>
+                  <option value="NL">Netherlands (NL)</option>
+                  <option value="ES">Spain (ES)</option>
+                  <option value="IT">Italy (IT)</option>
+                  <option value="BE">Belgium (BE)</option>
+                  <option value="LT">Lithuania (LT)</option>
+                  <option value="PL">Poland (PL)</option>
+                </select>
+              </label>
 
+              <label class="field onb-hide">
+                <span class="label-md">Add to workspace</span>
+                <select id="bankEntitySelect">
+                  <option value="personal">Personal</option>
+                </select>
+              </label>
+
+              <div class="field onb-hide">
+                <span class="label-md">Account type</span>
+                <div class="acct-toggle" role="group" aria-label="Account type">
+                  <button type="button" data-psu-type="personal" aria-pressed="true">Personal</button>
+                  <button type="button" data-psu-type="business" aria-pressed="false">Business</button>
+                </div>
+              </div>
+
+              <label class="field">
+                <span class="label-md">Find your bank</span>
+                <div class="search-wrap">
+                  ${iconSpan("search")}
+                  <input type="search" id="bankSearchInput" placeholder="Filter by bank name..." />
+                </div>
+              </label>
+            </div>
+
+            <div class="bank-list" id="bankList" aria-live="polite" hidden></div>
+
+            <!-- Inline Approval Drawer -->
+            <div class="approval-drawer" id="approvalDrawer">
+              <div class="row-between">
+                <div style="display:inline-flex;align-items:center;gap:8px">
+                  ${iconSpan("progress_activity", "spin", 'id="drawerSpinner" style="color:var(--swiss-cobalt)"')}
+                  <span class="title-md" id="drawerTitle" style="color:var(--on-cobalt-tint)">Waiting for approval</span>
+                </div>
+                <button class="btn btn-sm" type="button" id="closeDrawerBtn" aria-label="Close drawer" style="padding:4px 6px">
+                  ${iconSpan("close")}
+                </button>
+              </div>
+
+              <div class="drawer-grid">
+                <div class="qr-card" id="authQrBox" aria-label="Bank approval QR code"></div>
+                <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+                  <span class="body-sm" id="drawerHint" style="color:var(--on-cobalt-tint)">Approve in the tab that just opened, or scan this to do it on your phone.</span>
+                  <div style="display:flex;flex-wrap:wrap;gap:8px">
+                    <a class="btn btn-sm btn-obsidian" id="openAuthTabBtn" href="#" target="_blank" rel="noopener">
+                      ${iconSpan("open_in_new")}
+                      <span id="openAuthTabLabel">Open tab</span>
+                    </a>
+                    <button class="btn btn-sm" type="button" id="copyAuthLinkBtn">
+                      ${iconSpan("content_copy")}
+                      <span>Copy link</span>
+                    </button>
+                  </div>
+
+                  <details id="manualPasteDetails">
+                    <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--swiss-cobalt)">Paste callback URL</summary>
+                    <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+                      <input class="mono" type="url" id="callbackPasteInput" placeholder="https://razvangirgiz.github.io/bilan/callback.html?code=..." style="flex:1;min-width:180px;height:32px" />
+                      <button class="btn btn-sm btn-cobalt" type="button" id="completeCallbackBtn">Verify</button>
+                    </div>
+                  </details>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div data-pane="schedule" hidden>
+          <div class="card" id="autoSyncCard">
+            <div class="row-between">
+              <div style="display:flex;align-items:center;gap:12px">
+                <div class="icon-box">
+                  ${iconSpan("schedule")}
+                </div>
+                <div>
+                  <div class="title-md">Background auto-sync</div>
+                  <div class="body-sm" id="autoSyncSub">macOS LaunchAgent · stays within PSD2 4x/day bank limit</div>
+                </div>
+              </div>
+              <span class="status-pill neutral" id="autoSyncStatusPill">
+                <span class="dot muted" id="autoSyncStatusDot" aria-hidden="true"></span>
+                <span id="autoSyncStatusText">Off</span>
+              </span>
+            </div>
+
+            <div class="autosync-controls">
+              <div class="preset-row" id="autoSyncPresets" role="group" aria-label="Sync frequency">
+                <button type="button" class="preset-btn" data-sync-preset="1x" aria-pressed="false" title="08:00">1x daily</button>
+                <button type="button" class="preset-btn" data-sync-preset="2x" aria-pressed="true" title="08:00 · 20:00">2x daily</button>
+                <button type="button" class="preset-btn" data-sync-preset="3x" aria-pressed="false" title="08:00 · 14:00 · 20:00">3x daily</button>
+                <button type="button" class="preset-btn" data-sync-preset="4x" aria-pressed="false" title="07:00 · 12:00 · 17:00 · 22:00">4x max</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px">
+                <button type="button" class="btn btn-sm btn-obsidian" id="autoSyncToggleBtn">Enable auto-sync</button>
+              </div>
+            </div>
+
+            <div class="autosync-meta tabular" id="autoSyncMeta"></div>
+
+            <details class="sync-runs-log" id="syncRunsDetails">
+              <summary>
+                <span style="display:inline-flex;align-items:center;gap:7px">
+                  ${iconSpan("history", "", 'style="font-size:16px"')}
+                  <span id="syncRunsSummaryLabel">Recent sync runs</span>
+                </span>
+                ${iconSpan("expand_more", "chev")}
+              </summary>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Bank</th>
+                      <th>Status</th>
+                      <th class="num">Added</th>
+                      <th class="num">When</th>
+                    </tr>
+                  </thead>
+                  <tbody id="syncRunsTbody">
+                    <tr><td colspan="4" class="body-sm">No sync runs recorded yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </div>
+        </div>
       </section>
 
       <!-- 3. AI APPS -->
       <section class="panel" id="panel-clients">
-        <div class="page-head">
-          <div>
-            <h1>AI apps</h1>
-            <div class="body-sm" style="margin-top:2px;max-width:68ch">Pick the AI app you use and press Install. Restart the app, then ask it about your money. For an agent that runs somewhere else (ChatGPT, Claude on the web, n8n), use Cloud &amp; remote.</div>
-          </div>
-          <div class="segmented" role="tablist" aria-label="AI connection mode">
-            <button type="button" role="tab" aria-selected="true" data-ai-tab="local">Local desktop</button>
-            <button type="button" role="tab" aria-selected="false" data-ai-tab="remote">Cloud &amp; remote</button>
-          </div>
-        </div>
-
-        <div id="aiTabLocal" style="display:flex;flex-direction:column;gap:16px">
-          <div class="card-flush" id="clientsCard">
-            <div class="card-head">
-              <h2>Local desktop apps</h2>
-              <span class="label-sm">One click, nothing to configure</span>
-            </div>
-            <div id="clientsList"></div>
-          </div>
-
-          <!-- Dark Obsidian Manual Stdio JSON Card -->
-          <div class="obsidian-card">
-            <div class="row-between">
-              <h2 style="color:var(--on-obsidian)">Local stdio JSON</h2>
-              <button class="btn btn-sm btn-dark-ghost" type="button" id="copySnippetBtn">
-                ${iconSpan("content_copy")}
-                <span>Copy</span>
-              </button>
-            </div>
-            <pre class="json-pre" id="mcpSnippet"></pre>
-          </div>
-        </div>
-
-        <!-- Remote & Cloud Agents Card (Universal Streamable HTTP + SSE MCP Gateway) -->
-        <div class="card hidden" id="remoteGatewayCard">
-          <div class="row-between">
-            <div style="display:flex;align-items:center;gap:12px">
-              <div class="icon-box">
-                ${iconSpan("public")}
+        <div class="page-head"><h1>AI apps</h1></div>
+        <nav class="subnav" aria-label="AI apps">
+          <button type="button" data-view="local">On this computer</button>
+          <button type="button" data-view="remote">Cloud &amp; remote</button>
+        </nav>
+        <div data-pane="local" hidden>
+          <div id="aiTabLocal" style="display:flex;flex-direction:column;gap:16px">
+            <div class="card-flush" id="clientsCard">
+              <div class="card-head">
+                <h2>Local AI apps</h2>
+                <span class="label-sm">Add Bilan to your app, then restart it.</span>
               </div>
-              <div>
-                <div class="title-md">Remote &amp; cloud agents</div>
-                <div class="body-sm">Universal Streamable HTTP (/mcp) &amp; SSE (/sse) for Hark, Grokbot, ChatGPT, Claude web, OpenClaw, n8n</div>
-              </div>
+              <div id="clientsList"></div>
             </div>
-            <span class="status-pill neutral" id="gwStatusPill">
-              <span class="dot muted" id="gwStatusDot" aria-hidden="true"></span>
-              <span id="gwStatusText">Checking...</span>
-            </span>
-          </div>
 
-          <div class="gw-endpoint-box">
-            <div style="min-width:0">
-              <div class="label-sm" id="gwEndpointLabel">Local MCP endpoint</div>
-              <div class="gw-endpoint-url tabular" id="gwMcpUrlText">http://127.0.0.1:8789/mcp</div>
-            </div>
-            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
-              <button type="button" class="btn btn-sm" id="copyGwMcpBtn">
-                ${iconSpan("content_copy")}
-                <span>Copy /mcp</span>
-              </button>
-              <button type="button" class="btn btn-sm" id="copyGwSseBtn">Copy /sse</button>
-              <button type="button" class="btn btn-sm" id="gwToggleBtn">Stop</button>
-              <button type="button" class="btn btn-sm btn-obsidian" id="gwTunnelBtn">Start HTTPS tunnel</button>
-            </div>
-          </div>
-
-          <div class="gw-error-note hidden" id="gwTunnelError"></div>
-
-          <div class="gw-isolation-note">
-            ${iconSpan("lock")}
-            <span id="gwIsolationText">Isolated on 127.0.0.1:8789. Tunneling exposes only Bearer-authenticated MCP tools, never this Setup UI or .pem keys.</span>
-          </div>
-
-          <!-- One-time API key reveal banner -->
-          <div class="obsidian-card gw-reveal hidden" id="gwRevealCard">
-            <div class="row-between">
-              <div>
-                <div class="title-md" style="color:var(--on-obsidian)" id="gwRevealTitle">API key created (copy now, shown once)</div>
-                <div class="body-sm" style="color:var(--obsidian-muted)" id="gwRevealSub">Store this key in your agent connector. Only its SHA-256 hash is kept locally.</div>
-              </div>
-              <button type="button" class="btn btn-sm btn-dark-ghost" id="dismissRevealBtn">Done</button>
-            </div>
-            <div class="gw-reveal-row">
-              <div style="min-width:0">
-                <div class="label-sm" style="color:var(--obsidian-muted)">MCP URL</div>
-                <div class="gw-reveal-code" id="gwRevealUrl"></div>
-              </div>
-              <button type="button" class="btn btn-sm btn-dark-ghost" id="copyRevealUrlBtn">Copy URL</button>
-            </div>
-            <div class="gw-reveal-row">
-              <div style="min-width:0">
-                <div class="label-sm" style="color:var(--obsidian-muted)">Authorization header</div>
-                <div class="gw-reveal-code" id="gwRevealBearer"></div>
-              </div>
-              <button type="button" class="btn btn-sm btn-dark-ghost" id="copyRevealBearerBtn">Copy Bearer</button>
-            </div>
-            <div>
-              <div class="row-between" style="margin-bottom:6px">
-                <span class="label-sm" style="color:var(--obsidian-muted)">Remote MCP JSON config</span>
-                <button type="button" class="btn btn-sm btn-dark-ghost" id="copyRevealJsonBtn">
+            <!-- Dark Obsidian Manual Stdio JSON Card -->
+            <div class="obsidian-card">
+              <div class="row-between">
+                <h2 style="color:var(--on-obsidian)">Local stdio JSON</h2>
+                <button class="btn btn-sm btn-dark-ghost" type="button" id="copySnippetBtn">
                   ${iconSpan("content_copy")}
-                  <span>Copy JSON</span>
+                  <span>Copy</span>
                 </button>
               </div>
-              <pre class="json-pre" id="gwRevealJson"></pre>
+              <pre class="json-pre" id="mcpSnippet"></pre>
             </div>
           </div>
-
-          <!-- Agent API Keys -->
-          <div class="gw-subhead">
-            <div>
-              <div class="title-md">Agent API keys</div>
-              <div class="body-sm">Mint a separate key per agent or business workspace and revoke instantly anytime.</div>
+          <details class="card prompts"><summary>Questions to copy</summary>
+            <div class="prompt-grid">
+              <button type="button" class="prompt-card" data-prompt="What changed in my accounts this month?">What changed this month?</button>
+              <button type="button" class="prompt-card" data-prompt="List my subscriptions and their total yearly cost.">What do my subscriptions cost?</button>
             </div>
-            <button type="button" class="btn btn-sm btn-obsidian" id="openTokenComposerBtn">
-              ${iconSpan("add")}
-              <span>New API key</span>
-            </button>
-          </div>
-
-          <form class="token-composer" id="tokenComposerForm">
-            <div class="grid-3">
-              <label class="field">
-                <span class="label-md">Agent name</span>
-                <input type="text" id="newTokenName" placeholder="Hark, Grokbot, ChatGPT, n8n..." maxlength="60" required />
-              </label>
-              <label class="field">
-                <span class="label-md">Permissions</span>
-                <select id="newTokenScope">
-                  <option value="read_only">Read-only (recommended)</option>
-                  <option value="read_write">Read + tag, rules &amp; budgets</option>
-                </select>
-              </label>
-              <label class="field">
-                <span class="label-md">Entity scope</span>
-                <select id="newTokenEntity">
-                  <option value="">All entities</option>
-                </select>
-              </label>
-            </div>
-            <div style="display:flex;justify-content:flex-end;gap:8px">
-              <button type="button" class="btn btn-sm" id="cancelTokenBtn">Cancel</button>
-              <button type="submit" class="btn btn-sm btn-obsidian" id="createTokenBtn">Create key</button>
-            </div>
-          </form>
-
-          <div class="table-wrap gw-table-inset">
-            <table>
-              <thead>
-                <tr>
-                  <th>Agent</th>
-                  <th>Key</th>
-                  <th>Scope</th>
-                  <th class="col-hide-sm">Entity</th>
-                  <th class="num col-hide-sm">Activity</th>
-                  <th class="num" aria-label="Actions"></th>
-                </tr>
-              </thead>
-              <tbody id="gwTokensTbody">
-                <tr><td colspan="6" class="body-sm">No remote agent keys yet. Create one to connect Hark, Grokbot, ChatGPT, or custom apps.</td></tr>
-              </tbody>
-            </table>
-          </div>
-
-          <details class="sync-runs-log" id="gwAuditDetails">
-            <summary>
-              <span style="display:inline-flex;align-items:center;gap:7px">
-                ${iconSpan("history", "", 'style="font-size:16px"')}
-                <span id="gwAuditSummaryLabel">Recent remote calls (0)</span>
+          </details>
+        </div>
+        <div data-pane="remote" hidden>
+          <div class="card" id="remoteGatewayCard">
+            <div class="row-between">
+              <div style="display:flex;align-items:center;gap:12px">
+                <div class="icon-box">
+                  ${iconSpan("public")}
+                </div>
+                <div>
+                  <div class="title-md">Remote &amp; cloud agents</div>
+                  <div class="body-sm">Universal Streamable HTTP (/mcp) &amp; SSE (/sse) for Hark, Grokbot, ChatGPT, Claude web, OpenClaw, n8n</div>
+                </div>
+              </div>
+              <span class="status-pill neutral" id="gwStatusPill">
+                <span class="dot muted" id="gwStatusDot" aria-hidden="true"></span>
+                <span id="gwStatusText">Checking...</span>
               </span>
-              ${iconSpan("expand_more", "chev")}
-            </summary>
-            <div class="table-wrap">
+            </div>
+
+            <div class="gw-endpoint-box">
+              <div style="min-width:0">
+                <div class="label-sm" id="gwEndpointLabel">Local MCP endpoint</div>
+                <div class="gw-endpoint-url tabular" id="gwMcpUrlText">http://127.0.0.1:8789/mcp</div>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+                <button type="button" class="btn btn-sm" id="copyGwMcpBtn">
+                  ${iconSpan("content_copy")}
+                  <span>Copy /mcp</span>
+                </button>
+                <button type="button" class="btn btn-sm" id="copyGwSseBtn">Copy /sse</button>
+                <button type="button" class="btn btn-sm" id="gwToggleBtn">Stop</button>
+                <button type="button" class="btn btn-sm btn-obsidian" id="gwTunnelBtn">Start HTTPS tunnel</button>
+              </div>
+            </div>
+
+            <div class="gw-error-note hidden" id="gwTunnelError"></div>
+
+            <div class="gw-isolation-note">
+              ${iconSpan("lock")}
+              <span id="gwIsolationText">Isolated on 127.0.0.1:8789. Tunneling exposes only Bearer-authenticated MCP tools, never this Setup UI or .pem keys.</span>
+            </div>
+
+            <!-- One-time API key reveal banner -->
+            <div class="obsidian-card gw-reveal hidden" id="gwRevealCard">
+              <div class="row-between">
+                <div>
+                  <div class="title-md" style="color:var(--on-obsidian)" id="gwRevealTitle">API key created (copy now, shown once)</div>
+                  <div class="body-sm" style="color:var(--obsidian-muted)" id="gwRevealSub">Store this key in your agent connector. Only its SHA-256 hash is kept locally.</div>
+                </div>
+                <button type="button" class="btn btn-sm btn-dark-ghost" id="dismissRevealBtn">Done</button>
+              </div>
+              <div class="gw-reveal-row">
+                <div style="min-width:0">
+                  <div class="label-sm" style="color:var(--obsidian-muted)">MCP URL</div>
+                  <div class="gw-reveal-code" id="gwRevealUrl"></div>
+                </div>
+                <button type="button" class="btn btn-sm btn-dark-ghost" id="copyRevealUrlBtn">Copy URL</button>
+              </div>
+              <div class="gw-reveal-row">
+                <div style="min-width:0">
+                  <div class="label-sm" style="color:var(--obsidian-muted)">Authorization header</div>
+                  <div class="gw-reveal-code" id="gwRevealBearer"></div>
+                </div>
+                <button type="button" class="btn btn-sm btn-dark-ghost" id="copyRevealBearerBtn">Copy Bearer</button>
+              </div>
+              <div>
+                <div class="row-between" style="margin-bottom:6px">
+                  <span class="label-sm" style="color:var(--obsidian-muted)">Remote MCP JSON config</span>
+                  <button type="button" class="btn btn-sm btn-dark-ghost" id="copyRevealJsonBtn">
+                    ${iconSpan("content_copy")}
+                    <span>Copy JSON</span>
+                  </button>
+                </div>
+                <pre class="json-pre" id="gwRevealJson"></pre>
+              </div>
+            </div>
+
+            <!-- Agent API Keys -->
+            <div class="gw-subhead">
+              <div>
+                <div class="title-md">Agent API keys</div>
+                <div class="body-sm">Mint a separate key per agent or business workspace and revoke instantly anytime.</div>
+              </div>
+              <button type="button" class="btn btn-sm btn-obsidian" id="openTokenComposerBtn">
+                ${iconSpan("add")}
+                <span>New API key</span>
+              </button>
+            </div>
+
+            <form class="token-composer" id="tokenComposerForm">
+              <div class="grid-3">
+                <label class="field">
+                  <span class="label-md">Agent name</span>
+                  <input type="text" id="newTokenName" placeholder="Hark, Grokbot, ChatGPT, n8n..." maxlength="60" required />
+                </label>
+                <label class="field">
+                  <span class="label-md">Permissions</span>
+                  <select id="newTokenScope">
+                    <option value="read_only">Read-only (recommended)</option>
+                    <option value="read_write">Read + tag, rules &amp; budgets</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="label-md">Workspace</span>
+                  <select id="newTokenEntity">
+                    <option value="">All workspaces</option>
+                  </select>
+                </label>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:8px">
+                <button type="button" class="btn btn-sm" id="cancelTokenBtn">Cancel</button>
+                <button type="submit" class="btn btn-sm btn-obsidian" id="createTokenBtn">Create key</button>
+              </div>
+            </form>
+
+            <div class="table-wrap gw-table-inset">
               <table>
                 <thead>
                   <tr>
                     <th>Agent</th>
-                    <th>Transport</th>
-                    <th>Method</th>
-                    <th>Status</th>
-                    <th class="num">When</th>
+                    <th>Key</th>
+                    <th>Scope</th>
+                    <th class="col-hide-sm">Workspace</th>
+                    <th class="num col-hide-sm">Activity</th>
+                    <th class="num" aria-label="Actions"></th>
                   </tr>
                 </thead>
-                <tbody id="gwAuditTbody">
-                  <tr><td colspan="5" class="body-sm">No remote calls recorded yet.</td></tr>
+                <tbody id="gwTokensTbody">
+                  <tr><td colspan="6" class="body-sm">No remote agent keys yet. Create one to connect Hark, Grokbot, ChatGPT, or custom apps.</td></tr>
                 </tbody>
               </table>
             </div>
-          </details>
+
+            <details class="sync-runs-log" id="gwAuditDetails">
+              <summary>
+                <span style="display:inline-flex;align-items:center;gap:7px">
+                  ${iconSpan("history", "", 'style="font-size:16px"')}
+                  <span id="gwAuditSummaryLabel">Recent remote calls (0)</span>
+                </span>
+                ${iconSpan("expand_more", "chev")}
+              </summary>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Agent</th>
+                      <th>Transport</th>
+                      <th>Method</th>
+                      <th>Status</th>
+                      <th class="num">When</th>
+                    </tr>
+                  </thead>
+                  <tbody id="gwAuditTbody">
+                    <tr><td colspan="5" class="body-sm">No remote calls recorded yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </div>
         </div>
       </section>
 
@@ -4553,22 +3931,17 @@ export function renderWizardHtml(params: {
       <section class="panel" id="panel-overview">
         <div class="page-head">
           <h1>Accounts</h1>
-          <div style="display:flex;align-items:center;gap:8px">
+          <div class="page-actions">
             <button class="btn btn-sm hidden" type="button" id="demoToggleBtn">Remove demo data</button>
-            <button class="btn btn-sm btn-obsidian" type="button" id="refreshOverviewBtn">
-              ${iconSpan("sync")}
-              <span>Sync</span>
-            </button>
+            <div class="page-actions" id="entityFilterBar"></div>
+            <button type="button" class="btn" id="openEntityComposerBtn">${iconSpan("add")}New workspace</button>
           </div>
         </div>
-
-        <!-- Personal / Business Entity Scope Bar -->
-        <div class="entity-bar" id="entityFilterBar" role="tablist" aria-label="Filter by entity"></div>
 
         <!-- Inline Create / Edit Business & Context Composer -->
         <form class="entity-composer" id="entityComposerForm">
           <div class="row-between">
-            <span class="title-md" id="entityComposerTitle">New business</span>
+            <span class="title-md" id="entityComposerTitle">New workspace</span>
             <button class="btn btn-sm" type="button" id="cancelEntityBtn" aria-label="Close" style="padding:4px 6px">
               ${iconSpan("close")}
             </button>
@@ -4658,15 +4031,17 @@ export function renderWizardHtml(params: {
               <div class="ledger-hero tabular" id="metricNetWorth">0.00 RON</div>
             </div>
             <div>
-              <div class="ledger-lbl">Month in</div>
+              <div class="ledger-lbl">Income this month</div>
               <div class="ledger-stat tabular" id="metricIncome" style="color:var(--on-obsidian)">+0.00 RON</div>
             </div>
             <div>
-              <div class="ledger-lbl">Month out</div>
+              <div class="ledger-lbl">Spending this month</div>
               <div class="ledger-stat tabular" id="metricExpenses" style="color:var(--obsidian-muted)">-0.00 RON</div>
             </div>
           </div>
 
+          <details class="balance-detail">
+            <summary>Balance breakdown</summary>
           <div class="ccy-section" id="ccySection">
             <div class="ccy-bar" id="ccyBar" role="img" aria-label="Currency split"></div>
             <div class="ccy-legend tabular" id="ccyLegend"></div>
@@ -4679,6 +4054,7 @@ export function renderWizardHtml(params: {
             ${iconSpan("smart_toy")}
             <span id="ledgerContextText"></span>
           </div>
+          </details>
         </div>
 
         <!-- Grouped Accounts Card -->
@@ -4702,27 +4078,12 @@ export function renderWizardHtml(params: {
           <div class="acc-hidden-bar hidden" id="accountsHiddenWrap"></div>
         </div>
 
-        <!-- Click-to-Copy AI Prompts -->
-        <div style="display:flex;flex-direction:column;gap:8px">
-          <h2>Ask AI</h2>
-          <div class="prompt-grid">
-            <button class="prompt-card" type="button" data-prompt="Compare my Personal vs Business cashflow and net worth this month.">
-              <span>Compare my Personal vs Business cashflow and net worth this month.</span>
-              ${iconSpan("content_copy", "", 'style="color:var(--muted-ink)"')}
-            </button>
-            <button class="prompt-card" type="button" data-prompt="List all recurring subscriptions and their annual total in RON.">
-              <span>List all recurring subscriptions and their annual total in RON.</span>
-              ${iconSpan("content_copy", "", 'style="color:var(--muted-ink)"')}
-            </button>
-          </div>
-        </div>
       </section>
-
       <!-- TRANSACTIONS -->
       <section class="panel" id="panel-transactions">
         <div class="page-head">
           <h1>Transactions</h1>
-          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+          <div class="page-actions">
             <button class="btn btn-sm" type="button" id="txUncatToggleBtn">
               <span id="txUncatToggleLabel">Uncategorized</span>
               <span class="btn-count-pill tabular hidden" id="txUncatCount">0</span>
@@ -4731,17 +4092,9 @@ export function renderWizardHtml(params: {
               ${iconSpan("tune")}
               <span id="txRulesToggleLabel">Rules</span>
             </button>
-            <button class="btn btn-sm" type="button" id="txApplyRulesBtn" title="Run auto-categorization rules on uncategorized rows">
-              ${iconSpan("auto_fix_high")}
-              <span>Run rules</span>
-            </button>
             <button class="btn btn-sm" type="button" id="txExportCsvBtn">
               ${iconSpan("download")}
-              <span>CSV</span>
-            </button>
-            <button class="btn btn-sm btn-obsidian" type="button" id="txSyncBtn">
-              ${iconSpan("sync")}
-              <span>Sync</span>
+              <span>Export CSV</span>
             </button>
           </div>
         </div>
@@ -4751,7 +4104,7 @@ export function renderWizardHtml(params: {
           <div class="row-between">
             <div>
               <div class="title-md">Auto-categorization rules</div>
-              <div class="body-sm">Matched in priority order on sync and when clicking Run rules.</div>
+              <div class="body-sm">Rules run in priority order on sync. Run now applies to all workspaces.</div>
             </div>
             <button class="btn btn-sm" type="button" id="closeRulesPanelBtn" aria-label="Close rules panel" style="padding:4px 6px">
               ${iconSpan("close")}
@@ -4760,53 +4113,55 @@ export function renderWizardHtml(params: {
           <div class="rules-list" id="txRulesList">
             <div class="rule-item"><span class="body-sm">Loading rules...</span></div>
           </div>
+          <div><button class="btn" type="button" id="txApplyRulesBtn">${iconSpan("auto_fix_high")}Run rules</button></div>
         </div>
 
-        <div class="entity-bar" id="txEntityFilterBar" role="tablist" aria-label="Filter transactions by entity"></div>
-
-        <!-- Streamlined Filter Toolbar Card (Stitch) -->
-        <div class="card" style="gap:8px;padding:10px 14px">
-          <div class="tx-filter-grid">
+        <div class="tx-controls">
+          <div class="tx-quick">
             <div class="search-wrap">
               ${iconSpan("search")}
               <input type="search" id="txSearchInput" aria-label="Search transactions" placeholder="Search merchant, notes..." />
             </div>
-
-            <select id="txAccountFilter" aria-label="Filter by account">
-              <option value="">All accounts</option>
-            </select>
-
-            <select id="txCategoryFilter" aria-label="Filter by category">
-              <option value="">All categories</option>
-            </select>
-
-            <select id="txDirectionFilter" aria-label="Filter by direction">
-              <option value="">All directions</option>
-              <option value="debit">Outflow only</option>
-              <option value="credit">Inflow only</option>
-            </select>
-          </div>
-
-          <div class="tx-filter-row2">
-            <div class="tx-date-group">
-              ${iconSpan("calendar_today", "", 'style="font-size:16px;color:var(--muted-ink)"')}
-              <select id="txPeriodPreset" aria-label="Date range" style="width:auto;height:30px;font-size:12px;border:0;background:transparent;padding:0 6px;font-weight:500">
-                <option value="90d">Last 90 days</option>
-                <option value="30d">Last 30 days</option>
-                <option value="month">This month</option>
-                <option value="last_month">Last month</option>
-                <option value="ytd">Year to date</option>
-                <option value="all">All time</option>
-                <option value="custom">Custom dates</option>
-              </select>
-              <input type="date" id="txDateFrom" aria-label="Date from" class="hidden" />
-              <input type="date" id="txDateTo" aria-label="Date to" class="hidden" />
+            <button type="button" id="txFilterBtn" aria-controls="txOptions" aria-expanded="false" class="btn">${iconSpan("tune")}<span>Filters</span></button>
               <button type="button" class="btn btn-sm hidden" id="txResetFiltersBtn">Reset</button>
+          </div>
+          <div id="txFilterSummary" class="body-sm" hidden></div>
+          <div id="txOptions" hidden>
+            <div class="tx-filter-grid">
+              <select id="txAccountFilter" aria-label="Filter by account">
+                <option value="">All accounts</option>
+              </select>
+
+              <select id="txCategoryFilter" aria-label="Filter by category">
+                <option value="">All categories</option>
+              </select>
+
+              <select id="txDirectionFilter" aria-label="Filter by direction">
+                <option value="">All directions</option>
+                <option value="debit">Outflow only</option>
+                <option value="credit">Inflow only</option>
+              </select>
             </div>
-            <label class="tx-check-pill">
-              <input type="checkbox" id="txHideTransfersCheck" checked />
-              <span>Hide internal transfers</span>
-            </label>
+            <div class="tx-filter-row2">
+              <div class="tx-date-group">
+                ${iconSpan("calendar_today", "", 'style="font-size:16px;color:var(--muted-ink)"')}
+                <select id="txPeriodPreset" aria-label="Date range" style="width:auto;height:30px;font-size:12px;border:0;background:transparent;padding:0 6px;font-weight:500">
+                  <option value="90d">Last 90 days</option>
+                  <option value="30d">Last 30 days</option>
+                  <option value="month">This month</option>
+                  <option value="last_month">Last month</option>
+                  <option value="ytd">Year to date</option>
+                  <option value="all">All time</option>
+                  <option value="custom">Custom dates</option>
+                </select>
+                <input type="date" id="txDateFrom" aria-label="Date from" class="hidden" />
+                <input type="date" id="txDateTo" aria-label="Date to" class="hidden" />
+              </div>
+              <label class="tx-check-pill">
+                <input type="checkbox" id="txHideTransfersCheck" checked />
+                <span>Hide internal transfers</span>
+              </label>
+            </div>
           </div>
         </div>
 
@@ -4889,237 +4244,238 @@ export function renderWizardHtml(params: {
             </button>
           </div>
         </div>
-
-        <div class="entity-bar" id="repEntityFilterBar" role="tablist" aria-label="Filter reports by entity"></div>
-
-        <!-- Obsidian KPI Executive Band (Stitch) -->
-        <div class="obsidian-card">
-          <div class="row-between">
-            <div class="ledger-lbl" style="margin:0">
-              <span class="mono" id="repPeriodRangeLabel">Cashflow summary</span>
-              <span class="ledger-scope-tag" id="repScopeTag">All</span>
+        <nav class="subnav" aria-label="Reports">
+          <button type="button" data-view="summary">Summary</button>
+          <button type="button" data-view="spending">Spending</button>
+          <button type="button" data-view="budgets">Budgets</button>
+          <button type="button" data-view="transfers">Transfers</button>
+          <button type="button" data-view="recurring">Recurring</button>
+        </nav>
+        <div id="reportNotice" class="body-sm" role="status" hidden></div>
+        <div data-pane="summary" hidden>
+          <div class="obsidian-card">
+            <div class="row-between">
+              <div class="ledger-lbl" style="margin:0">
+                <span class="mono" id="repPeriodRangeLabel">Cashflow summary</span>
+                <span class="ledger-scope-tag" id="repScopeTag">All</span>
+              </div>
+              <button type="button" class="rep-uncat-btn tabular" id="repUncatBannerBtn">
+                <span class="rep-uncat-ring" id="repUncatDot" aria-hidden="true"></span>
+                <span id="repUncatBanner">All categorized</span>
+              </button>
             </div>
-            <button type="button" class="rep-uncat-btn tabular" id="repUncatBannerBtn">
-              <span class="rep-uncat-ring" id="repUncatDot" aria-hidden="true"></span>
-              <span id="repUncatBanner">All categorized</span>
-            </button>
-          </div>
 
-          <div class="kpi-grid-4 tabular">
-            <div>
-              <div class="ledger-lbl">Total inflow</div>
-              <div class="kpi-val-lg" id="repKpiInflow">+0.00 RON</div>
-              <div class="kpi-trend" id="repTrendInflow"></div>
-            </div>
-            <div>
-              <div class="ledger-lbl">Total outflow</div>
-              <div class="kpi-val-lg muted" id="repKpiOutflow">-0.00 RON</div>
-              <div class="kpi-trend" id="repTrendOutflow"></div>
-            </div>
-            <div>
-              <div class="ledger-lbl">Net cashflow</div>
-              <div class="kpi-val-lg" id="repKpiNet">0.00 RON</div>
-              <div class="kpi-trend" id="repTrendNet"></div>
-            </div>
-            <div>
-              <div class="ledger-lbl">Savings / margin</div>
-              <div class="kpi-val-lg" id="repKpiRate">-</div>
-              <div class="kpi-trend" id="repTrendRate"></div>
-            </div>
-          </div>
-
-          <div class="ratio-section hidden" id="repRatioSection">
-            <div class="ratio-labels tabular">
-              <span id="repRatioInLbl">Inflow 0%</span>
-              <span id="repRatioOutLbl">Outflow 0%</span>
-            </div>
-            <div class="ratio-track" role="img" aria-label="Inflow vs Outflow ratio">
-              <div class="ratio-in" id="repRatioInBar" style="width:50%"></div>
-              <div class="ratio-out" id="repRatioOutBar" style="width:50%"></div>
-            </div>
-          </div>
-
-          <div class="ledger-context-note hidden" id="repContextNote">
-            ${iconSpan("smart_toy")}
-            <span id="repContextText"></span>
-          </div>
-        </div>
-
-        <!-- Entity Comparison Card (visible when viewing All or All business with 2+ entities) -->
-        <div class="card-flush hidden" id="repEntityCompareCard">
-          <div class="card-head">
-            <h2>By entity</h2>
-            <span class="label-sm tabular" id="repEntityCountLabel">RO · UK · Personal breakdown</span>
-          </div>
-          <div class="table-wrap">
-            <table class="rep-table">
-              <colgroup>
-                <col />
-                <col style="width:128px" />
-                <col style="width:128px" />
-                <col style="width:128px" />
-                <col class="col-hide-sm" style="width:74px" />
-                <col class="col-hide-sm" style="width:62px" />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th>Entity</th>
-                  <th class="num">Inflow</th>
-                  <th class="num">Outflow</th>
-                  <th class="num">Net</th>
-                  <th class="num col-hide-sm">Margin</th>
-                  <th class="num col-hide-sm">Tx</th>
-                </tr>
-              </thead>
-              <tbody id="repEntityCompareTbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Monthly Cashflow Bar Chart (Compact Pill Readout) -->
-        <div class="card">
-          <div class="row-between" style="align-items:center;gap:8px">
-            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
-              <h2>Monthly cashflow</h2>
-              <div class="chart-legend">
-                <span class="legend-key"><span class="legend-swatch" style="background:#0a0a0a"></span><span>Inflow</span></span>
-                <span class="legend-key"><span class="legend-swatch" style="background:#d4d4d8;border:1px solid #a1a1aa"></span><span>Outflow</span></span>
+            <div class="kpi-grid-4 tabular">
+              <div>
+                <div class="ledger-lbl">Total inflow</div>
+                <div class="kpi-val-lg" id="repKpiInflow">+0.00 RON</div>
+                <div class="kpi-trend" id="repTrendInflow"></div>
+              </div>
+              <div>
+                <div class="ledger-lbl">Total outflow</div>
+                <div class="kpi-val-lg muted" id="repKpiOutflow">-0.00 RON</div>
+                <div class="kpi-trend" id="repTrendOutflow"></div>
+              </div>
+              <div>
+                <div class="ledger-lbl">Net cashflow</div>
+                <div class="kpi-val-lg" id="repKpiNet">0.00 RON</div>
+                <div class="kpi-trend" id="repTrendNet"></div>
+              </div>
+              <div>
+                <div class="ledger-lbl">Savings / margin</div>
+                <div class="kpi-val-lg" id="repKpiRate">-</div>
+                <div class="kpi-trend" id="repTrendRate"></div>
               </div>
             </div>
-            <div class="chart-readout-pill tabular" id="repChartReadout">Hover a month · click to inspect</div>
-          </div>
-          <div class="chart-wrap" id="repChartWrap"></div>
-        </div>
 
-        <!-- Money Flow, Hubs & Pockets Topology (Deduplicated Internal Transfers) -->
-        <div class="card" id="repMoneyFlowCard">
-          <div class="row-between" style="flex-wrap:wrap;gap:8px">
-            <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:8px">
-              <h2>Money flow &amp; pockets</h2>
-              <span class="label-sm">Hubs, pockets &amp; deduplicated corridors</span>
+            <div class="ratio-section hidden" id="repRatioSection">
+              <div class="ratio-labels tabular">
+                <span id="repRatioInLbl">Inflow 0%</span>
+                <span id="repRatioOutLbl">Outflow 0%</span>
+              </div>
+              <div class="ratio-track" role="img" aria-label="Inflow vs Outflow ratio">
+                <div class="ratio-in" id="repRatioInBar" style="width:50%"></div>
+                <div class="ratio-out" id="repRatioOutBar" style="width:50%"></div>
+              </div>
             </div>
-            <span class="flow-dedup-pill tabular" id="repDedupBadge">0 internal movements deduplicated</span>
-          </div>
-          <div class="flow-grid" id="repMoneyFlowGrid"></div>
-          <div class="movers-strip hidden" id="repMoversStrip"></div>
-        </div>
 
-        <!-- Spending by Category & Top Merchants (Stitch Ranked Style) -->
-        <div class="grid-2">
+            <div class="ledger-context-note hidden" id="repContextNote">
+              ${iconSpan("smart_toy")}
+              <span id="repContextText"></span>
+            </div>
+          </div>
+          <div class="card">
+            <div class="row-between" style="align-items:center;gap:8px">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px">
+                <h2>Monthly cashflow</h2>
+                <div class="chart-legend">
+                  <span class="legend-key"><span class="legend-swatch" style="background:#0a0a0a"></span><span>Inflow</span></span>
+                  <span class="legend-key"><span class="legend-swatch" style="background:#d4d4d8;border:1px solid #a1a1aa"></span><span>Outflow</span></span>
+                </div>
+              </div>
+              <div class="chart-readout-pill tabular" id="repChartReadout">Hover a month · click to inspect</div>
+            </div>
+            <div class="chart-wrap" id="repChartWrap"></div>
+          </div>
+          <div class="card-flush hidden" id="repEntityCompareCard">
+            <div class="card-head">
+              <h2>By workspace</h2>
+              <span class="label-sm tabular" id="repEntityCountLabel">RO · UK · Personal breakdown</span>
+            </div>
+            <div class="table-wrap">
+              <table class="rep-table">
+                <colgroup>
+                  <col />
+                  <col style="width:128px" />
+                  <col style="width:128px" />
+                  <col style="width:128px" />
+                  <col class="col-hide-sm" style="width:74px" />
+                  <col class="col-hide-sm" style="width:62px" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>Workspace</th>
+                    <th class="num">Inflow</th>
+                    <th class="num">Outflow</th>
+                    <th class="num">Net</th>
+                    <th class="num col-hide-sm">Margin</th>
+                    <th class="num col-hide-sm">Tx</th>
+                  </tr>
+                </thead>
+                <tbody id="repEntityCompareTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div data-pane="spending" hidden>
+          <div class="grid-2">
+            <div class="card">
+              <div class="row-between">
+                <h2>Spending by category</h2>
+                <span class="label-sm tabular" id="repCatTotalLabel">Click to filter</span>
+              </div>
+              <div class="breakdown-list" id="repCategoryList"></div>
+            </div>
+
+            <div class="card">
+              <div class="row-between">
+                <h2>Top merchants</h2>
+                <span class="label-sm">By total spend</span>
+              </div>
+              <div class="merchant-rank-list" id="repMerchantList"></div>
+            </div>
+          </div>
+        </div>
+        <div data-pane="budgets" hidden>
           <div class="card">
             <div class="row-between">
-              <h2>Spending by category</h2>
-              <span class="label-sm tabular" id="repCatTotalLabel">Click to filter</span>
+              <div>
+                <h2>Budgets</h2>
+                <span class="body-sm" id="repBudgetMonthLabel">Monthly limits &amp; projected month-end pace</span>
+              </div>
+              <button type="button" class="btn btn-sm" id="openBudgetComposerBtn">
+                ${iconSpan("add")}
+                <span>New budget</span>
+              </button>
             </div>
-            <div class="breakdown-list" id="repCategoryList"></div>
-          </div>
 
-          <div class="card">
-            <div class="row-between">
-              <h2>Top merchants</h2>
-              <span class="label-sm">By total spend</span>
-            </div>
-            <div class="merchant-rank-list" id="repMerchantList"></div>
+            <form class="budget-composer" id="budgetComposerForm">
+              <div class="grid-3">
+                <label class="field">
+                  <span class="label-md">Name</span>
+                  <input type="text" id="newBudgetName" placeholder="Dining, Cloud Infra..." required />
+                </label>
+                <label class="field">
+                  <span class="label-md">Target</span>
+                  <select id="newBudgetTargetType">
+                    <option value="category">Category</option>
+                    <option value="total">Total monthly spend</option>
+                    <option value="tag">Tag</option>
+                  </select>
+                </label>
+                <label class="field" id="newBudgetTargetValWrap">
+                  <span class="label-md">Category / Tag</span>
+                  <input type="text" id="newBudgetTargetValue" list="txCategorySuggestions" placeholder="Groceries" />
+                </label>
+              </div>
+              <div class="grid-3">
+                <label class="field">
+                  <span class="label-md">Monthly limit</span>
+                  <input type="number" step="0.01" min="1" id="newBudgetLimit" placeholder="1500" required />
+                </label>
+                <label class="field">
+                  <span class="label-md">Currency</span>
+                  <select id="newBudgetCurrency">
+                    <option value="RON">RON</option>
+                    <option value="EUR">EUR</option>
+                    <option value="GBP">GBP</option>
+                    <option value="USD">USD</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="label-md">Workspace</span>
+                  <select id="newBudgetEntity">
+                    <option value="">All workspaces</option>
+                  </select>
+                </label>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:8px">
+                <button type="button" class="btn btn-sm" id="cancelBudgetBtn">Cancel</button>
+                <button type="submit" class="btn btn-sm btn-obsidian" id="saveBudgetBtn">Save budget</button>
+              </div>
+            </form>
+
+            <div class="budget-list" id="repBudgetsList"></div>
           </div>
         </div>
-
-        <!-- Budgets Card (Stitch Streamlined Strips) -->
-        <div class="card">
-          <div class="row-between">
-            <div>
-              <h2>Budgets</h2>
-              <span class="body-sm" id="repBudgetMonthLabel">Monthly limits &amp; projected month-end pace</span>
+        <div data-pane="transfers" hidden>
+          <div class="card" id="repMoneyFlowCard">
+            <div class="row-between" style="flex-wrap:wrap;gap:8px">
+              <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:8px">
+                <h2>Transfers between accounts</h2>
+                <span class="label-sm">Internal transfers are excluded from income and spending.</span>
+              </div>
+              <span class="flow-dedup-pill tabular" id="repDedupBadge">0 internal movements deduplicated</span>
             </div>
-            <button type="button" class="btn btn-sm" id="openBudgetComposerBtn">
-              ${iconSpan("add")}
-              <span>New budget</span>
-            </button>
+            <div class="flow-grid" id="repMoneyFlowGrid"></div>
+            <div class="movers-strip hidden" id="repMoversStrip"></div>
           </div>
-
-          <form class="budget-composer" id="budgetComposerForm">
-            <div class="grid-3">
-              <label class="field">
-                <span class="label-md">Name</span>
-                <input type="text" id="newBudgetName" placeholder="Dining, Cloud Infra..." required />
-              </label>
-              <label class="field">
-                <span class="label-md">Target</span>
-                <select id="newBudgetTargetType">
-                  <option value="category">Category</option>
-                  <option value="total">Total monthly spend</option>
-                  <option value="tag">Tag</option>
-                </select>
-              </label>
-              <label class="field" id="newBudgetTargetValWrap">
-                <span class="label-md">Category / Tag</span>
-                <input type="text" id="newBudgetTargetValue" list="txCategorySuggestions" placeholder="Groceries" />
-              </label>
-            </div>
-            <div class="grid-3">
-              <label class="field">
-                <span class="label-md">Monthly limit</span>
-                <input type="number" step="0.01" min="1" id="newBudgetLimit" placeholder="1500" required />
-              </label>
-              <label class="field">
-                <span class="label-md">Currency</span>
-                <select id="newBudgetCurrency">
-                  <option value="RON">RON</option>
-                  <option value="EUR">EUR</option>
-                  <option value="GBP">GBP</option>
-                  <option value="USD">USD</option>
-                </select>
-              </label>
-              <label class="field">
-                <span class="label-md">Entity scope</span>
-                <select id="newBudgetEntity">
-                  <option value="">All entities</option>
-                </select>
-              </label>
-            </div>
-            <div style="display:flex;justify-content:flex-end;gap:8px">
-              <button type="button" class="btn btn-sm" id="cancelBudgetBtn">Cancel</button>
-              <button type="submit" class="btn btn-sm btn-obsidian" id="saveBudgetBtn">Save budget</button>
-            </div>
-          </form>
-
-          <div class="budget-list" id="repBudgetsList"></div>
         </div>
-
-        <!-- Recurring Expenses Card -->
-        <div class="card-flush">
-          <div class="card-head">
-            <h2>Recurring expenses</h2>
-            <span class="mono tabular" style="color:var(--muted-ink)" id="repRecurringSummary">Detected subscriptions</span>
-          </div>
-          <div class="table-wrap">
-            <table class="rep-table">
-              <colgroup>
-                <col />
-                <col class="col-hide-sm" style="width:144px" />
-                <col style="width:86px" />
-                <col class="col-hide-sm" style="width:98px" />
-                <col style="width:116px" />
-                <col class="col-hide-sm" style="width:116px" />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th>Merchant</th>
-                  <th class="col-hide-sm">Category</th>
-                  <th>Cadence</th>
-                  <th class="num col-hide-sm">Next</th>
-                  <th class="num">Est. monthly</th>
-                  <th class="num col-hide-sm">Est. annual</th>
-                </tr>
-              </thead>
-              <tbody id="repRecurringTbody">
-                <tr><td colspan="6" class="body-sm">No recurring expenses detected yet.</td></tr>
-              </tbody>
-            </table>
+        <div data-pane="recurring" hidden>
+          <div class="card-flush">
+            <div class="card-head">
+              <h2>Recurring expenses</h2>
+              <span class="mono tabular" style="color:var(--muted-ink)" id="repRecurringSummary">Detected subscriptions</span>
+            </div>
+            <div class="table-wrap">
+              <table class="rep-table">
+                <colgroup>
+                  <col />
+                  <col class="col-hide-sm" style="width:144px" />
+                  <col style="width:86px" />
+                  <col class="col-hide-sm" style="width:98px" />
+                  <col style="width:116px" />
+                  <col class="col-hide-sm" style="width:116px" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>Merchant</th>
+                    <th class="col-hide-sm">Category</th>
+                    <th>Cadence</th>
+                    <th class="num col-hide-sm">Next</th>
+                    <th class="num">Est. monthly</th>
+                    <th class="num col-hide-sm">Est. annual</th>
+                  </tr>
+                </thead>
+                <tbody id="repRecurringTbody">
+                  <tr><td colspan="6" class="body-sm">No recurring expenses detected yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- PLANNER: Subscriptions, Debts, Survival, Wish List, Review Queue & Statement Upload -->
       <section class="panel" id="panel-planner">
         <div class="page-head">
           <h1>Planner</h1>
@@ -5130,237 +4486,275 @@ export function renderWizardHtml(params: {
             </button>
           </div>
         </div>
-
-        <div class="entity-bar" id="plEntityFilterBar" role="tablist" aria-label="Filter planner by entity"></div>
-        <div class="obsidian-card">
-          <div class="row-between">
-            <div class="ledger-lbl" style="margin:0">
-              <span class="mono">Weekly Snapshot &amp; Outgoings</span>
+        <nav class="subnav" aria-label="Planner">
+          <button type="button" data-view="forecast">Forecast</button>
+          <button type="button" data-view="purchase">Purchase</button>
+          <button type="button" data-view="subscriptions">Subscriptions</button>
+          <button type="button" data-view="debts">Debts</button>
+          <button type="button" data-view="wishlist">Wish list</button>
+        </nav>
+        <div id="plannerNotice" class="body-sm" role="status" hidden></div>
+        <div data-pane="forecast" hidden>
+          <div id="fcMissing" class="body-sm" hidden>Forecast unavailable. Check your accounts or refresh.</div>
+          <div class="card" id="plForecast" hidden>
+            <div class="fc-head">
+              <div class="fc-intro">
+                <h2>30-day cash forecast</h2>
+                <span class="label-sm" id="fcRange"></span>
+              </div>
+              <label class="field"><span class="label-md">Workspace</span><select id="fcOwner"></select></label>
+              <label class="field"><span class="label-md">Balance view</span><select id="fcAccount"></select></label>
             </div>
-            <span class="mono tabular" style="color:var(--muted-ink)" id="plBriefingWeek">-</span>
+            <div id="fcNotice" role="status"></div>
+            <div id="fcTimeline">
+              <div class="fc-totals tabular">
+                <div><span class="label-sm">Opening</span><strong id="fcOpening"></strong><small class="label-sm" id="fcStart"></small></div>
+                <div><span class="label-sm">Lowest balance</span><strong id="fcLow"></strong><small class="label-sm" id="fcLowDate"></small></div>
+                <div><span class="label-sm">Closing</span><strong id="fcClosing"></strong><small class="label-sm" id="fcEnd"></small></div>
+              </div>
+              <div id="fcChart"></div>
+              <div id="fcAxis" class="fc-axis label-sm"></div>
+              <div id="fcKey" class="fc-key label-sm"></div>
+              <div class="fc-day-head">
+                <button type="button" class="btn btn-sm" aria-label="Previous day" id="fcPrev">←</button>
+                <select id="fcDay" aria-label="Inspect date"></select>
+                <button type="button" class="btn btn-sm" aria-label="Next day" id="fcNext">→</button>
+                <strong class="tabular" id="fcDayClose"></strong>
+              </div>
+              <div id="fcEvents" aria-live="polite"></div>
+            </div>
+            <details id="fcMethods" class="body-sm">
+              <summary>Assumptions and accuracy</summary>
+              <div id="fcNotes"></div>
+              <div id="fcScores"></div>
+            </details>
           </div>
-          <div class="kpi-grid-4 tabular">
-            <div>
-              <div class="ledger-lbl">Subscriptions / mo</div>
-              <div class="kpi-val-lg" id="plKpiSubs">0.00</div>
-              <div class="kpi-trend" id="plKpiSubsSplit"></div>
+          <div class="obsidian-card">
+            <div class="row-between">
+              <div class="ledger-lbl" style="margin:0">
+                <span class="mono">Monthly commitments</span>
+              </div>
+              <span class="mono tabular" id="plBriefingWeek">-</span>
             </div>
-            <div>
-              <div class="ledger-lbl">Debts / mo</div>
-              <div class="kpi-val-lg" id="plKpiDebts">0.00</div>
-              <div class="kpi-trend" id="plKpiDebtsTotal"></div>
-              <div class="kpi-trend" id="plBankDebt" hidden></div>
-            </div>
-            <div>
-              <div class="ledger-lbl">Bare minimum / mo</div>
-              <div class="kpi-val-lg" id="plKpiSurvival">Setup needed</div>
-              <div class="kpi-trend" id="plKpiRunway"></div>
-            </div>
-            <div>
-              <div class="ledger-lbl">Free money now</div>
-              <div class="kpi-val-lg" id="plKpiFreeMoney">0.00</div>
-              <div class="kpi-trend" id="plKpiSurplus"></div>
+            <div class="kpi-grid-4 tabular">
+              <div>
+                <div class="ledger-lbl">Subscriptions / mo</div>
+                <div class="kpi-val-lg" id="plKpiSubs">0.00</div>
+                <div class="kpi-trend" id="plKpiSubsSplit"></div>
+              </div>
+              <div>
+                <div class="ledger-lbl">Debts / mo</div>
+                <div class="kpi-val-lg" id="plKpiDebts">0.00</div>
+                <div class="kpi-trend" id="plKpiDebtsTotal"></div>
+                <div class="kpi-trend" id="plBankDebt" hidden></div>
+              </div>
+              <div>
+                <div class="ledger-lbl">Bare minimum / mo</div>
+                <div class="kpi-val-lg" id="plKpiSurvival">Setup needed</div>
+                <div class="kpi-trend" id="plKpiRunway"></div>
+              </div>
+              <div>
+                <div class="ledger-lbl">Free money now</div>
+                <div class="kpi-val-lg" id="plKpiFreeMoney">0.00</div>
+                <div class="kpi-trend" id="plKpiSurplus"></div>
+              </div>
             </div>
           </div>
         </div>
-
-        <div class="card" id="plForecast" hidden>
-          <div class="fc-head">
-            <div class="fc-intro">
-              <h2>30-day cash forecast</h2>
-              <span class="label-sm" id="fcRange"></span>
+        <div data-pane="purchase" hidden>
+          <div class="card">
+            <div class="row-between">
+              <h2>Can I afford it?</h2>
+              <span class="label-sm" id="plWindow"></span>
             </div>
-            <label class="field"><span class="label-md">Workspace</span><select id="fcOwner"></select></label>
-            <label class="field"><span class="label-md">Balance view</span><select id="fcAccount"></select></label>
-          </div>
-          <div id="fcNotice" role="status"></div>
-          <div id="fcTimeline">
-            <div class="fc-totals tabular">
-              <div><span class="label-sm">Opening</span><strong id="fcOpening"></strong><small class="label-sm" id="fcStart"></small></div>
-              <div><span class="label-sm">Lowest balance</span><strong id="fcLow"></strong><small class="label-sm" id="fcLowDate"></small></div>
-              <div><span class="label-sm">Closing</span><strong id="fcClosing"></strong><small class="label-sm" id="fcEnd"></small></div>
-            </div>
-            <div id="fcChart"></div>
-            <div id="fcAxis" class="fc-axis label-sm"></div>
-            <div id="fcKey" class="fc-key label-sm"></div>
-            <div class="fc-day-head">
-              <button type="button" class="btn btn-sm" aria-label="Previous day" id="fcPrev">←</button>
-              <select id="fcDay" aria-label="Inspect date"></select>
-              <button type="button" class="btn btn-sm" aria-label="Next day" id="fcNext">→</button>
-              <strong class="tabular" id="fcDayClose"></strong>
-            </div>
-            <div id="fcEvents" aria-live="polite"></div>
-          </div>
-          <details id="fcMethods" class="body-sm">
-            <summary>Assumptions and accuracy</summary>
-            <div id="fcNotes"></div>
-            <div id="fcScores"></div>
-          </details>
-        </div>
-
-        <div class="card">
-          <div class="row-between">
-            <h2>Can I afford it?</h2>
-            <span class="label-sm" id="plWindow"></span>
-          </div>
-          <form id="plDecision" class="pl-form">
-            <label class="field"><span class="label-md">Paying workspace</span><select id="plBuyer" required></select></label>
-            <label class="field"><span class="label-md" id="plAmountLabel">Price</span>
-              <input id="plPrice" type="number" step="0.01" min="0.01" required placeholder="0.00" /></label>
-            <button type="submit" class="btn btn-cobalt" id="plCheck">Check purchase</button>
-          </form>
-          <div class="body-sm" id="plVerdict" role="status"></div>
-          <div class="body-sm" id="plIssues"></div>
-          <div id="plCardBox" hidden>
-            <h3>Current card statement</h3>
-            <div class="body-sm">Enter only the amount still due for this statement. Saving it does not send money or schedule recurring payments.</div>
-            <form class="pl-form" id="plStatement">
-              <label class="field"><span class="label-md">Card</span><select id="plCard" required></select></label>
-              <label class="field"><span class="label-md" id="plDueLabel">Remaining payment</span>
-                <input id="plDueAmount" type="number" min="0" step="0.01" required /></label>
-              <label class="field"><span class="label-md">Due date</span>
-                <input id="plDueDate" type="date" required /></label>
-              <label class="field"><span class="label-md">Pay from (optional)</span><select id="plPayer"></select></label>
-              <button type="submit" class="btn">Save statement</button>
+            <form id="plDecision" class="pl-form">
+              <label class="field"><span class="label-md">Paying workspace</span><select id="plBuyer" required></select></label>
+              <label class="field"><span class="label-md" id="plAmountLabel">Price</span>
+                <input id="plPrice" type="number" step="0.01" min="0.01" required placeholder="0.00" /></label>
+              <button type="submit" class="btn btn-cobalt" id="plCheck">Check purchase</button>
             </form>
-          </div>
-        </div>
-
-        <div class="card-flush">
-          <div class="card-head">
-            <h2>Subscriptions &amp; Renewals</h2>
-            <span class="label-sm tabular" id="plSubsMeta">0 tracked</span>
-          </div>
-          <div class="table-wrap">
-            <table class="rep-table">
-              <thead>
-                <tr>
-                  <th>Service</th>
-                  <th>Status</th>
-                  <th>Cadence</th>
-                  <th class="num">Next due</th>
-                  <th class="num">Monthly eq.</th>
-                  <th class="num">Actions</th>
-                </tr>
-              </thead>
-              <tbody id="plSubsTbody">
-                <tr><td colspan="6" class="body-sm">Loading subscriptions...</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="card-flush">
-          <div class="card-head">
-            <h2>Debts</h2>
-            <span class="label-sm tabular" id="plDebtsMeta">0 active</span>
-          </div>
-          <div class="table-wrap">
-            <table class="rep-table">
-              <thead>
-                <tr>
-                  <th>Lender</th>
-                  <th>Type</th>
-                  <th class="num">Balance left</th>
-                  <th class="num">Monthly</th>
-                  <th class="num">APR</th>
-                  <th class="num">Payoff</th>
-                </tr>
-              </thead>
-              <tbody id="plDebtsTbody">
-                <tr><td colspan="6" class="body-sm">No debts tracked yet.</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="card-flush">
-          <div class="card-head">
-            <h2>Wish List &amp; Survival Cut List</h2>
-            <span class="label-sm tabular" id="plWishMeta">0 items</span>
-          </div>
-          <div class="table-wrap">
-            <table class="rep-table">
-              <thead>
-                <tr>
-                  <th>Wish item</th>
-                  <th>Status</th>
-                  <th class="num">Price</th>
-                  <th class="num">Covered</th>
-                  <th class="num">Affordable by</th>
-                </tr>
-              </thead>
-              <tbody id="plWishTbody">
-                <tr><td colspan="5" class="body-sm">No wish list items yet.</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <div class="table-wrap" style="border-top:1px solid var(--border)">
-            <table class="rep-table">
-              <thead>
-                <tr>
-                  <th>Cut list item</th>
-                  <th>Priority</th>
-                  <th class="num">Saves / mo</th>
-                  <th class="num">Running saving</th>
-                  <th class="num">Runway after</th>
-                </tr>
-              </thead>
-              <tbody id="plCutTbody">
-                <tr><td colspan="5" class="body-sm">Set priorities via MCP or API to populate the survival cut list.</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="card-flush">
-          <div class="card-head">
-            <h2>Review Queue (Near-Matches &amp; Unmarked Transfers)</h2>
-            <span class="label-sm tabular" id="plReviewMeta">0 waiting</span>
-          </div>
-          <div class="table-wrap">
-            <table class="rep-table">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>Type</th>
-                  <th>Counterparty / Reason</th>
-                  <th class="num">Amount</th>
-                  <th class="num">Action</th>
-                </tr>
-              </thead>
-              <tbody id="plReviewTbody">
-                <tr><td colspan="5" class="body-sm">Nothing waiting for review.</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="card-flush">
-          <div class="card-head">
-            <h2>Statement Upload (CSV or PDF, up to 15 MB)</h2>
-            <span class="label-sm">1-to-1 dedup &amp; balance reconciliation</span>
-          </div>
-          <div style="padding:16px;display:grid;gap:12px">
-            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
-              <label class="field" style="flex:1;min-width:200px">
-                <span class="tx-ed-lbl">Target account (optional backfill)</span>
-                <select id="plStmtAccountSelect"><option value="">New standalone account</option></select>
-              </label>
-              <label class="field" style="flex:1;min-width:200px">
-                <span class="tx-ed-lbl">Statement file (.csv or .pdf)</span>
-                <input type="file" id="plStmtFileInput" accept=".csv,.tsv,.pdf" />
-              </label>
-              <label class="field" style="width:160px">
-                <span class="tx-ed-lbl">PDF password (optional)</span>
-                <input type="password" id="plStmtPassword" placeholder="Optional" />
-              </label>
-              <button class="btn btn-sm btn-obsidian" type="button" id="plStmtUploadBtn">
-                ${iconSpan("upload_file")}
-                <span>Upload statement</span>
-              </button>
+            <div class="body-sm" id="plVerdict" role="status"></div>
+            <div class="body-sm" id="plIssues"></div>
+            <div id="plCardBox" hidden>
+              <h3>Current card statement</h3>
+              <div class="body-sm">Enter only the amount still due for this statement. Saving it does not send money or schedule recurring payments.</div>
+              <form class="pl-form" id="plStatement">
+                <label class="field"><span class="label-md">Card</span><select id="plCard" required></select></label>
+                <label class="field"><span class="label-md" id="plDueLabel">Remaining payment</span>
+                  <input id="plDueAmount" type="number" min="0" step="0.01" required /></label>
+                <label class="field"><span class="label-md">Due date</span>
+                  <input id="plDueDate" type="date" required /></label>
+                <label class="field"><span class="label-md">Pay from (optional)</span><select id="plPayer"></select></label>
+                <button type="submit" class="btn">Save statement</button>
+              </form>
             </div>
-            <div class="body-sm mono" id="plStmtResult"></div>
+          </div>
+        </div>
+        <div data-pane="subscriptions" hidden>
+          <div class="card-flush">
+            <div class="card-head">
+              <h2>Subscriptions</h2>
+              <span class="label-sm tabular" id="plSubsMeta">0 tracked</span>
+            </div>
+            <div class="table-wrap">
+              <table class="rep-table">
+                <thead>
+                  <tr>
+                    <th>Service</th>
+                    <th>Status</th>
+                    <th>Cadence</th>
+                    <th class="num">Next due</th>
+                    <th class="num">Monthly cost</th>
+                    <th class="num">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="plSubsTbody">
+                  <tr><td colspan="6" class="body-sm">Loading subscriptions...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div data-pane="debts" hidden>
+          <div class="card-flush">
+            <div class="card-head">
+              <h2>Debts</h2>
+              <span class="label-sm tabular" id="plDebtsMeta">0 active</span>
+            </div>
+            <div class="table-wrap">
+              <table class="rep-table">
+                <thead>
+                  <tr>
+                    <th>Lender</th>
+                    <th>Type</th>
+                    <th class="num">Balance left</th>
+                    <th class="num">Monthly</th>
+                    <th class="num">APR</th>
+                    <th class="num">Payoff</th>
+                  </tr>
+                </thead>
+                <tbody id="plDebtsTbody">
+                  <tr><td colspan="6" class="body-sm">No debts tracked yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div data-pane="wishlist" hidden>
+          <div class="card-flush">
+            <div class="card-head">
+              <h2>Wish list &amp; possible savings</h2>
+              <span class="label-sm tabular" id="plWishMeta">0 items</span>
+            </div>
+            <div class="table-wrap">
+              <table class="rep-table">
+                <thead>
+                  <tr>
+                    <th>Wish item</th>
+                    <th>Status</th>
+                    <th class="num">Price</th>
+                    <th class="num">Covered</th>
+                    <th class="num">Affordable by</th>
+                  </tr>
+                </thead>
+                <tbody id="plWishTbody">
+                  <tr><td colspan="5" class="body-sm">No wish list items yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="table-wrap" style="border-top:1px solid var(--border)">
+              <table class="rep-table">
+                <thead>
+                  <tr>
+                    <th>Cut list item</th>
+                    <th>Priority</th>
+                    <th class="num">Saves / mo</th>
+                    <th class="num">Running saving</th>
+                    <th class="num">Runway after</th>
+                  </tr>
+                </thead>
+                <tbody id="plCutTbody">
+                  <tr><td colspan="5" class="body-sm">Set priorities via MCP or API to populate the survival cut list.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-statements">
+        <div class="page-head"><h1>Statements</h1></div>
+        <nav class="subnav" aria-label="Statements">
+          <button type="button" data-view="import">Import</button>
+          <button type="button" data-view="review">Review</button>
+        </nav>
+        <div data-pane="import">
+          <form id="statementForm" class="card">
+            <h2>Import a statement</h2>
+            <fieldset id="statementFields">
+              <label class="field"><span class="label-md">Destination</span>
+                <select id="plStmtAccountSelect" required></select>
+              </label>
+              <fieldset id="newAccountFields" hidden disabled>
+                <div class="grid-2">
+                  <label class="field"><span class="label-md">Bank</span>
+                    <input type="text" id="csvBankName" placeholder="Bank name" required maxlength="120" />
+                  </label>
+                  <label class="field"><span class="label-md">Account name</span>
+                    <input type="text" id="csvAccountAlias" placeholder="Daily spending" required maxlength="120" />
+                  </label>
+                </div>
+                <div class="grid-3">
+                  <label class="field"><span class="label-md">Workspace</span><select id="csvEntitySelect" required></select></label>
+                  <label class="field"><span class="label-md">Currency</span>
+                    <input type="text" id="csvCurrency" required pattern="[A-Za-z]{3}" maxlength="3" placeholder="RON" />
+                  </label>
+                  <label class="field"><span class="label-md">Balance (optional)</span>
+                    <input type="number" step="0.01" id="csvBalance" placeholder="From statement" />
+                  </label>
+                </div>
+              </fieldset>
+              <label class="file-drop" id="statementDrop">
+                ${iconSpan("upload_file")}
+                <strong id="statementFileName">Drop a file or choose from computer</strong>
+                <span>CSV or TSV up to 5 MB · PDF up to 15 MB</span>
+                <input type="file" id="plStmtFileInput" accept=".csv,.tsv,.pdf" required />
+              </label>
+              <label class="field" id="passwordField" hidden>
+                <span class="label-md">PDF password (optional)</span>
+                <input type="password" id="plStmtPassword" autocomplete="off" />
+              </label>
+            </fieldset>
+            <div class="statement-result" id="plStmtResult" role="status" hidden></div>
+            <div class="statement-actions">
+              <button type="reset" class="btn" id="statementReset">Clear</button>
+              <button type="submit" class="btn btn-obsidian" id="plStmtUploadBtn">Preview statement</button>
+              <button type="button" class="btn btn-obsidian" id="statementDone" hidden>View transactions</button>
+            </div>
+          </form>
+        </div>
+        <div data-pane="review" hidden>
+          <div class="card-flush">
+            <div class="card-head">
+              <h2>Payments to review</h2>
+              <span class="label-sm tabular" id="plReviewMeta">0 waiting</span>
+            </div>
+            <div class="table-wrap">
+              <table class="rep-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Type</th>
+                    <th>Counterparty / Reason</th>
+                    <th class="num">Amount</th>
+                    <th class="num">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="plReviewTbody">
+                  <tr><td colspan="5" class="body-sm">Nothing waiting for review.</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </section>
@@ -5370,7 +4764,7 @@ export function renderWizardHtml(params: {
 
   <!-- Slide-Over Transaction Inspector Drawer -->
   <div class="tx-drawer-backdrop" id="txDrawerBackdrop" aria-hidden="true"></div>
-  <aside class="tx-drawer" id="txDrawer" role="dialog" aria-modal="true" aria-labelledby="txDrawerTitle" aria-hidden="true">
+  <aside inert tabindex="-1" class="tx-drawer" id="txDrawer" role="dialog" aria-modal="true" aria-labelledby="txDrawerTitle" aria-hidden="true">
     <div class="tx-drawer-head">
       <div class="tx-drawer-head-left">
         <span class="tx-drawer-eyebrow" id="txDrawerTitle">Inspect transaction</span>
@@ -5473,7 +4867,6 @@ export function renderWizardHtml(params: {
     let appState = null;
     let cachedBanks = [];
     let selectedPsuType = "personal";
-    let selectedCsvText = "";
     let authPollTimer = null;
     let activeAuthState = null;
     let moreClientsOpen = false;
@@ -5484,8 +4877,7 @@ export function renderWizardHtml(params: {
     let showEmptyAccounts = false;
     let showHiddenAccounts = false;
     let editingAccountId = null;
-    let activeStep = "key";
-    let guideFor = ""; // which key state the walkthrough was last opened or folded for, so a manual toggle sticks
+    let activeStep = "";
     let selectedAutoSyncPreset = "2x";
     let latestMintedSecret = null;
     let syncInFlight = false;
@@ -5582,9 +4974,6 @@ export function renderWizardHtml(params: {
 
     /* Dark Obsidian Sonner-Style Stacked Toasts */
     function showToast(title, detail, tone = "ok", durationMs = 3600) {
-      if (typeof window.__bilanPulse === "function") {
-        window.__bilanPulse(tone);
-      }
       const stack = $("toastStack");
       while (stack.children.length >= 4) {
         stack.lastElementChild?.remove();
@@ -5657,67 +5046,6 @@ export function renderWizardHtml(params: {
       return data;
     }
 
-    const STEP_CRUMB_LABELS = {
-      overview: "Accounts",
-      transactions: "Transactions",
-      reports: "Reports",
-      planner: "Planner",
-      key: "Bank access key",
-      banks: "Banks",
-      clients: "AI apps",
-    };
-
-    function syncHeaderContext() {
-      const titleEl = $("topSectionCrumb");
-      if (titleEl) titleEl.textContent = STEP_CRUMB_LABELS[activeStep] || "Accounts";
-      const scopePill = $("topScopePill");
-      if (scopePill) {
-        const isLedgerView = activeStep === "overview" || activeStep === "transactions" || activeStep === "reports" || activeStep === "planner";
-        scopePill.classList.toggle("hidden", !isLedgerView);
-        const entities = appState?.entities || [];
-        const activeEnt = entities.find((e) => e.id === selectedEntityFilter);
-        const lbl = activeEnt
-          ? activeEnt.name
-          : (selectedEntityFilter === "business" ? "All business" : "All workspaces");
-        const dotColor = activeEnt ? activeEnt.color : "#71717a";
-        $("topScopeLabel").textContent = lbl;
-        $("topScopeDot").style.background = dotColor;
-      }
-    }
-
-    function switchStep(step) {
-      if (step !== "transactions" && typeof closeTxDrawer === "function") {
-        closeTxDrawer();
-      }
-      activeStep = step;
-      syncHeaderContext();
-      renderSetupGuide();
-      document.querySelectorAll(".nav-btn").forEach((btn) => {
-        btn.setAttribute("aria-current", btn.dataset.step === step ? "page" : "false");
-      });
-      document.querySelectorAll(".panel").forEach((p) => {
-        p.classList.toggle("active", p.id === "panel-" + step);
-      });
-      if (step === "banks" && appState?.enableBankingApp?.active && cachedBanks.length === 0) {
-        loadBanks();
-      }
-      if (step === "transactions") {
-        loadTransactions(false);
-      }
-      if (step === "reports") {
-        loadReports();
-      }
-      if (step === "planner") {
-        loadPlanner();
-      }
-      if (step === "clients") {
-        refreshGateway();
-      }
-    }
-
-    /* Guided setup: which of the three steps is done, and one sentence on what to do next. */
-    const SETUP_SEEN_KEY = "bilan.setup.seen";
-    const SETUP_HIDDEN_KEY = "bilan.setup.hidden";
     const SETUP_PROMPTS = [
       "How much did I spend this month, and on what?",
       "Which subscriptions am I paying for?",
@@ -5735,77 +5063,7 @@ export function renderWizardHtml(params: {
       const now = !done.key ? "key" : !done.banks ? "banks" : !done.clients ? "clients" : null;
       return { done, now, keyInactive: Boolean(eb && !eb.active), keyError: st.enableBankingError || "" };
     }
-    function renderSetupGuide() {
-      const box = $("setupGuide");
-      if (!box || !appState) return;
-      const p = setupProgress();
-      $("railCard").classList.toggle("setup-first", Boolean(p.now));
-      if (p.now) lsSet(SETUP_SEEN_KEY, "1");
-      // Finished long ago, or the finish note was put away: the guide stays out of the way.
-      if (!p.now && (lsGet(SETUP_SEEN_KEY) !== "1" || lsGet(SETUP_HIDDEN_KEY) === "1")) {
-        box.classList.add("hidden");
-        return;
-      }
-      box.classList.remove("hidden");
-      const order = ["key", "banks", "clients"];
-      box.querySelectorAll("[data-sg]").forEach((li) => {
-        const k = li.dataset.sg;
-        li.classList.toggle("done", p.done[k]);
-        li.classList.toggle("now", p.now === k);
-        li.querySelector(".sg-num").textContent = p.done[k] ? "✓" : String(order.indexOf(k) + 1);
-      });
-      const copy = {
-        key: p.keyInactive
-          ? ["Activate your key", "Your key is saved, but Enable Banking still shows the application as Inactive. Open it there, press Activate by linking accounts and approve at your bank.", "Continue setup"]
-          : p.keyError
-            ? ["Your key did not work", p.keyError, "Continue setup"]
-            : ["Get your bank access key", "bilan reads your banks through Enable Banking. You register a key there once and drop the file here. About 5 minutes.", "Continue setup"],
-        banks: ["Connect your first bank", "Pick your bank from the list and approve read-only access on its own page. Your accounts and transactions show up here right after.", "Continue setup"],
-        clients: ["Connect your AI app", "Your money is in. Now add bilan to the AI app you use, so you can ask it questions.", "Continue setup"],
-      };
-      const prompts = $("sgPrompts");
-      if (p.now) {
-        const c = copy[p.now];
-        $("sgKicker").textContent = "Setup · step " + (order.indexOf(p.now) + 1) + " of 3";
-        $("sgTitle").textContent = c[0];
-        $("sgSub").textContent = c[1];
-        $("sgBtnLabel").textContent = c[2];
-        $("sgBtn").dataset.target = p.now;
-        $("sgMain").classList.remove("hidden");
-        $("sgBtn").classList.remove("hidden");
-        $("sgDismissBtn").classList.add("hidden");
-        prompts.classList.add("hidden");
-      } else {
-        $("sgMain").classList.remove("hidden");
-        $("sgKicker").textContent = "Setup · done";
-        $("sgTitle").textContent = "You're set";
-        $("sgSub").textContent = "Restart your AI app so it picks up bilan, then ask it something. Click a question to copy it:";
-        $("sgBtnLabel").textContent = "See your accounts";
-        $("sgBtn").dataset.target = "overview";
-        $("sgBtn").classList.toggle("hidden", activeStep === "overview");
-        $("sgDismissBtn").classList.remove("hidden");
-        prompts.classList.remove("hidden");
-        if (!prompts.dataset.ready) {
-          prompts.dataset.ready = "1";
-          prompts.innerHTML = SETUP_PROMPTS.map((q, i) =>
-            '<button type="button" data-sg-prompt="' + i + '"><span>' + escapeHtml(q) + '</span>' + ${JSON.stringify(iconSpan("content_copy"))} + '</button>'
-          ).join("");
-          prompts.querySelectorAll("[data-sg-prompt]").forEach((b) => {
-            b.addEventListener("click", () => copyText(SETUP_PROMPTS[Number(b.dataset.sgPrompt)], "Question copied", "Paste it into your AI app"));
-          });
-        }
-      }
-    }
-    $("sgBtn").addEventListener("click", () => {
-      if (setupProgress().now) { lsSet(ONB_SKIP_KEY, "0"); onbShow(); }
-      else switchStep($("sgBtn").dataset.target || "overview");
-    });
-    $("sgDismissBtn").addEventListener("click", () => { lsSet(SETUP_HIDDEN_KEY, "1"); renderSetupGuide(); });
-    $("skipToCsvBtn").addEventListener("click", () => {
-      switchStep("banks");
-      const csvTab = document.querySelector('[data-bank-tab="csv"]');
-      if (csvTab) csvTab.click();
-    });
+    $("skipToCsvBtn").addEventListener("click", () => switchStep("statements"));
 
     /* First-run onboarding. The overlay owns no state of its own beyond which screen is up:
        what is done comes from setupProgress(), and the real controls (key drop zone, bank
@@ -5814,7 +5072,7 @@ export function renderWizardHtml(params: {
     const ONB_SCREEN_KEY = "bilan.onb.screen";
     const ONB_KEY_SCREENS = ["welcome", "signin", "app", "details", "activate", "drop"];
     const ONB_FLOW = {
-      welcome: { seg: 0, fill: [0.04, 0, 0], next: "signin", label: "Start" },
+      welcome: { seg: 0, fill: [0.04, 0, 0], next: "signin", label: "Connect a bank" },
       signin: { seg: 0, fill: [0.2, 0, 0], back: "welcome", next: "app", label: "Open Enable Banking", open: "https://enablebanking.com/sign-in/" },
       app: { seg: 0, fill: [0.4, 0, 0], back: "signin", next: "details", label: "Continue" },
       details: { seg: 0, fill: [0.6, 0, 0], back: "app", next: "activate", label: "Continue" },
@@ -5875,8 +5133,6 @@ export function renderWizardHtml(params: {
       if (name === "drop") {
         onbBorrow($("pemDropzone"), $("onbDropSlot"));
       } else if (name === "bank") {
-        const psd2Tab = document.querySelector('[data-bank-tab="psd2"]');
-        if (psd2Tab && psd2Tab.getAttribute("aria-selected") !== "true") psd2Tab.click();
         onbBorrow($("bankTabPsd2"), $("onbBankSlot"));
         if (appState?.enableBankingApp?.active && cachedBanks.length === 0) loadBanks();
       } else if (name === "ai") {
@@ -5902,7 +5158,7 @@ export function renderWizardHtml(params: {
       return "done";
     }
     function onbSetInert(on) {
-      document.querySelectorAll(".topbar, .shell").forEach((el) => { el.inert = on; });
+      document.querySelectorAll(".skip-main, .topbar, .shell").forEach((el) => { el.inert = on; });
     }
     function onbShow() {
       if (onbOpen) return;
@@ -5919,7 +5175,7 @@ export function renderWizardHtml(params: {
       onbSetInert(false);
       onbBox.classList.add("leaving");
       setTimeout(() => { if (!onbOpen) onbBox.classList.add("hidden"); }, onbReduce ? 0 : 260);
-      renderSetupGuide();
+      $("content").focus({ preventScroll: true });
     }
     function onbSyncNote() {
       const note = $("onbDropNote");
@@ -5946,9 +5202,8 @@ export function renderWizardHtml(params: {
     $("onbNext").addEventListener("click", () => {
       const f = ONB_FLOW[onbScreen];
       if (onbScreen === "done") {
-        lsSet(SETUP_HIDDEN_KEY, "1");
         onbHide();
-        switchStep("overview");
+        switchStep("home");
       } else if (f && f.next) {
         // Someone who already has a working key skips straight past the key screens.
         const p = setupProgress();
@@ -5958,9 +5213,9 @@ export function renderWizardHtml(params: {
     });
     $("onbBack").addEventListener("click", () => { const f = ONB_FLOW[onbScreen]; if (f && f.back) onbGo(f.back, "back"); });
     $("onbSkip").addEventListener("click", () => {
-      if (onbScreen === "done") lsSet(SETUP_HIDDEN_KEY, "1"); else lsSet(ONB_SKIP_KEY, "1");
+      lsSet(ONB_SKIP_KEY, "1");
       onbHide();
-      if (onbScreen === "done") switchStep("overview");
+      if (onbScreen === "done") switchStep("home");
     });
     $("onbHaveKey").addEventListener("click", () => onbGo("drop"));
     // Bank approval on the phone: the code is the whole screen, the computer only waits.
@@ -6007,19 +5262,17 @@ export function renderWizardHtml(params: {
         onbMood("happy", 1200);
       });
     });
-    $("onbCsv").addEventListener("click", () => {
-      lsSet(ONB_SKIP_KEY, "1");
-      onbHide();
-      switchStep("banks");
-      const csvTab = document.querySelector('[data-bank-tab="csv"]');
-      if (csvTab) csvTab.click();
-    });
+    for (const id of ["onbImport","onbCsv"]) {
+      $(id).addEventListener("click", () => {
+        lsSet(ONB_SKIP_KEY, "1");
+        onbHide();
+        switchStep("statements");
+      });
+    }
     $("onbRemote").addEventListener("click", () => {
       lsSet(ONB_SKIP_KEY, "1");
       onbHide();
-      switchStep("clients");
-      const remoteTab = document.querySelector('[data-ai-tab="remote"]');
-      if (remoteTab) remoteTab.click();
+      switchStep("clients/remote");
     });
     $("onbPrompts").innerHTML = SETUP_PROMPTS.map((q, i) =>
       '<button type="button" data-onb-prompt="' + i + '"><span>' + escapeHtml(q) + '</span>' + ${JSON.stringify(iconSpan("content_copy"))} + '</button>'
@@ -6054,37 +5307,6 @@ export function renderWizardHtml(params: {
       const tag = (e.target && e.target.tagName) || "";
       if (tag === "BUTTON" || tag === "A" || tag === "INPUT" || tag === "SELECT" || tag === "SUMMARY" || tag === "TEXTAREA") return;
       $("onbNext").click();
-    });
-
-    function openQuickSearch() {
-      switchStep("transactions");
-      setTimeout(() => {
-        const inp = $("txSearchInput");
-        if (inp) { inp.focus(); inp.select(); }
-      }, 30);
-    }
-
-    $("topSearchBtn")?.addEventListener("click", openQuickSearch);
-    if (!/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "")) {
-      const kbd = $("topSearchKbd");
-      if (kbd) kbd.textContent = "Ctrl K";
-    }
-    window.addEventListener("keydown", (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        openQuickSearch();
-      }
-    });
-
-    document.querySelectorAll(".nav-btn").forEach((btn) => {
-      btn.addEventListener("click", () => switchStep(btn.dataset.step));
-    });
-    document.querySelectorAll("[data-goto]").forEach((btn) => {
-      btn.addEventListener("click", () => switchStep(btn.dataset.goto));
-    });
-    $("brandHomeLink").addEventListener("click", (e) => {
-      e.preventDefault();
-      switchStep("overview");
     });
 
     function fmtNum(n, ccy) {
@@ -6229,52 +5451,30 @@ export function renderWizardHtml(params: {
       const byEntity = overview.byEntity || [];
       const entityMap = new Map(entities.map((e) => [e.id, e]));
 
-      // Top bar summary (global across all entities)
-      const totalAccCount = byEntity.length > 0
-        ? byEntity.reduce((s, e) => s + (e.accountCount || 0), 0)
-        : overview.accounts.length;
-      const totalNetWorth = byEntity.length > 0
-        ? byEntity.reduce((s, e) => s + (e.netWorthBase || 0), 0)
-        : overview.netWorthBase;
-      $("topCount").textContent = totalAccCount + (totalAccCount === 1 ? " acct" : " accts");
-      $("topTotal").textContent = fmtNum(totalNetWorth, base);
-      syncHeaderContext();
-
-      // Step checkmarks
-      document.querySelector('[data-step="key"]')?.classList.toggle("done", Boolean(enableBankingApp && enableBankingApp.active));
-      document.querySelector('[data-step="banks"]')?.classList.toggle("done", connections.length > 0);
-      document.querySelector('[data-step="clients"]')?.classList.toggle(
-        "done",
-        clients.some((c) => c.installed) || Boolean(appState.gateway && appState.gateway.activeTokenCount > 0)
-      );
-
-      // Uncategorized nav badge
-      const globalUncat = Number(appState.globalUncategorizedCount || 0);
+      const globalUncat = Number(overview.uncategorizedCount || 0);
       const uncatBadge = $("navUncatBadge");
       if (uncatBadge) {
         uncatBadge.textContent = String(globalUncat);
         uncatBadge.classList.toggle("hidden", globalUncat <= 0);
       }
 
-      renderSetupGuide();
       onbSync();
 
       // Auto-sync status card & topbar pill
       renderAutoSync(appState.autosync);
       renderGateway(appState.gateway, entities);
 
-      // Sync entity dropdowns on Screen 2 (Open Banking & CSV)
+      // Statement destinations use the active workspace and are updated separately.
       const entityOptionsHtml = entities.map((e) => {
         const meta = [e.country, e.kind === "business" ? "Business" : null].filter(Boolean).join(" · ");
         return '<option value="' + escapeHtml(e.id) + '">' + escapeHtml(e.name) + (meta ? " (" + escapeHtml(meta) + ")" : "") + '</option>';
       }).join("");
-      ["bankEntitySelect", "csvEntitySelect"].forEach((selId) => {
-        const el = $(selId);
-        if (!el) return;
+      {
+        const el = $("bankEntitySelect");
         const prev = el.value || "personal";
         el.innerHTML = entityOptionsHtml || '<option value="personal">Personal</option>';
         el.value = entityMap.has(prev) ? prev : "personal";
-      });
+      }
 
       // Step 1: Key & Settings (ensure custom BASE_CURRENCY option is always selectable)
       const baseSel = $("baseCurrency");
@@ -6304,6 +5504,13 @@ export function renderWizardHtml(params: {
       const text = $("keyStatusText");
       const actionBtn = $("stripActionBtn");
       const actionLbl = $("stripActionLabel");
+      $("bankKeyRequired").hidden = Boolean(enableBankingApp?.active);
+      $("connectWithKey").hidden = $("bankFields").hidden = $("bankList").hidden = !enableBankingApp?.active;
+      $("keyLead").textContent = enableBankingApp?.active
+        ? "Read-only access. The key stays on this computer."
+        : "Use a .pem key for read-only access to your bank.";
+      $("dropzoneTitle").textContent = "Drop the .pem file here, or click to choose it";
+      $("dropzoneSub").textContent = "It is saved on this computer only";
 
       if (enableBankingApp && enableBankingApp.active) {
         pill.className = "status-pill ok";
@@ -6317,8 +5524,6 @@ export function renderWizardHtml(params: {
         actionLbl.textContent = "Control Panel";
         actionBtn.className = "btn btn-sm";
         $("keyStrip").classList.remove("hidden");
-        $("keyLead").textContent = "Your key works. bilan reads your banks through Enable Banking with it; the file stays on this computer.";
-        if (guideFor !== "ready") { guideFor = "ready"; $("ebGuide").open = false; }
       } else if (enableBankingApp && !enableBankingApp.active) {
         pill.className = "status-pill warn";
         dot.className = "dot warn";
@@ -6329,7 +5534,6 @@ export function renderWizardHtml(params: {
         actionLbl.textContent = "Activate";
         actionBtn.className = "btn btn-cobalt";
         $("keyStrip").classList.remove("hidden");
-        if (guideFor !== "todo") { guideFor = "todo"; $("ebGuide").open = true; }
       } else if (enableBankingError) {
         pill.className = "status-pill err";
         dot.className = "dot err";
@@ -6340,7 +5544,6 @@ export function renderWizardHtml(params: {
         actionLbl.textContent = "Control Panel";
         actionBtn.className = "btn btn-sm";
         $("keyStrip").classList.remove("hidden");
-        if (guideFor !== "todo") { guideFor = "todo"; $("ebGuide").open = true; }
       } else {
         pill.className = "status-pill warn";
         dot.className = "dot warn";
@@ -6351,7 +5554,6 @@ export function renderWizardHtml(params: {
         actionLbl.textContent = "Open Enable Banking";
         actionBtn.className = "btn btn-cobalt";
         $("keyStrip").classList.add("hidden");
-        if (guideFor !== "todo") { guideFor = "todo"; $("ebGuide").open = true; }
       }
 
       if (enableBankingApp && Array.isArray(enableBankingApp.countries) && enableBankingApp.countries.length > 0) {
@@ -6369,7 +5571,7 @@ export function renderWizardHtml(params: {
         ).join("");
         return '<div class="entity-cell">' +
           '<span class="entity-dot" style="background:' + escapeHtml(color || "#71717A") + '"></span>' +
-          '<select class="entity-select" ' + attrName + '="' + escapeHtml(targetId) + '" aria-label="Linked entity">' + opts + '</select>' +
+          '<select class="entity-select" ' + attrName + '="' + escapeHtml(targetId) + '" aria-label="Linked workspace">' + opts + '</select>' +
         '</div>';
       };
 
@@ -6448,7 +5650,7 @@ export function renderWizardHtml(params: {
 
         const btnHtml = c.installed
           ? '<button class="btn btn-sm" type="button" data-uninstall-client="' + c.id + '">Remove</button>'
-          : '<button class="btn btn-sm btn-obsidian" type="button" data-install-client="' + c.id + '">Install</button>';
+          : '<button class="btn btn-sm btn-obsidian" type="button" data-install-client="' + c.id + '">Add Bilan</button>';
 
         return '<div class="client-row">' +
           '<div style="display:flex;align-items:center;gap:12px" title="' + escapeHtml(c.configPath) + '">' +
@@ -6519,48 +5721,8 @@ export function renderWizardHtml(params: {
 
       $("mcpSnippet").textContent = JSON.stringify(mcpSnippet, null, 2);
 
-      // Step 4: Entity Scope Filter Bar
-      const businesses = entities.filter((e) => e.kind === "business");
-      const allCount = totalAccCount;
-      const bizCount = businesses.reduce((s, e) => s + (e.accountCount || 0), 0);
-
-      // Guard if previously selected entity was deleted
-      if (selectedEntityFilter !== "all" && selectedEntityFilter !== "business" && !entityMap.has(selectedEntityFilter)) {
-        selectedEntityFilter = "all";
-      }
-
+      renderWorkspaceSelector();
       const pills = [];
-      pills.push(
-        '<button type="button" role="tab" aria-selected="' + (selectedEntityFilter === "all" ? "true" : "false") + '" class="entity-pill' + (selectedEntityFilter === "all" ? " active" : "") + '" data-entity-scope="all">' +
-          '<span>All</span><span class="ep-cnt tabular">' + allCount + '</span>' +
-        '</button>'
-      );
-      if (businesses.length >= 2) {
-        pills.push(
-          '<button type="button" role="tab" aria-selected="' + (selectedEntityFilter === "business" ? "true" : "false") + '" class="entity-pill' + (selectedEntityFilter === "business" ? " active" : "") + '" data-entity-scope="business">' +
-            '<span class="entity-dot" style="background:#3F3F46"></span>' +
-            '<span>All business</span><span class="ep-cnt tabular">' + bizCount + '</span>' +
-          '</button>'
-        );
-      }
-      for (const e of entities) {
-        const isActive = selectedEntityFilter === e.id;
-        const tipParts = [e.country ? "Country: " + e.country : null, e.taxId ? "Tax ID: " + e.taxId : null, e.notes ? e.notes : null].filter(Boolean);
-        pills.push(
-          '<button type="button" role="tab" aria-selected="' + (isActive ? "true" : "false") + '" class="entity-pill' + (isActive ? " active" : "") + '" data-entity-scope="' + escapeHtml(e.id) + '"' + (tipParts.length ? ' title="' + escapeHtml(tipParts.join(" · ")) + '"' : "") + '>' +
-            '<span class="entity-dot" style="background:' + escapeHtml(e.color) + '"></span>' +
-            '<span>' + escapeHtml(e.name) + '</span>' +
-            (e.country ? '<span class="ep-cc">' + escapeHtml(e.country) + '</span>' : '') +
-            '<span class="ep-cnt tabular">' + (e.accountCount || 0) + '</span>' +
-          '</button>'
-        );
-      }
-      pills.push(
-        '<button type="button" class="entity-pill entity-pill-add" id="openEntityComposerBtn">' +
-          uiIcon("add", "", "font-size:15px") +
-          '<span>New business</span>' +
-        '</button>'
-      );
       const activeEntity = entityMap.get(selectedEntityFilter);
       if (activeEntity) {
         pills.push(
@@ -6580,16 +5742,6 @@ export function renderWizardHtml(params: {
       }
       $("entityFilterBar").innerHTML = pills.join("");
 
-      $("entityFilterBar").querySelectorAll("[data-entity-scope]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          selectedEntityFilter = btn.dataset.entityScope || "all";
-          await refreshStatus();
-        });
-      });
-      const openComposer = $("openEntityComposerBtn");
-      if (openComposer) {
-        openComposer.addEventListener("click", () => openEntityComposer(null));
-      }
       const editEntityBtn = $("editActiveEntityBtn");
       if (editEntityBtn && activeEntity) {
         editEntityBtn.addEventListener("click", () => openEntityComposer(activeEntity));
@@ -6600,7 +5752,6 @@ export function renderWizardHtml(params: {
           delEntityBtn.disabled = true;
           try {
             const res = await api("POST", "/api/entities/delete", { id: activeEntity.id });
-            selectedEntityFilter = "all";
             $("entityComposerForm").classList.remove("show");
             editingEntityId = null;
             showToast(
@@ -6608,7 +5759,7 @@ export function renderWizardHtml(params: {
               res.reassignedAccounts > 0 ? res.reassignedAccounts + " accounts moved to Personal" : "Workspace removed",
               "info"
             );
-            await refreshStatus();
+            await refreshStatus("all");
           } catch (e) {
             showToast("Delete failed", e.message, "err");
             delEntityBtn.disabled = false;
@@ -6707,7 +5858,7 @@ export function renderWizardHtml(params: {
         ? ""
         : overview.accounts.length + (overview.accounts.length === 1 ? " account" : " accounts") +
           " · " + bankCount + (bankCount === 1 ? " bank" : " banks") +
-          " · " + accCurrencies + (accCurrencies === 1 ? " ccy" : " ccys");
+          " · " + accCurrencies + (accCurrencies === 1 ? " currency" : " currencies");
       renderAccountsPanel(overview, base, entities, scopeLabel);
 
       const hasMock = connections.some((c) => c.provider === "mock");
@@ -6717,8 +5868,8 @@ export function renderWizardHtml(params: {
       demoBtn.classList.remove("btn-confirm");
       demoBtn.textContent = "Remove demo data";
 
-      // Sync shared entity filter bars & dropdowns for Transactions and Reports
-      renderSharedEntityBars(entities, businesses, allCount, bizCount);
+      updateStatementAccounts();
+      if (activeStep === "home") renderHome();
       syncTxAccountOptions(overview.accounts || []);
       syncBudgetEntityOptions(entities);
     }
@@ -6800,7 +5951,7 @@ export function renderWizardHtml(params: {
                 '<select name="accountType">' + roleOpts + '</select>' +
               '</label>' +
               '<label class="field">' +
-                '<span class="label-sm">Entity</span>' +
+                '<span class="label-sm">Workspace</span>' +
                 '<select name="entityId">' + entOpts + '</select>' +
               '</label>' +
             '</div>' +
@@ -6839,10 +5990,10 @@ export function renderWizardHtml(params: {
             '</div>' +
           '</div>' +
           '<div class="acc-row-right">' +
-            '<div class="acc-bal-col tabular">' +
-              '<div class="acc-bal-native">' + fmtNumSafe(a.balance, a.currency) + '</div>' +
-              (baseLine ? '<div class="acc-bal-base">' + escapeHtml(baseLine) + '</div>' : "") +
-            '</div>' +
+            '<button type="button" class="acc-bal-col tabular" data-acc-view-tx="' + escapeHtml(a.id) + '" title="View transactions for ' + escapeHtml(a.alias) + '">' +
+              '<span class="acc-bal-native">' + fmtNumSafe(a.balance, a.currency) + '</span>' +
+              (baseLine ? '<span class="acc-bal-base">' + escapeHtml(baseLine) + '</span>' : "") +
+            '</button>' +
             '<button type="button" class="acc-icon-btn' + (isEditing ? " active" : "") + '" data-acc-edit-toggle="' + escapeHtml(a.id) + '" aria-label="Edit account settings" title="Configure role, hub & notes">' +
               uiIcon("edit") +
             '</button>' +
@@ -6943,7 +6094,7 @@ export function renderWizardHtml(params: {
           const subtotal = items.reduce((s, x) => s + (x.includeInNetWorth && x.balanceBase !== null ? Number(x.balanceBase) : 0), 0);
           const ccys = Array.from(new Set(items.map((x) => x.currency))).sort();
           const bucketCnt = items.filter((x) => x.accountType === "pocket" || x.accountType === "savings" || x.accountType === "loan" || x.accountType === "investment").length;
-          const metaNote = items.length + (items.length === 1 ? " acct" : " accts") + (bucketCnt > 0 ? " · " + bucketCnt + " pockets/vaults" : "");
+          const metaNote = items.length + (items.length === 1 ? " account" : " accounts") + (bucketCnt > 0 ? " · " + bucketCnt + " pockets/vaults" : "");
           return '<div class="acc-group">' +
             '<div class="acc-group-head">' +
               '<div class="acc-group-left">' +
@@ -6995,7 +6146,7 @@ export function renderWizardHtml(params: {
 
       wrap.querySelectorAll("[data-acc-view-tx]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          jumpToTransactions({ accountId: btn.dataset.accViewTx, includeTransfers: true });
+          jumpToTransactions({ accountId: btn.dataset.accViewTx, includeTransfers: true, allTime: true });
         });
       });
 
@@ -7077,49 +6228,6 @@ export function renderWizardHtml(params: {
       }
     }
 
-    function renderSharedEntityBars(entities, businesses, allCount, bizCount) {
-      const pills = [];
-      pills.push(
-        '<button type="button" role="tab" aria-selected="' + (selectedEntityFilter === "all" ? "true" : "false") + '" class="entity-pill' + (selectedEntityFilter === "all" ? " active" : "") + '" data-shared-entity="all">' +
-          '<span>All</span><span class="ep-cnt tabular">' + allCount + '</span>' +
-        '</button>'
-      );
-      if (businesses.length >= 2) {
-        pills.push(
-          '<button type="button" role="tab" aria-selected="' + (selectedEntityFilter === "business" ? "true" : "false") + '" class="entity-pill' + (selectedEntityFilter === "business" ? " active" : "") + '" data-shared-entity="business">' +
-            '<span class="entity-dot" style="background:#3F3F46"></span>' +
-            '<span>All business</span><span class="ep-cnt tabular">' + bizCount + '</span>' +
-          '</button>'
-        );
-      }
-      for (const e of entities) {
-        const isActive = selectedEntityFilter === e.id;
-        pills.push(
-          '<button type="button" role="tab" aria-selected="' + (isActive ? "true" : "false") + '" class="entity-pill' + (isActive ? " active" : "") + '" data-shared-entity="' + escapeHtml(e.id) + '">' +
-            '<span class="entity-dot" style="background:' + escapeHtml(e.color) + '"></span>' +
-            '<span>' + escapeHtml(e.name) + '</span>' +
-            (e.country ? '<span class="ep-cc">' + escapeHtml(e.country) + '</span>' : '') +
-            '<span class="ep-cnt tabular">' + (e.accountCount || 0) + '</span>' +
-          '</button>'
-        );
-      }
-      const html = pills.join("");
-      ["txEntityFilterBar", "repEntityFilterBar", "plEntityFilterBar"].forEach((barId) => {
-        const bar = $(barId);
-        if (!bar) return;
-        bar.innerHTML = html;
-        bar.querySelectorAll("[data-shared-entity]").forEach((btn) => {
-          btn.addEventListener("click", async () => {
-            selectedEntityFilter = btn.dataset.sharedEntity || "all";
-            await refreshStatus();
-            if (activeStep === "transactions") await loadTransactions(true);
-            if (activeStep === "reports") await loadReports();
-            if (activeStep === "planner") await loadPlanner();
-          });
-        });
-      });
-    }
-
     function syncTxAccountOptions(accounts) {
       const sel = $("txAccountFilter");
       if (!sel) return;
@@ -7138,7 +6246,7 @@ export function renderWizardHtml(params: {
         const sel = $(selId);
         if (!sel) return;
         const prev = sel.value;
-        const opts = ['<option value="">All entities</option>'].concat(
+        const opts = ['<option value="">All workspaces</option>'].concat(
           entities.map((e) =>
             '<option value="' + escapeHtml(e.id) + '">' + escapeHtml(e.name) + (e.country ? ' (' + escapeHtml(e.country) + ')' : '') + '</option>'
           )
@@ -7335,8 +6443,8 @@ export function renderWizardHtml(params: {
       const topLbl = $("topAutoSyncLabel");
       if (topLbl) {
         topLbl.textContent = as.enabled
-          ? "Local · Auto " + (as.preset || "2x")
-          : "Local · 127.0.0.1";
+          ? "Auto-sync · " + (as.preset || "2x")
+          : "Local ledger";
       }
 
       // Status pill
@@ -7418,18 +6526,35 @@ export function renderWizardHtml(params: {
       }
     }
 
-    async function refreshStatus() {
+    // "personal" is an aggregate in ledger queries and also the first workspace ID.
+    function workspaceFilter(scope = selectedEntityFilter) {
+      return scope === "business" || scope === "all" ? scope : "id:" + scope;
+    }
+
+    async function refreshStatus(scope = selectedEntityFilter) {
       if (statusAbort) statusAbort.abort();
       statusAbort = new AbortController();
       const myReq = ++statusReqId;
       try {
-        const q = selectedEntityFilter && selectedEntityFilter !== "all"
-          ? "?entity=" + encodeURIComponent(selectedEntityFilter)
+        const q = scope && scope !== "all"
+          ? "?entity=" + encodeURIComponent(workspaceFilter(scope))
           : "";
         const nextState = await api("GET", "/api/status" + q, undefined, statusAbort.signal);
         if (myReq !== statusReqId) return;
+        if (scope !== selectedEntityFilter) {
+          closeTxDrawer();
+          $("entityComposerForm").classList.remove("show");
+          $("budgetComposerForm").classList.remove("show");
+          editingAccountId = editingEntityId = null;
+          $("txAccountFilter").value = "";
+          $("txCategoryFilter").value = txState.onlyUncategorized ? "__uncat__" : "";
+          txState.offset = 0;
+          $("plPrice").value = "";
+          selectedEntityFilter = scope;
+        }
         appState = nextState;
         renderState();
+        return true;
       } catch (e) {
         if (e && e.name === "AbortError") return;
         showToast("Status error", e.message, "err");
@@ -7491,19 +6616,6 @@ export function renderWizardHtml(params: {
       copyText(val, "Redirect URL filled & copied", "Click Save below and update Enable Banking");
     });
 
-    // AI apps mode switcher (Local desktop stdio vs Cloud & remote HTTPS)
-    document.querySelectorAll("[data-ai-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const target = btn.dataset.aiTab;
-        document.querySelectorAll("[data-ai-tab]").forEach((b) =>
-          b.setAttribute("aria-selected", b.dataset.aiTab === target ? "true" : "false")
-        );
-        $("aiTabLocal").classList.toggle("hidden", target !== "local");
-        $("remoteGatewayCard").classList.toggle("hidden", target !== "remote");
-        if (target === "remote") refreshGateway();
-      });
-    });
-
     $("settingsForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const btn = $("saveSettingsBtn");
@@ -7521,18 +6633,6 @@ export function renderWizardHtml(params: {
       } finally {
         btn.disabled = false;
       }
-    });
-
-    // Banks tab toggle
-    document.querySelectorAll("[data-bank-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const target = btn.dataset.bankTab;
-        document.querySelectorAll("[data-bank-tab]").forEach((b) =>
-          b.setAttribute("aria-selected", b.dataset.bankTab === target ? "true" : "false")
-        );
-        $("bankTabPsd2").classList.toggle("hidden", target !== "psd2");
-        $("bankTabCsv").classList.toggle("hidden", target !== "csv");
-      });
     });
 
     // Account type segmented toggle (Personal / Business)
@@ -7562,7 +6662,7 @@ export function renderWizardHtml(params: {
 
     function openEntityComposer(entity) {
       editingEntityId = entity ? entity.id : null;
-      $("entityComposerTitle").textContent = entity ? "Edit " + entity.name : "New business";
+      $("entityComposerTitle").textContent = entity ? "Edit " + entity.name : "New workspace";
       $("createEntitySubmitBtn").textContent = entity ? "Save" : "Create";
       $("newEntityName").value = entity ? entity.name : "";
       $("newEntityKind").value = entity ? entity.kind : "business";
@@ -7612,6 +6712,7 @@ export function renderWizardHtml(params: {
       btn.addEventListener("click", () => setEntityColorSwatch(btn.dataset.entityColor));
     });
 
+    $("openEntityComposerBtn").addEventListener("click", () => openEntityComposer());
     $("cancelEntityBtn").addEventListener("click", () => {
       $("entityComposerForm").classList.remove("show");
       $("entityComposerForm").reset();
@@ -7650,11 +6751,12 @@ export function renderWizardHtml(params: {
             res.entity.accountCount + (res.entity.accountCount === 1 ? " account linked" : " accounts linked"),
             "ok"
           );
+          await refreshStatus();
         } else {
           const res = await api("POST", "/api/entities", payload);
           $("entityComposerForm").classList.remove("show");
           $("entityComposerForm").reset();
-          selectedEntityFilter = res.entity.id;
+          await refreshStatus(res.entity.id);
           showToast(
             res.entity.name + " created",
             res.entity.accountCount > 0
@@ -7663,7 +6765,6 @@ export function renderWizardHtml(params: {
             "ok"
           );
         }
-        await refreshStatus();
       } catch (err) {
         showToast("Save failed", err.message, "err");
       } finally {
@@ -7807,6 +6908,7 @@ export function renderWizardHtml(params: {
     }
 
     $("countrySelect").addEventListener("change", () => {
+      $("bankSearchInput").value = "";
       cachedBanks = [];
       loadBanks();
     });
@@ -7841,64 +6943,7 @@ export function renderWizardHtml(params: {
       }
     });
 
-    // CSV import
-    const csvZone = $("csvDropzone");
-    const csvInput = $("csvFileInput");
-    csvZone.addEventListener("click", () => csvInput.click());
-    csvZone.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        csvInput.click();
-      }
-    });
-    csvZone.addEventListener("dragover", (e) => { e.preventDefault(); csvZone.classList.add("dragover"); });
-    csvZone.addEventListener("dragleave", () => csvZone.classList.remove("dragover"));
-    csvZone.addEventListener("drop", async (e) => {
-      e.preventDefault();
-      csvZone.classList.remove("dragover");
-      if (e.dataTransfer.files[0]) {
-        selectedCsvText = await e.dataTransfer.files[0].text();
-        $("csvDropTitle").textContent = e.dataTransfer.files[0].name;
-        showToast("CSV staged", e.dataTransfer.files[0].name, "info");
-      }
-    });
-    csvInput.addEventListener("change", async () => {
-      if (csvInput.files[0]) {
-        const f = csvInput.files[0];
-        csvInput.value = "";
-        selectedCsvText = await f.text();
-        $("csvDropTitle").textContent = f.name;
-        showToast("CSV staged", f.name, "info");
-      }
-    });
-
-    $("importCsvBtn").addEventListener("click", async () => {
-      if (!selectedCsvText) {
-        showToast("Missing file", "Drop a .csv statement first", "warn");
-        return;
-      }
-      const btn = $("importCsvBtn");
-      btn.disabled = true;
-      try {
-        const balRaw = $("csvBalance").value.trim();
-        const res = await api("POST", "/api/import-csv", {
-          csvContent: selectedCsvText,
-          bankName: $("csvBankName").value,
-          accountAlias: $("csvAccountAlias").value,
-          currency: $("csvCurrency").value,
-          entityId: $("csvEntitySelect").value || "personal",
-          currentBalance: balRaw ? Number(balRaw) : undefined,
-        });
-        showToast("CSV imported", res.added + " transactions added", "ok");
-        await refreshStatus();
-      } catch (e) {
-        showToast("Import failed", e.message, "err");
-      } finally {
-        btn.disabled = false;
-      }
-    });
-
-    const ALL_SYNC_BTN_IDS = ["syncAllBtn", "refreshOverviewBtn", "txSyncBtn", "topQuickSyncBtn"];
+    const ALL_SYNC_BTN_IDS = ["syncAllBtn", "topQuickSyncBtn"];
     function setAllSyncButtonsDisabled(disabled) {
       ALL_SYNC_BTN_IDS.forEach((id) => {
         const b = $(id);
@@ -7938,6 +6983,8 @@ export function renderWizardHtml(params: {
         await refreshStatus();
         if (activeStep === "transactions") await loadTransactions(false);
         if (activeStep === "reports") await loadReports();
+        if (activeStep === "planner") await loadPlanner();
+        if (activeStep === "statements" && activeView === "review") await loadReviewQueue();
       } catch (e) {
         showToast("Sync failed", e.message, "err");
       } finally {
@@ -7947,9 +6994,7 @@ export function renderWizardHtml(params: {
     }
 
     $("syncAllBtn").addEventListener("click", runSync);
-    $("refreshOverviewBtn").addEventListener("click", runSync);
     $("topQuickSyncBtn")?.addEventListener("click", runSync);
-    $("txSyncBtn").addEventListener("click", runSync);
 
     // Auto-sync preset & toggle handlers
     document.querySelectorAll("[data-sync-preset]").forEach((btn) => {
@@ -8072,7 +7117,7 @@ export function renderWizardHtml(params: {
     function buildTxQueryParams(includePagination = true) {
       const q = new URLSearchParams();
       if (selectedEntityFilter && selectedEntityFilter !== "all") {
-        q.set("entity", selectedEntityFilter);
+        q.set("entity", workspaceFilter());
       }
       const search = ($("txSearchInput").value || "").trim();
       if (search) q.set("search", search);
@@ -8116,7 +7161,9 @@ export function renderWizardHtml(params: {
         txState.offset = 0;
         closeTxDrawer();
       }
+      clearTimeout(txState.searchTimer);
       updateTxFilterBadges();
+      describeFilters();
       if (txAbort) txAbort.abort();
       txAbort = new AbortController();
       const myReq = ++txReqId;
@@ -8134,9 +7181,18 @@ export function renderWizardHtml(params: {
         txState.items = data.transactions || [];
         txState.categories = data.categories || [];
         renderTransactions(data);
+        describeFilters();
+        return true;
       } catch (e) {
         if (e && e.name === "AbortError") return;
-        $("txTbody").innerHTML = '<tr><td colspan="5" class="body-sm">' + escapeHtml(e.message) + '</td></tr>';
+        txState.items = [];
+        txState.totalMatches = 0;
+        closeTxDrawer();
+        for (const id of ["txStatCount","txStatInflow","txStatOutflow","txStatNet"]) $(id).textContent = "…";
+        $("txNextBtn").disabled = $("txPrevBtn").disabled = true;
+        $("txPageInfo").textContent = "Transactions unavailable";
+        $("txTbody").innerHTML = '<tr><td colspan="5" class="body-sm" role="status"></td></tr>';
+        showRetry($("txTbody").querySelector("td"), e.message, () => loadTransactions(false));
       }
     }
 
@@ -8302,13 +7358,19 @@ export function renderWizardHtml(params: {
     }
 
     function closeTxDrawer() {
-      const wasOpen = txState.expandedId !== null;
+      const wasOpen = !$("txDrawer").inert;
+      const returnId = txState.expandedId;
       txState.expandedId = null;
       $("txDrawer")?.classList.remove("open");
       $("txDrawerBackdrop")?.classList.remove("open");
       $("txDrawer")?.setAttribute("aria-hidden", "true");
       $("txDrawerBackdrop")?.setAttribute("aria-hidden", "true");
       if (wasOpen) {
+        $("txDrawer").inert = true;
+        onbSetInert(onbOpen);
+        document.body.classList.remove("inspecting");
+        const row = Array.from($("txTbody").rows).find(r => r.dataset.txRow === returnId);
+        (row || $("txSearchInput")).focus({preventScroll:true});
         document.querySelectorAll("tr.tx-row.expanded").forEach((r) => r.classList.remove("expanded"));
       }
     }
@@ -8402,6 +7464,11 @@ export function renderWizardHtml(params: {
       $("txDrawer").classList.add("open");
       $("txDrawerBackdrop").setAttribute("aria-hidden", "false");
       $("txDrawer").setAttribute("aria-hidden", "false");
+      $("txDrawer").inert = false;
+      onbSetInert(true);
+      document.body.classList.add("inspecting");
+      $("txDrawer").focus({preventScroll:true});
+      $("txDrawer").querySelector(".tx-drawer-body").scrollTop = 0;
     }
 
     function renderOwnDestination(t, hasSplits) {
@@ -8512,8 +7579,11 @@ export function renderWizardHtml(params: {
         } else {
           showToast("Transaction updated", cat || "Saved", "ok");
         }
-        txState.expandedId = nextId;
+        // A delayed save must not reopen an inspector the user already left.
+        const advance = txState.expandedId === txId && activeStep === "transactions";
+        if (advance && nextId) txState.expandedId = nextId;
         await Promise.all([loadTransactions(false), refreshStatus()]);
+        if (!advance || txState.expandedId !== (nextId || txId) || activeStep !== "transactions") return;
         if (nextId && txState.items.some((item) => item.id === nextId)) {
           openTxDrawer(nextId);
         } else if (advanceNext && txState.onlyUncategorized && txState.items.length > 0) {
@@ -8612,7 +7682,7 @@ export function renderWizardHtml(params: {
             ? '<span class="cat-pill" title="' + escapeHtml(catTitle) + '"><span>Split (' + t.splits.length + ')</span></span>'
             : t.category
               ? '<span class="cat-pill" title="' + escapeHtml(catTitle) + '"><span>' + escapeHtml(t.category) + '</span></span>'
-              : '<span class="cat-pill uncat" title="Uncategorized, click row to assign"><span>Uncat</span></span>';
+              : '<span class="cat-pill uncat" title="Uncategorized, click row to assign"><span>Uncategorized</span></span>';
 
         const tagsHtml = (t.tags && t.tags.length > 0)
           ? '<span class="tx-tags"><span class="tx-tag">#' + escapeHtml(t.tags[0]) + (t.tags.length > 1 ? ' +' + (t.tags.length - 1) : '') + '</span></span>'
@@ -8745,7 +7815,7 @@ export function renderWizardHtml(params: {
     function buildReportQueryParams() {
       const q = new URLSearchParams();
       if (selectedEntityFilter && selectedEntityFilter !== "all") {
-        q.set("entity", selectedEntityFilter);
+        q.set("entity", workspaceFilter());
       }
       const p = repState.period || "3m";
       if (p === "1m") q.set("months", "1");
@@ -8762,6 +7832,9 @@ export function renderWizardHtml(params: {
     }
 
     async function loadReports() {
+      $("panel-reports").setAttribute("aria-busy","true");
+      $("reportNotice").hidden = false;
+      $("reportNotice").textContent = "Loading report…";
       if (repAbort) repAbort.abort();
       repAbort = new AbortController();
       const myReq = ++repReqId;
@@ -8775,13 +7848,30 @@ export function renderWizardHtml(params: {
           syncCategoryControls(data.categories);
         }
         renderReports(data);
+        $("panel-reports").removeAttribute("aria-busy");
+        $("reportNotice").hidden = true;
       } catch (e) {
         if (e && e.name === "AbortError") return;
-        showToast("Report error", e.message, "err");
+        repState.data = null;
+        $("panel-reports").removeAttribute("aria-busy");
+        showRetry($("reportNotice"), "Report unavailable. " + e.message, loadReports);
       }
     }
 
-    function jumpToTransactions(opts) {
+    async function jumpToTransactions(opts) {
+      // A new account may not be in the selector if the first status refresh failed.
+      const hasAccount = () => Array.from($("txAccountFilter").options).some(o => o.value === opts.accountId);
+      if (opts.accountId && !hasAccount()) {
+        const scope = selectedEntityFilter;
+        const origin = activeStep;
+        const view = activeView;
+        if (!await refreshStatus() || activeStep !== origin || activeView !== view || selectedEntityFilter !== scope) return;
+        if (!hasAccount()) {
+          showToast("Account unavailable", "Check the selected workspace and hidden accounts.", "warn");
+          return;
+        }
+      }
+      clearTimeout(txState.searchTimer);
       $("txSearchInput").value = opts.search || "";
       $("txAccountFilter").value = opts.accountId || "";
       $("txDirectionFilter").value = opts.direction || "";
@@ -8795,13 +7885,13 @@ export function renderWizardHtml(params: {
         $("txDateFrom").classList.remove("hidden");
         $("txDateTo").classList.remove("hidden");
       } else {
-        $("txPeriodPreset").value = "90d";
+        $("txPeriodPreset").value = opts.period || (opts.allTime ? "all" : "90d");
         $("txDateFrom").classList.add("hidden");
         $("txDateTo").classList.add("hidden");
       }
       txState.offset = 0;
       closeTxDrawer();
-      switchStep("transactions");
+      return switchStep("transactions");
     }
 
     function fmtShortMonth(ym) {
@@ -8827,10 +7917,10 @@ export function renderWizardHtml(params: {
         return;
       }
 
-      const W = 800;
-      const H = 158;
+      const W = Math.max(300, monthly.length * 52 + 54, Math.min(1050,wrap.clientWidth || $("panel-reports").clientWidth - 36));
+      const H = 202;
       const padL = 10;
-      const padR = 40;
+      const padR = 52;
       const padT = 12;
       const padB = 26;
       const plotW = W - padL - padR;
@@ -8853,7 +7943,7 @@ export function renderWizardHtml(params: {
         const tick = niceMax * frac;
         gridLines.push(
           '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + y.toFixed(1) + '" stroke="' + (i === 0 ? "#d4d4d8" : "#e4e4e7") + '" stroke-dasharray="' + (i === 0 ? "" : "3 3") + '" />' +
-          '<text x="' + (W - 4) + '" y="' + (y - 3).toFixed(1) + '" text-anchor="end" font-family="JetBrains Mono, monospace" font-size="10" fill="#a1a1aa">' + fmtCompactTick(tick) + '</text>'
+          '<text x="' + (W - 4) + '" y="' + (y - 3).toFixed(1) + '" text-anchor="end" font-family="inherit" font-size="13" fill="#606067">' + fmtCompactTick(tick) + '</text>'
         );
       }
 
@@ -8875,21 +7965,22 @@ export function renderWizardHtml(params: {
         const isLast = i === count - 1;
 
         bars.push(
-          '<g class="chart-col" data-chart-idx="' + i + '">' +
+          '<g class="chart-col" role="button" tabindex="0" aria-label="View transactions for ' + escapeHtml(fmtShortMonth(m.month)) + '" data-chart-idx="' + i + '">' +
             '<rect class="chart-col-hit" x="' + (padL + slotW * i + 2).toFixed(1) + '" y="' + padT + '" width="' + Math.max(10, slotW - 4).toFixed(1) + '" height="' + (plotH + padB - 4) + '" rx="6" fill="transparent" />' +
             '<rect x="' + inX.toFixed(1) + '" y="' + inY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + inH.toFixed(1) + '" rx="2.5" fill="#0a0a0a" pointer-events="none" />' +
             '<rect x="' + outX.toFixed(1) + '" y="' + outY.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + outH.toFixed(1) + '" rx="2.5" fill="#d4d4d8" pointer-events="none" />' +
-            '<text class="chart-x-lbl" x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="' + (isLast ? "600" : "400") + '" fill="' + (isLast ? "#0a0a0a" : "#71717a") + '" pointer-events="none">' + escapeHtml(fmtShortMonth(m.month)) + '</text>' +
+            '<text class="chart-x-lbl" x="' + cx.toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle" font-family="inherit" font-size="13" font-weight="' + (isLast ? "600" : "400") + '" fill="' + (isLast ? "#0a0a0a" : "#71717a") + '" pointer-events="none">' + escapeHtml(fmtShortMonth(m.month)) + '</text>' +
           '</g>'
         );
       }
 
       wrap.innerHTML =
-        '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Monthly cashflow bar chart" xmlns="http://www.w3.org/2000/svg">' +
+        '<svg viewBox="0 0 ' + W + ' ' + H + '" role="group" aria-label="Monthly cashflow bar chart" xmlns="http://www.w3.org/2000/svg">' +
           gridLines.join("") +
           bars.join("") +
         '</svg>';
 
+      wrap.firstElementChild.style.minWidth = (monthly.length * 52 + 54) + "px";
       const setReadout = (idx) => {
         const m = monthly[idx];
         if (!m) return;
@@ -8915,6 +8006,13 @@ export function renderWizardHtml(params: {
         const m = monthly[idx];
         if (!m) return;
         g.addEventListener("mouseenter", () => setReadout(idx));
+        g.addEventListener("focus", () => setReadout(idx));
+        g.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            g.dispatchEvent(new MouseEvent("click"));
+          }
+        });
         g.addEventListener("click", () => {
           const [yStr, mStr] = m.month.split("-");
           const lastDay = new Date(Date.UTC(Number(yStr), Number(mStr), 0)).getUTCDate();
@@ -9012,7 +8110,7 @@ export function renderWizardHtml(params: {
       const compareCard = $("repEntityCompareCard");
       if (eb.length > 1) {
         compareCard.classList.remove("hidden");
-        $("repEntityCountLabel").textContent = eb.length + " active entities";
+        $("repEntityCountLabel").textContent = eb.length + " workspaces";
         $("repEntityCompareTbody").innerHTML = eb.map((e) => {
           const nSign = e.netBase >= 0 ? "+" : "";
           return '<tr style="cursor:pointer" data-rep-jump-entity="' + escapeHtml(e.id) + '">' +
@@ -9026,9 +8124,7 @@ export function renderWizardHtml(params: {
         }).join("");
         $("repEntityCompareTbody").querySelectorAll("[data-rep-jump-entity]").forEach((tr) => {
           const jump = async () => {
-            selectedEntityFilter = tr.dataset.repJumpEntity || "all";
-            await refreshStatus();
-            await loadReports();
+            await changeWorkspace(tr.dataset.repJumpEntity || "all");
           };
           tr.addEventListener("click", jump);
           bindKeyboardClick(tr, jump);
@@ -9231,9 +8327,9 @@ export function renderWizardHtml(params: {
       const excludedVol = Number((dedup.pairedVolumeBase || 0) + (dedup.manualInternalVolumeBase || 0));
       if (paired > 0 || manualLegs > 0) {
         badge.textContent = (paired > 0 ? paired + " internal flows" : manualLegs + " internal legs") +
-          " (" + fmtNumSafe(excludedVol, base) + ") deduplicated · 0 double-counted";
+          " (" + fmtNumSafe(excludedVol, base) + ") excluded";
       } else {
-        badge.textContent = "0 internal transfers in period · clean external cashflow";
+        badge.textContent = "No internal transfers in this period";
       }
 
       const hubs = mf.hubs || [];
@@ -9241,8 +8337,8 @@ export function renderWizardHtml(params: {
       const buckets = mf.buckets || [];
 
       const hubsHtml = hubs.length === 0
-        ? '<div class="body-sm">Pin a primary checking account in Accounts to track your main hub.</div>'
-        : hubs.slice(0, 4).map((h) => {
+        ? '<div class="body-sm">Pin a primary checking account in Accounts to track its cash flow.</div>'
+        : hubs.map((h) => {
             const routedOut = Number(h.internalOutBase || 0);
             const routedIn = Number(h.internalInBase || 0);
             return '<div class="flow-node" data-flow-acc="' + escapeHtml(h.id) + '">' +
@@ -9263,15 +8359,15 @@ export function renderWizardHtml(params: {
             '</div>';
           }).join("");
 
-      const corridorsHtml = corridors.slice(0, 6).map((c) => {
+      const corridorsHtml = corridors.map((c) => {
         const kindLbl = CORRIDOR_KIND_LBL[c.kind] || "Internal";
         const fxDetail = c.fromCurrency !== c.toCurrency
-          ? fmtNumSafe(c.nativeOut, c.fromCurrency) + " -> " + fmtNumSafe(c.nativeIn, c.toCurrency)
+          ? fmtNumSafe(c.nativeOut, c.fromCurrency) + " → " + fmtNumSafe(c.nativeIn, c.toCurrency)
           : fmtNumSafe(c.amountBase, base);
         return '<div class="flow-corridor">' +
           '<div class="flow-corridor-route">' +
             '<span class="flow-corridor-end" title="' + escapeHtml(c.fromAlias) + '">' + escapeHtml(c.fromAlias) + '</span>' +
-            '<span class="flow-corridor-arrow">-&gt;</span>' +
+            '<span class="flow-corridor-arrow">→</span>' +
             '<span class="flow-corridor-end" title="' + escapeHtml(c.toAlias) + '">' + escapeHtml(c.toAlias) + '</span>' +
           '</div>' +
           '<div class="flow-corridor-meta tabular">' +
@@ -9283,7 +8379,7 @@ export function renderWizardHtml(params: {
 
       const bucketsHtml = buckets.length === 0
         ? '<div class="body-sm">Tag accounts as Pocket, Savings, Portfolio, or Loan in Accounts.</div>'
-        : buckets.slice(0, 6).map((b) => {
+        : buckets.map((b) => {
             const roleLbl = (ACC_ROLE_CFG[b.accountType] || ACC_ROLE_CFG.other).short;
             const stats = [];
             if (b.fundedFromHubBase > 0) stats.push('Funded <strong>+' + fmtNumSafe(b.fundedFromHubBase, base) + '</strong>');
@@ -9304,16 +8400,16 @@ export function renderWizardHtml(params: {
 
       grid.innerHTML =
         '<div class="flow-col">' +
-          '<div class="flow-col-head"><span>1. Flow hubs</span><span class="mono">' + hubs.length + '</span></div>' +
+          '<div class="flow-col-head"><span>Main accounts</span><span class="mono">' + hubs.length + '</span></div>' +
           hubsHtml +
         '</div>' +
         '<div class="flow-col">' +
-          '<div class="flow-col-head"><span>2. Pockets, savings &amp; loans</span><span class="mono">' + buckets.length + '</span></div>' +
+          '<div class="flow-col-head"><span>Pockets, savings &amp; loans</span><span class="mono">' + buckets.length + '</span></div>' +
           bucketsHtml +
         '</div>' +
         (corridors.length > 0
           ? '<div class="flow-col flow-col-wide">' +
-              '<div class="flow-col-head"><span>3. Internal corridors (deduplicated)</span><span class="mono">' + corridors.length + '</span></div>' +
+              '<div class="flow-col-head"><span>Between accounts</span><span class="mono">' + corridors.length + '</span></div>' +
               corridorsHtml +
             '</div>'
           : '');
@@ -9367,9 +8463,7 @@ export function renderWizardHtml(params: {
     $("openBudgetComposerBtn").addEventListener("click", () => {
       $("newBudgetCurrency").value = appState?.config?.baseCurrency || "RON";
       $("newBudgetTargetValWrap").classList.toggle("hidden", $("newBudgetTargetType").value === "total");
-      if (selectedEntityFilter !== "all" && selectedEntityFilter !== "business") {
-        $("newBudgetEntity").value = selectedEntityFilter;
-      }
+      $("newBudgetEntity").value = ["all", "business"].includes(selectedEntityFilter) ? "" : selectedEntityFilter;
       $("budgetComposerForm").classList.add("show");
       $("newBudgetName").focus();
     });
@@ -9880,20 +8974,21 @@ export function renderWizardHtml(params: {
 
     async function loadPlanner() {
       const version = ++plannerVersion;
+      $("panel-planner").setAttribute("aria-busy","true");
+      $("plannerNotice").hidden = false;
+      $("plannerNotice").textContent = "Loading your plan…";
       displayForecast(null);
       clearDecision();
       $("plCheck").disabled = true;
       $("plCardBox").hidden = true;
       const filter = selectedEntityFilter;
-      const exact = appState?.entities?.some(e => e.id === filter);
-      const entity = filter && filter !== "all" ? "?entity=" + encodeURIComponent(exact ? "id:" + filter : filter) : "";
+      const entity = filter !== "all" ? "?entity=" + encodeURIComponent(workspaceFilter(filter)) : "";
       try {
-        const [subsData, debtsData, survData, wishData, revData, briefData, forecast] = await Promise.all([
+        const [subsData, debtsData, survData, wishData, briefData, forecast] = await Promise.all([
           api("GET", "/api/subscriptions" + entity),
           api("GET", "/api/debts" + entity),
           api("GET", "/api/survival" + entity),
           api("GET", "/api/wishlist" + entity),
-          api("GET", "/api/review-queue" + entity),
           api("GET", "/api/briefing" + entity),
           api("GET", "/api/forecast" + entity).catch(err => {
             if (version === plannerVersion) showToast("Forecast unavailable",err.message,"err");
@@ -9923,6 +9018,9 @@ export function renderWizardHtml(params: {
           : (survData.unprioritizedItems?.length || 0) + " item(s) need priority";
         showPurchaseForms(wishData, ccy);
         displayForecast(forecast);
+        $("panel-planner").removeAttribute("aria-busy");
+        $("plannerNotice").hidden = true;
+        $("fcMissing").hidden = !!forecast?.byEntity?.length;
         $("plKpiFreeMoney").textContent = planningOwners.length > 1 ? "By workspace" :
           wishData.summary.maximumFreeMoneyBase == null ? "Check details" : fmt(wishData.summary.freeMoneyNowBase);
         $("plKpiSurplus").textContent = "Surplus: " + fmt(wishData.summary?.normalizedMonthlySurplusBase || 0) + "/mo";
@@ -9931,7 +9029,7 @@ export function renderWizardHtml(params: {
         const subsRows = (subsData.subscriptions || []).map((s) =>
           "<tr>" +
           "<td><strong>" + escapeHtml(s.merchant) + "</strong>" + (s.userNote ? "<div class='label-sm'>" + escapeHtml(s.userNote) + "</div>" : "") + "</td>" +
-          "<td><span class='mono'>" + escapeHtml(s.status) + "</span></td>" +
+          "<td><span class='mono'>" + escapeHtml(s.status === "pending_confirmation" ? "To confirm" : s.status.replaceAll("_"," ")) + "</span></td>" +
           "<td>" + escapeHtml(s.cadence) + "</td>" +
           "<td class='num mono'>" + escapeHtml(s.trialEndDate || s.nextExpectedDate || "-") + "</td>" +
           "<td class='num mono'>" + fmt(s.monthlyEquivalentBase) + "</td>" +
@@ -9977,40 +9075,11 @@ export function renderWizardHtml(params: {
           "</tr>"
         ).join("");
         $("plCutTbody").innerHTML = cutRows || "<tr><td colspan='5' class='body-sm'>Set expense priorities to build your cut list.</td></tr>";
-
-        const revItems = [];
-        for (const r of (revData.importReviews?.items || [])) {
-          revItems.push(
-            "<tr><td class='mono'>" + escapeHtml(r.bookingDate) + "</td><td>Import near-match</td><td>" +
-            escapeHtml((r.merchantName || r.description || "Row") + " (" + r.matchReason + ")") +
-            "</td><td class='num mono'>" + Number(r.amount).toFixed(2) + " " + escapeHtml(r.currency) +
-            "</td><td class='num'><button class='btn btn-sm' data-rev-act='import' data-rev-id='" + r.id + "'>Import</button> <button class='btn btn-sm' data-rev-act='skip' data-rev-id='" + r.id + "'>Skip</button></td></tr>"
-          );
-        }
-        for (const t of (revData.unmarkedTransfers?.transfers || []).slice(0, 20)) {
-          revItems.push(
-            "<tr><td class='mono'>" + escapeHtml(t.date || t.bookingDate || "") + "</td><td>Person transfer</td><td>" +
-            escapeHtml(t.counterparty || t.merchantName || t.description || "Transfer") +
-            "</td><td class='num mono'>" + Number(t.amount).toFixed(2) + " " + escapeHtml(t.currency) +
-            "</td><td class='num'><span class='label-sm'>Mark via Transactions or AI</span></td></tr>"
-          );
-        }
-        $("plReviewMeta").textContent = revItems.length + " waiting";
-        $("plReviewTbody").innerHTML = revItems.join("") || "<tr><td colspan='5' class='body-sm'>Nothing waiting for review.</td></tr>";
-
-        const accSel = $("plStmtAccountSelect");
-        if (accSel && appState?.overview?.accounts) {
-          const curVal = accSel.value;
-          accSel.innerHTML = "<option value=''>New standalone account</option>" +
-            appState.overview.accounts.map((a) =>
-              "<option value='" + escapeHtml(a.id) + "'>" + escapeHtml(a.alias + " (" + a.bankName + " " + a.currency + ")") + "</option>"
-            ).join("");
-          if (curVal) accSel.value = curVal;
-        }
       } catch (err) {
         if (version !== plannerVersion) return;
         showPurchaseForms({ byEntity: [], asOfDate: "" }, planningCurrency);
-        showToast("Planner refresh failed", err.message, "err");
+        $("panel-planner").removeAttribute("aria-busy");
+        showRetry($("plannerNotice"), "Planner unavailable. " + err.message, loadPlanner);
       }
     }
 
@@ -10024,408 +9093,9 @@ export function renderWizardHtml(params: {
         loadPlanner();
       } catch (err) { showToast("Update failed", err.message, "err"); }
     });
-    $("plReviewTbody")?.addEventListener("click", async (e) => {
-      const btn = e.target.closest("[data-rev-act]");
-      if (!btn) return;
-      try {
-        await api("POST", "/api/import-reviews/resolve", { reviewId: Number(btn.dataset.revId), action: btn.dataset.revAct });
-        showToast("Review resolved", btn.dataset.revAct, "ok");
-        loadPlanner();
-      } catch (err) { showToast("Resolve failed", err.message, "err"); }
-    });
-    $("plStmtUploadBtn")?.addEventListener("click", async () => {
-      const fileInput = $("plStmtFileInput");
-      const file = fileInput?.files?.[0];
-      if (!file) { showToast("Choose a CSV or PDF file first", "", "err"); return; }
-      const btn = $("plStmtUploadBtn");
-      btn.disabled = true;
-      $("plStmtResult").textContent = "Uploading and deduplicating...";
-      try {
-        const isPdf = file.name.toLowerCase().endsWith(".pdf");
-        let payload = {
-          accountId: $("plStmtAccountSelect")?.value || undefined,
-          fileName: file.name,
-          fileFormat: isPdf ? "pdf" : "csv",
-          password: $("plStmtPassword")?.value || undefined,
-        };
-        if (isPdf) {
-          const buf = await file.arrayBuffer();
-          let bin = "";
-          const bytes = new Uint8Array(buf);
-          for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-          payload.pdfBase64 = btoa(bin);
-        } else {
-          payload.csvContent = await file.text();
-        }
-        const res = await api("POST", "/api/import-statement", payload);
-        $("plStmtResult").textContent = res.summary || "Import completed.";
-        showToast("Statement imported", res.summary || "", "ok", 5000);
-        loadPlanner();
-      } catch (err) {
-        $("plStmtResult").textContent = "Error: " + err.message;
-        showToast("Statement upload failed", err.message, "err");
-      } finally {
-        btn.disabled = false;
-      }
-    });
-
-    // Boot
-    (async () => {
-      const qs = new URLSearchParams(window.location.search);
-      const step = qs.get("step");
-      if (qs.get("connected")) {
-        showToast(qs.get("connected") + " connected", (qs.get("accounts") || 0) + " accounts · +" + (qs.get("tx") || 0) + " tx", "ok");
-      } else if (qs.get("error")) {
-        showToast("Connection error", qs.get("error"), "err");
-      }
-      await refreshStatus();
-      if (step) {
-        switchStep(step);
-        window.history.replaceState({}, "", "/");
-      } else if (appState?.overview?.accounts?.length > 0) {
-        switchStep("overview");
-      } else if (appState?.enableBankingApp?.active && appState.connections.length === 0) {
-        switchStep("banks");
-      }
-      if (appState && setupProgress().now && lsGet(ONB_SKIP_KEY) !== "1" && !qs.get("error")) onbShow();
-    })();
-
-    /* Interactive Magnetic Silver-Obsidian Dot Field */
-    (function initDotField() {
-      const canvas = $("dotField");
-      if (!canvas) return;
-      const ctx = canvas.getContext("2d", { alpha: true });
-      if (!ctx) return;
-
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const STEP = 20;
-      const BASE_R = 1.05;
-      const CURSOR_RADIUS = 152;
-      const CURSOR_RADIUS_SQ = CURSOR_RADIUS * CURSOR_RADIUS;
-
-      const TONE_RGB = {
-        ok: [24, 24, 27],
-        info: [24, 24, 27],
-        warn: [113, 113, 122],
-        err: [185, 28, 28],
-      };
-
-      let width = 0;
-      let height = 0;
-      let dpr = 1;
-      let cols = 0;
-      let rows = 0;
-      let heat = new Float32Array(0);
-      let rafId = null;
-      const FEATHER = 18;
-      const FEATHER_SQ = FEATHER * FEATHER;
-      const TEXT_SEL = "header, .page-head, .entity-bar, h1, h2";
-      const COMP_SEL = ".rail-card, .card, .card-flush, .obsidian-card, .entity-composer, .guide-card, .tx-summary-grid, .metric-tile, .prompt-grid, .prompt-card, .toast, .tx-drawer, .tx-drawer-backdrop";
-      const ALL_EXCLUDE = TEXT_SEL + ", " + COMP_SEL;
-      let exclusions = [];
-      let exclusionsDirty = true;
-
-      const pointer = { x: -9999, y: -9999, sx: -9999, sy: -9999, active: false };
-      const ripples = [];
-
-      function refreshExclusions() {
-        const next = [];
-        const nodes = document.querySelectorAll(ALL_EXCLUDE);
-        for (let i = 0; i < nodes.length; i++) {
-          const el = nodes[i];
-          const rect = el.getBoundingClientRect();
-          if (rect.width <= 0 || rect.height <= 0) continue;
-          if (rect.bottom < -40 || rect.top > height + 40) continue;
-          const pad = el.matches(TEXT_SEL) ? 14 : 10;
-          next.push({
-            l: rect.left - pad,
-            t: rect.top - pad,
-            r: rect.right + pad,
-            b: rect.bottom + pad,
-          });
-        }
-        exclusions = next;
-        exclusionsDirty = false;
-      }
-
-      function openSpaceMask(x, y) {
-        let minD2 = Infinity;
-        for (let i = 0; i < exclusions.length; i++) {
-          const rc = exclusions[i];
-          const dx = x < rc.l ? rc.l - x : x > rc.r ? x - rc.r : 0;
-          const dy = y < rc.t ? rc.t - y : y > rc.b ? y - rc.b : 0;
-          if (dx === 0 && dy === 0) return 0;
-          const d2 = dx * dx + dy * dy;
-          if (d2 < minD2) minD2 = d2;
-        }
-        if (minD2 >= FEATHER_SQ) return 1;
-        const u = Math.sqrt(minD2) / FEATHER;
-        return u * u * (3 - 2 * u);
-      }
-
-      function resize() {
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
-        width = window.innerWidth;
-        height = window.innerHeight;
-        canvas.width = Math.floor(width * dpr);
-        canvas.height = Math.floor(height * dpr);
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        cols = Math.ceil(width / STEP) + 1;
-        rows = Math.ceil(height / STEP) + 1;
-        heat = new Float32Array(cols * rows);
-        exclusionsDirty = true;
-        document.body.classList.add("dot-canvas-ready");
-        if (reducedMotion) drawStatic();
-      }
-
-      function ensureAnimating() {
-        if (!reducedMotion && !document.hidden && rafId === null) {
-          lastTs = performance.now();
-          rafId = requestAnimationFrame(frame);
-        }
-      }
-
-      function spawnRipple(x, y, tone = "info", maxRadius = 520) {
-        if (reducedMotion) return;
-        const rgb = TONE_RGB[tone] || TONE_RGB.info;
-        ripples.push({
-          x,
-          y,
-          start: performance.now(),
-          speed: 440,
-          maxRadius,
-          band: 62,
-          rgb,
-        });
-        if (ripples.length > 5) ripples.shift();
-        ensureAnimating();
-      }
-
-      window.__bilanPulse = (tone) => {
-        const originX = pointer.active ? pointer.x : width * 0.82;
-        const originY = pointer.active ? pointer.y : height * 0.85;
-        spawnRipple(originX, originY, tone || "info", 560);
-      };
-
-      function drawStatic() {
-        ctx.clearRect(0, 0, width, height);
-        ctx.fillStyle = "rgba(212, 212, 216, 0.9)";
-        for (let r = 0; r < rows; r++) {
-          const y = r * STEP + 10;
-          for (let c = 0; c < cols; c++) {
-            const x = c * STEP + 10;
-            ctx.beginPath();
-            ctx.arc(x, y, BASE_R, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-      }
-
-      let lastTs = performance.now();
-
-      function frame(now) {
-        if (document.hidden) {
-          rafId = null;
-          return;
-        }
-        if (exclusionsDirty) refreshExclusions();
-        const dt = Math.min(0.05, (now - lastTs) / 1000);
-        lastTs = now;
-        const t = now * 0.001;
-
-        // Smooth pointer tracking
-        if (pointer.active) {
-          if (pointer.sx < -5000) {
-            pointer.sx = pointer.x;
-            pointer.sy = pointer.y;
-          } else {
-            const ease = 1 - Math.exp(-dt * 18);
-            pointer.sx += (pointer.x - pointer.sx) * ease;
-            pointer.sy += (pointer.y - pointer.sy) * ease;
-          }
-        }
-
-        // Prune expired ripples
-        for (let i = ripples.length - 1; i >= 0; i--) {
-          const rad = ((now - ripples[i].start) / 1000) * ripples[i].speed;
-          if (rad > ripples[i].maxRadius + ripples[i].band) {
-            ripples.splice(i, 1);
-          }
-        }
-
-        ctx.clearRect(0, 0, width, height);
-
-        const decay = Math.exp(-dt * 3.4);
-        const hasRipples = ripples.length > 0;
-        let hasActiveHeat = false;
-
-        for (let r = 0; r < rows; r++) {
-          const by = r * STEP + 10;
-          const rowOff = r * cols;
-
-          for (let c = 0; c < cols; c++) {
-            const bx = c * STEP + 10;
-            const idx = rowOff + c;
-            const mask = openSpaceMask(bx, by);
-
-            // 1. Magnetic cursor proximity + decaying trail heat (strictly outside texts & components)
-            let dx = 0;
-            let dy = 0;
-            let prox = 0;
-
-            if (pointer.active && mask > 0) {
-              const vx = bx - pointer.sx;
-              const vy = by - pointer.sy;
-              const distSq = vx * vx + vy * vy;
-              if (distSq < CURSOR_RADIUS_SQ && distSq > 0.001) {
-                const dist = Math.sqrt(distSq);
-                const u = 1 - dist / CURSOR_RADIUS;
-                prox = u * u * (3 - 2 * u) * mask;
-                const push = prox * 6.2;
-                dx += (vx / dist) * push;
-                dy += (vy / dist) * push;
-                if (prox > heat[idx]) heat[idx] = prox;
-              }
-            }
-
-            const h = heat[idx];
-            if (h > 0.004) {
-              heat[idx] = h * decay;
-              hasActiveHeat = true;
-            } else if (h !== 0) {
-              heat[idx] = 0;
-            }
-
-            // 2. Expanding click / toast ripples (masked outside texts & components)
-            let ripBoost = 0;
-            let ripR = 24;
-            let ripG = 24;
-            let ripB = 27;
-            if (hasRipples && mask > 0) {
-              for (let k = 0; k < ripples.length; k++) {
-                const rp = ripples[k];
-                const curRad = ((now - rp.start) / 1000) * rp.speed;
-                const vx = bx - rp.x;
-                const vy = by - rp.y;
-                const dist = Math.sqrt(vx * vx + vy * vy);
-                const bandDist = Math.abs(dist - curRad);
-                if (bandDist < rp.band && dist > 0.001) {
-                  const life = Math.max(0, 1 - curRad / rp.maxRadius);
-                  const crest = Math.cos((bandDist / rp.band) * Math.PI * 0.5);
-                  const strength = crest * crest * life * mask;
-                  if (strength > ripBoost) {
-                    ripBoost = strength;
-                    ripR = rp.rgb[0];
-                    ripG = rp.rgb[1];
-                    ripB = rp.rgb[2];
-                  }
-                  dx += (vx / dist) * strength * 5.2;
-                  dy += (vy / dist) * strength * 5.2;
-                }
-              }
-            }
-
-            const energy = Math.min(1, Math.max(prox, h * 0.85 * mask));
-            const totalEnergy = Math.min(1, Math.max(energy, ripBoost));
-            const radius = BASE_R + energy * 1.3 + ripBoost * 1.45;
-
-            // Blend neutral brushed silver (#D4D4D8 = 212,212,216) -> Obsidian (#121214 = 18,18,20)
-            let cr = 212;
-            let cg = 212;
-            let cb = 216;
-            if (ripBoost > energy) {
-              cr = Math.round(212 + (ripR - 212) * ripBoost);
-              cg = Math.round(212 + (ripG - 212) * ripBoost);
-              cb = Math.round(216 + (ripB - 216) * ripBoost);
-            } else if (energy > 0.01) {
-              cr = Math.round(212 + (18 - 212) * energy);
-              cg = Math.round(212 + (18 - 212) * energy);
-              cb = Math.round(216 + (20 - 216) * energy);
-            }
-            const alpha = (0.82 + totalEnergy * 0.18).toFixed(2);
-
-            ctx.fillStyle = "rgba(" + cr + "," + cg + "," + cb + "," + alpha + ")";
-            ctx.beginPath();
-            ctx.arc(bx + dx, by + dy, radius, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-
-        // Pause RAF automatically when idle (saves battery/CPU on background tabs & still cursor)
-        if (pointer.active || hasRipples || hasActiveHeat) {
-          rafId = requestAnimationFrame(frame);
-        } else {
-          rafId = null;
-        }
-      }
-
-      window.addEventListener("pointermove", (e) => {
-        if (exclusionsDirty) refreshExclusions();
-        const target = e.target;
-        const hitContent =
-          Boolean(target && target.closest && target.closest(ALL_EXCLUDE)) ||
-          openSpaceMask(e.clientX, e.clientY) <= 0.05;
-        if (hitContent) {
-          pointer.active = false;
-          return;
-        }
-        pointer.x = e.clientX;
-        pointer.y = e.clientY;
-        pointer.active = true;
-        ensureAnimating();
-      }, { passive: true });
-
-      window.addEventListener("pointerleave", () => {
-        pointer.active = false;
-      });
-
-      window.addEventListener("pointerdown", (e) => {
-        if (exclusionsDirty) refreshExclusions();
-        const target = e.target;
-        const hitContent =
-          Boolean(target && target.closest && target.closest(ALL_EXCLUDE)) ||
-          openSpaceMask(e.clientX, e.clientY) <= 0.05;
-        if (hitContent) {
-          pointer.active = false;
-          return;
-        }
-        pointer.x = e.clientX;
-        pointer.y = e.clientY;
-        pointer.active = true;
-        spawnRipple(e.clientX, e.clientY, "info", 440);
-      }, { passive: true });
-
-      window.addEventListener("scroll", () => {
-        exclusionsDirty = true;
-        if (pointer.active) {
-          refreshExclusions();
-          if (openSpaceMask(pointer.x, pointer.y) <= 0.05) pointer.active = false;
-        }
-      }, { passive: true });
-
-      document.addEventListener("click", () => {
-        exclusionsDirty = true;
-      }, { passive: true });
-
-      let resizeTimer = null;
-      window.addEventListener("resize", () => {
-        if (resizeTimer) clearTimeout(resizeTimer);
-        resizeTimer = setTimeout(() => {
-          resize();
-          drawStatic();
-        }, 120);
-      });
-
-      document.addEventListener("visibilitychange", () => {
-        if (!document.hidden && !reducedMotion && (pointer.active || ripples.length > 0)) {
-          ensureAnimating();
-        }
-      });
-
-      resize();
-      drawStatic();
-    })();
   </script>
+  <script${nonceAttr} src="/assets/statements.js"></script>
+  <script${nonceAttr} src="/assets/navigation.js"></script>
 </body>
 </html>`;
 }

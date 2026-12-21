@@ -101,6 +101,8 @@ export interface ImportStatementParams {
   openingBalance?: number;
   closingBalance?: number;
   dryRun?: boolean;
+  /** The wizard explicitly requested a new account. Do not reuse a matching bank and alias. */
+  createOnly?: boolean;
 }
 
 export interface ImportStatementResult {
@@ -400,6 +402,9 @@ export async function importStatement(
   const fileHash = crypto.createHash("sha256").update(rawBytes).digest("hex");
 
   // 2. Resolve target account (existing account preferred; standalone created only if no accountId)
+  if (params.createOnly && params.accountId?.trim()) {
+    throw new Error("Choose an account or create a new one, not both.");
+  }
   let existingAccount: AccountRow | undefined;
   if (params.accountId?.trim()) {
     existingAccount = db.get<AccountRow>(`SELECT * FROM accounts WHERE id = ?`, [
@@ -442,6 +447,9 @@ export async function importStatement(
       `SELECT id, connection_id FROM accounts WHERE id IN (?, ?) LIMIT 1`,
       [`csv:${slug}:main`, `pdf:${slug}:main`]
     );
+    if (existingStandalone && params.createOnly) {
+      throw new Error("Statement account already exists. Select it as the destination or choose a different account name.");
+    }
     return {
       safeBankName,
       safeAlias,
@@ -531,19 +539,20 @@ export async function importStatement(
     });
   }
 
-  await fx.refreshIfNeeded();
-  if (eligibleRows.length > 0) {
-    const minDate = eligibleRows.reduce(
-      (min, t) => (t.bookingDate < min ? t.bookingDate : min),
-      eligibleRows[0].bookingDate
-    );
-    const maxDate = eligibleRows.reduce(
-      (max, t) => (t.bookingDate > max ? t.bookingDate : max),
-      eligibleRows[0].bookingDate
-    );
-    await fx.ensureHistoricalRates(minDate, maxDate);
+  if (!params.dryRun) {
+    await fx.refreshIfNeeded();
+    if (eligibleRows.length > 0) {
+      const minDate = eligibleRows.reduce(
+        (min, t) => (t.bookingDate < min ? t.bookingDate : min),
+        eligibleRows[0].bookingDate
+      );
+      const maxDate = eligibleRows.reduce(
+        (max, t) => (t.bookingDate > max ? t.bookingDate : max),
+        eligibleRows[0].bookingDate
+      );
+      await fx.ensureHistoricalRates(minDate, maxDate);
+    }
   }
-  seedStarterRulesIfEmpty(db);
 
   // 5. Load candidate stored transactions for 1-to-1 deduplication
   let storedPool: TransactionRow[] = [];
@@ -764,6 +773,9 @@ export async function importStatement(
   let reconciliation!: ImportStatementResult["reconciliation"];
 
   db.transaction(() => {
+    // Another import can complete while the PDF or exchange rates are loading.
+    if (params.createOnly) computeStandaloneIds();
+    seedStarterRulesIfEmpty(db);
     // Create standalone connection/account ONLY when accountId was not provided
     if (!existingAccount && standalone) {
       const computedBalance =

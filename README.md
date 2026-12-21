@@ -5,7 +5,7 @@
 - Website: https://razvangirgiz.github.io/bilan/
 - [Installable GitHub releases](https://github.com/razvangirgiz/bilan/releases)
 
-Connect EU/EEA bank accounts for free via **Enable Banking (PSD2, Restricted Mode)** or import CSV statements for UK/US banks and brokers, organize accounts into **Personal** and **Business** workspaces (for example, a Romania SRL and a UK Ltd), and let your AI assistant analyze cashflow, track budgets, detect recurring subscriptions, and categorize transactions. Everything stays **strictly read-only and 100% local**.
+Connect EU/EEA bank accounts for free via **Enable Banking (PSD2, Restricted Mode)** or import CSV or PDF statements from banks and brokers, organize accounts into **Personal** and **Business** workspaces (for example, a Romania SRL and a UK Ltd), and let your AI assistant analyze cashflow, track budgets, detect recurring subscriptions, and categorize transactions. Everything stays **strictly read-only and 100% local**.
 
 ## Highlights
 
@@ -33,14 +33,19 @@ The attached package and its SHA-256 checksum are published on GitHub.
 The npm registry may contain an earlier version. Config, secrets, logs and
 SQLite default to `~/.bilan` or `BILAN_HOME`. Back up this directory before upgrading.
 
-The browser opens **bilan** at `http://127.0.0.1:8788`:
+Run `bilan setup` to open the local app at `http://127.0.0.1:8788`. The website has a separate [interactive demo](https://razvangirgiz.github.io/bilan/#demo) in Romanian and English with fictional data.
 
-1. **Key:** Drop your free Enable Banking `.pem` key (the Application ID is extracted from the filename automatically).
-2. **Banks:** Link EU/EEA banks (Revolut, ING, Banca Transilvania, Wise, BCR, Raiffeisen, N26, Bunq, etc.), import CSV statements, and optionally enable background auto-sync.
-3. **AI apps:** Click **Install** next to any detected local MCP client, or switch to **Cloud & remote** to mint a scoped Bearer API key and start a 1-click Cloudflare HTTPS tunnel for cloud agents (Hark, Grokbot, ChatGPT, Claude web, OpenClaw, n8n, custom apps).
-4. **Accounts, Transactions, Reports & Planner:** Review balances by entity, triage transactions, track budgets, and query your ledger directly from your AI assistant.
+### Working with the app from this branch
 
-> From source: `git clone https://github.com/razvangirgiz/bilan.git && cd bilan && npm install && npm run setup`.
+Run `npm ci` and `npm run setup` from the checkout. The GitHub archive above contains the last published version.
+
+1. Choose **Connect a bank** to set up read-only access with your own Enable Banking key. You can also choose **Import a statement**, pick a destination, preview the rows and confirm the import. Supported formats include CSV, TSV and selected PDF layouts.
+2. **Overview** opens on subsequent visits. Choose a workspace at the top. Select a balance to see that account’s activity or a recent payment to edit its category, tags and notes. The eye hides amounts on Overview.
+3. **Planner** shows the next 30 days and checks a purchase for one workspace. **Reports** breaks spending down by category and merchant. Select a row to inspect the transactions behind it.
+4. Use **Add** to import a file, connect a bank, create a workspace or set a budget. Press **⌘K** or **Ctrl+K** to jump to a page or search transactions. On small screens, **More** includes Reports, Statements, Banks, AI apps and Settings.
+5. To connect an assistant, open **AI apps**, choose **Add Bilan** beside your app and restart it. For remote clients, use **Cloud & remote**. This step is optional.
+
+For development, `npm test` runs the core and server tests. `npm run test:ui` uses temporary ledgers and Chrome to exercise the workspace and website. Set `BILAN_CHROME` to the path of a Chromium executable if Chrome is unavailable. To run the same checks in WebKit, run `npx playwright-core install webkit` once and then `BILAN_TEST_WEBKIT=1 npm run test:ui`.
 
 ---
 

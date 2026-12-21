@@ -8,9 +8,8 @@
   <meta name="theme-color" content="#0A0A0A" media="(prefers-color-scheme: dark)" />
   <title>Privacy · bilan</title>
   <meta name="description" content="bilan runs on your own computer. Your bank data is stored there and is never sent to us." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="./assets/fonts/type.css" rel="stylesheet" />
+  <link href="./assets/logo-icon.svg" rel="icon" />
   <style>
     :root { --bg: #FFFFFF; --ink: #0A0A0A; --soft: #3F3F46; --muted: #71717A; --line: #E7E7EA; --wash: #F2F2F3; }
     @media (prefers-color-scheme: dark) {
@@ -36,13 +35,13 @@
     li { margin-bottom: 8px; }
     li strong, p strong { color: var(--ink); font-weight: 600; }
     a { color: var(--ink); text-underline-offset: 3px; }
-    code { font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 0.88em; background: var(--wash); padding: 2px 6px; border-radius: 5px; }
+    code { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; font-size: 0.94em; overflow-wrap: anywhere; background: var(--wash); padding: 2px 6px; border-radius: 5px; }
   </style>
 </head>
 <body>
   <header>
     <a class="brand" href="./"><svg width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true"> <rect width="64" height="64" rx="14" fill="#0A0A0A"/> <g transform="translate(6.4 6.4) scale(0.8)"> <path d="M 14 10 Q 14 8 16 8 H 22.5 Q 24.5 8 24.5 10 V 21.64 A 18 18 0 0 1 42.75 23.57 L 35.13 31.19 A 7.5 7.5 0 0 0 25.19 41.13 L 17.57 48.75 A 18 18 0 0 1 14 38 Z" fill="#FFFFFF"/> <path d="M 46.43 27.25 A 18 18 0 0 1 21.25 52.43 L 28.87 44.81 A 7.5 7.5 0 0 0 38.81 34.87 Z" fill="#FFFFFF"/> </g> </svg><span>bilan</span></a>
-    <nav><a href="terms.html">Terms</a></nav>
+    <nav><a href="./" style="margin-right:16px">Home</a><a href="terms.html">Terms</a></nav>
   </header>
   <main>
     <h1>Privacy</h1>
