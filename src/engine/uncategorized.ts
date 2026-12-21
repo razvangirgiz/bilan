@@ -26,17 +26,21 @@ export function reviewRefundIds(
   );
   if (!range?.first || !range.last) return "[]";
   const refunds = computeRefundAttribution(db, {
-    entity: options.entity, dateFrom: range.first, dateTo: range.last,
+    entity: options.entity,
+    dateFrom: range.first,
+    dateTo: range.last,
   });
   return JSON.stringify([...refunds.refundTransactionIds]);
 }
 
 export function countUncategorized(db: BankDatabase, entity?: string): number {
   const scope = buildEntityScope(db, entity);
-  return db.get<{ cnt: number }>(
-    `SELECT COUNT(DISTINCT t.transaction_id) AS cnt
+  return (
+    db.get<{ cnt: number }>(
+      `SELECT COUNT(DISTINCT t.transaction_id) AS cnt
      FROM v_transaction_lines t JOIN accounts a ON a.id=t.account_id JOIN entities e ON e.id=a.entity_id
      WHERE a.hidden=0 AND ${UNCATEGORIZED_LINE}${scope.sql ? " AND " + scope.sql : ""}`,
-    [reviewRefundIds(db, {entity}), ...scope.params]
-  )?.cnt ?? 0;
+      [reviewRefundIds(db, { entity }), ...scope.params]
+    )?.cnt ?? 0
+  );
 }

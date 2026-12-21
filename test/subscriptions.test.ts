@@ -750,209 +750,248 @@ describe("Email receipt reconciliation", () => {
 });
 
 describe("Subscription evidence and continuity across billing changes", () => {
-  function fixture(){
+  function fixture() {
     const db = new BankDatabase(":memory:");
     seedBaseFixtures(db);
-    const fx = new FxRateService(db,false);
-    const pay = (merchant:string,date:string,amount:number,accountId="acc_eur",description=merchant) =>
-      insertTx(db,{id: merchant+date+accountId, accountId, date, amount:-amount, merchant, description,
-        currency:accountId==="acc_eur"?"EUR":"RON"});
-    const sync = (asOfDate="2026-12-20") => refreshSubscriptions(db,fx,"RON",{asOfDate});
-    const list = (asOfDate="2026-12-20") => listSubscriptions(db,fx,"RON",{asOfDate}).subscriptions;
-    return {db,fx,pay,sync,list};
+    const fx = new FxRateService(db, false);
+    const pay = (
+      merchant: string,
+      date: string,
+      amount: number,
+      accountId = "acc_eur",
+      description = merchant
+    ) =>
+      insertTx(db, {
+        id: merchant + date + accountId,
+        accountId,
+        date,
+        amount: -amount,
+        merchant,
+        description,
+        currency: accountId === "acc_eur" ? "EUR" : "RON",
+      });
+    const sync = (asOfDate = "2026-12-20") => refreshSubscriptions(db, fx, "RON", { asOfDate });
+    const list = (asOfDate = "2026-12-20") => listSubscriptions(db, fx, "RON", { asOfDate }).subscriptions;
+    return { db, fx, pay, sync, list };
   }
 
-  it("rejects physical terminals, fuel and cafes and requires trial evidence even without a category",()=>{
-    const {db,pay,sync,list}=fixture();
-    for(const shop of ["Shell UK","Jet","Total Station","TOTAL","Master Diesel","Buna Caffè","Best Burgers",
-      "Chicken Spot","Local Market BF1 C2","Example SRL Bucuresti","BP 112"]) {
-      pay(shop,"2026-09-10",1);
-      pay(shop,"2026-10-10",9);
-      pay(shop,"2026-11-10",10);
-      pay(shop,"2026-12-10",12);
+  it("rejects physical terminals, fuel and cafes and requires trial evidence even without a category", () => {
+    const { db, pay, sync, list } = fixture();
+    for (const shop of [
+      "Shell UK",
+      "Jet",
+      "Total Station",
+      "TOTAL",
+      "Master Diesel",
+      "Buna Caffè",
+      "Best Burgers",
+      "Chicken Spot",
+      "Local Market BF1 C2",
+      "Example SRL Bucuresti",
+      "BP 112",
+    ]) {
+      pay(shop, "2026-09-10", 1);
+      pay(shop, "2026-10-10", 9);
+      pay(shop, "2026-11-10", 10);
+      pay(shop, "2026-12-10", 12);
     }
-    pay("Unknown Shop","2026-12-01",1);
-    pay("Unknown Shop","2026-12-15",10);
-    pay("Linear","2026-12-01",1);
-    pay("Linear","2026-12-15",10);
-    pay("JetBrains","2026-12-01",1);
-    pay("JetBrains","2026-12-15",20);
-    sync(); sync();
-    assert.deepEqual(list().map(s=>s.merchantKey).sort(),["jetbrains","linear"]);
-    assert.equal(listFinancialAlerts(db,{kind:"trial_converted"}).length,2);
-    assert.equal(listFinancialAlerts(db,{kind:"price_increase"}).length,0);
+    pay("Unknown Shop", "2026-12-01", 1);
+    pay("Unknown Shop", "2026-12-15", 10);
+    pay("Linear", "2026-12-01", 1);
+    pay("Linear", "2026-12-15", 10);
+    pay("JetBrains", "2026-12-01", 1);
+    pay("JetBrains", "2026-12-15", 20);
+    sync();
+    sync();
+    assert.deepEqual(
+      list()
+        .map((s) => s.merchantKey)
+        .sort(),
+      ["jetbrains", "linear"]
+    );
+    assert.equal(listFinancialAlerts(db, { kind: "trial_converted" }).length, 2);
+    assert.equal(listFinancialAlerts(db, { kind: "price_increase" }).length, 0);
     db.close();
   });
 
-  it("avoids backfilled trial warnings and closes stale price and conversion alerts while retaining reviews",()=>{
-    const {db,pay,sync,list}=fixture();
-    pay("Linear","2026-01-02",1);
-    pay("Linear","2026-01-16",10);
-    pay("Netflix","2026-03-05",10);
-    pay("Netflix","2026-04-05",10);
-    pay("Netflix","2026-05-05",15);
+  it("avoids backfilled trial warnings and closes stale price and conversion alerts while retaining reviews", () => {
+    const { db, pay, sync, list } = fixture();
+    pay("Linear", "2026-01-02", 1);
+    pay("Linear", "2026-01-16", 10);
+    pay("Netflix", "2026-03-05", 10);
+    pay("Netflix", "2026-04-05", 10);
+    pay("Netflix", "2026-05-05", 15);
     sync("2026-05-10");
-    assert.equal(listFinancialAlerts(db,{kind:"trial_converted"}).length,0);
-    assert.equal(listFinancialAlerts(db,{kind:"price_increase"}).length,1);
-    pay("Notion","2026-05-01",1);
-    pay("Notion","2026-05-16",20);
+    assert.equal(listFinancialAlerts(db, { kind: "trial_converted" }).length, 0);
+    assert.equal(listFinancialAlerts(db, { kind: "price_increase" }).length, 1);
+    pay("Notion", "2026-05-01", 1);
+    pay("Notion", "2026-05-16", 20);
     sync("2026-05-18");
-    assert.equal(listFinancialAlerts(db,{kind:"trial_converted"}).length,1);
-    sync(); sync();
-    assert.equal(listFinancialAlerts(db,{kind:"price_increase"}).length,0);
-    assert.equal(listFinancialAlerts(db,{kind:"trial_converted"}).length,0);
-    assert.equal(list().filter(s=>s.status==="possibly_cancelled").length,3);
+    assert.equal(listFinancialAlerts(db, { kind: "trial_converted" }).length, 1);
+    sync();
+    sync();
+    assert.equal(listFinancialAlerts(db, { kind: "price_increase" }).length, 0);
+    assert.equal(listFinancialAlerts(db, { kind: "trial_converted" }).length, 0);
+    assert.equal(list().filter((s) => s.status === "possibly_cancelled").length, 3);
     db.close();
   });
 
-  it("accepts an isolated 38-day shift in a long monthly plan without accepting sparse schedules",()=>{
-    const {db,pay,sync,list}=fixture();
-    for(let i=0;i<15;i++) {
-      const month = new Date(Date.UTC(2025,9+i,1)).toISOString().slice(0,7);
-      pay("Account Plan",month+(i<8?"-09":"-16"),3);
+  it("accepts an isolated 38-day shift in a long monthly plan without accepting sparse schedules", () => {
+    const { db, pay, sync, list } = fixture();
+    for (let i = 0; i < 15; i++) {
+      const month = new Date(Date.UTC(2025, 9 + i, 1)).toISOString().slice(0, 7);
+      pay("Account Plan", month + (i < 8 ? "-09" : "-16"), 3);
     }
-    for (const date of ["2026-08-09","2026-09-16","2026-10-28","2026-12-12"]) pay("Irregular",date,3);
+    for (const date of ["2026-08-09", "2026-09-16", "2026-10-28", "2026-12-12"]) pay("Irregular", date, 3);
     sync();
     const [plan] = list();
-    assert.equal(list().length,1);
-    assert.equal(plan.cadence,"monthly");
-    assert.equal(plan.occurrences,15);
-    assert.equal(plan.nextExpectedDate,"2027-01-16");
+    assert.equal(list().length, 1);
+    assert.equal(plan.cadence, "monthly");
+    assert.equal(plan.occurrences, 15);
+    assert.equal(plan.nextExpectedDate, "2027-01-16");
     db.close();
   });
 
-  it("recovers a known monthly subscription after a missed cycle and a 30% converted price change",()=>{
-    const {db,pay,sync,list}=fixture();
-    for (const month of ["07","08","09"]) pay("Hetzner","2026-"+month+"-08",10);
+  it("recovers a known monthly subscription after a missed cycle and a 30% converted price change", () => {
+    const { db, pay, sync, list } = fixture();
+    for (const month of ["07", "08", "09"]) pay("Hetzner", "2026-" + month + "-08", 10);
     sync("2026-10-25");
     const old = list("2026-10-25")[0];
-    assert.equal(old.status,"possibly_cancelled");
-    pay("Hetzner","2026-11-08",65,"acc_ron");
-    pay("Hetzner","2026-12-08",66,"acc_ron");
-    assert.equal(sync().cardSwitches,1);
+    assert.equal(old.status, "possibly_cancelled");
+    pay("Hetzner", "2026-11-08", 65, "acc_ron");
+    pay("Hetzner", "2026-12-08", 66, "acc_ron");
+    assert.equal(sync().cardSwitches, 1);
     sync();
     const [plan] = list();
-    assert.equal(list().length,1);
-    assert.equal(plan.id,old.id);
-    assert.equal(plan.status,"active");
-    assert.equal(plan.occurrences,5);
-    assert.equal(plan.currency,"RON");
-    assert.equal(plan.amountNative,66);
-    assert.equal(plan.nextExpectedDate,"2027-01-08");
-    const view=getSurvivalView(db,new FxRateService(db,false),"RON",{asOfDate:"2026-12-20"});
-    assert.equal(view.monthlyCosts.currentMonthlySpendBase,66);
-    assert.equal(listFinancialAlerts(db,{kind:"price_increase"}).length,0);
-    assert.equal(listFinancialAlerts(db,{kind:"duplicate_service"}).length,0);
+    assert.equal(list().length, 1);
+    assert.equal(plan.id, old.id);
+    assert.equal(plan.status, "active");
+    assert.equal(plan.occurrences, 5);
+    assert.equal(plan.currency, "RON");
+    assert.equal(plan.amountNative, 66);
+    assert.equal(plan.nextExpectedDate, "2027-01-08");
+    const view = getSurvivalView(db, new FxRateService(db, false), "RON", { asOfDate: "2026-12-20" });
+    assert.equal(view.monthlyCosts.currentMonthlySpendBase, 66);
+    assert.equal(listFinancialAlerts(db, { kind: "price_increase" }).length, 0);
+    assert.equal(listFinancialAlerts(db, { kind: "duplicate_service" }).length, 0);
     db.close();
   });
 
-  it("links alternating monthly cards on backfill and after successive switches",()=>{
-    const {db,pay,sync,list}=fixture();
-    pay("Vodafone","2026-07-12",10);
-    pay("Vodafone","2026-08-12",55,"acc_ron");
-    pay("Vodafone","2026-09-12",11);
-    pay("Vodafone","2026-10-12",58,"acc_ron");
+  it("links alternating monthly cards on backfill and after successive switches", () => {
+    const { db, pay, sync, list } = fixture();
+    pay("Vodafone", "2026-07-12", 10);
+    pay("Vodafone", "2026-08-12", 55, "acc_ron");
+    pay("Vodafone", "2026-09-12", 11);
+    pay("Vodafone", "2026-10-12", 58, "acc_ron");
     sync("2026-10-14");
     const initial = list("2026-10-14");
-    assert.equal(initial.length,1);
-    assert.equal(initial[0].occurrences,4);
-    pay("Vodafone","2026-11-12",12);
-    pay("Vodafone","2026-12-12",60,"acc_ron");
-    sync(); sync();
-    assert.equal(list().length,1);
-    assert.equal(list()[0].id,initial[0].id);
-    assert.equal(list()[0].occurrences,6);
-    assert.equal(list()[0].accountId,"acc_ron");
-    assert.equal(listFinancialAlerts(db,{kind:"duplicate_service"}).length,0);
+    assert.equal(initial.length, 1);
+    assert.equal(initial[0].occurrences, 4);
+    pay("Vodafone", "2026-11-12", 12);
+    pay("Vodafone", "2026-12-12", 60, "acc_ron");
+    sync();
+    sync();
+    assert.equal(list().length, 1);
+    assert.equal(list()[0].id, initial[0].id);
+    assert.equal(list()[0].occurrences, 6);
+    assert.equal(list()[0].accountId, "acc_ron");
+    assert.equal(listFinancialAlerts(db, { kind: "duplicate_service" }).length, 0);
     db.close();
   });
 
-  it("keeps overlapping or ambiguous plans independent and does not infer a 3-cycle recovery",()=>{
-    const {db,pay,sync,list}=fixture();
-    for (const month of ["05","06","07"]) pay("OpenAI","2026-"+month+"-10",10);
+  it("keeps overlapping or ambiguous plans independent and does not infer a 3-cycle recovery", () => {
+    const { db, pay, sync, list } = fixture();
+    for (const month of ["05", "06", "07"]) pay("OpenAI", "2026-" + month + "-10", 10);
     sync("2026-08-25");
-    pay("OpenAI","2026-11-10",60,"acc_ron");
-    pay("OpenAI","2026-12-10",60,"acc_ron");
-    for (const month of ["10","11","12"]) {
-      pay("Spotify","2026-"+month+"-02",10);
-      pay("Spotify","2026-"+month+"-03",50,"acc_ron");
+    pay("OpenAI", "2026-11-10", 60, "acc_ron");
+    pay("OpenAI", "2026-12-10", 60, "acc_ron");
+    for (const month of ["10", "11", "12"]) {
+      pay("Spotify", "2026-" + month + "-02", 10);
+      pay("Spotify", "2026-" + month + "-03", 50, "acc_ron");
     }
-    sync(); sync();
-    assert.equal(list().filter(s=>s.merchantKey==="openai").length,2);
-    assert.equal(list().filter(s=>s.merchantKey==="spotify").length,2);
-    assert.equal(listFinancialAlerts(db,{kind:"duplicate_service"}).length,1);
+    sync();
+    sync();
+    assert.equal(list().filter((s) => s.merchantKey === "openai").length, 2);
+    assert.equal(list().filter((s) => s.merchantKey === "spotify").length, 2);
+    assert.equal(listFinancialAlerts(db, { kind: "duplicate_service" }).length, 1);
     db.close();
   });
 
-  it("does not mistake an add-on just before the regular renewal for a price change",()=>{
-    const {db,pay,sync,list}=fixture();
-    for(const month of ["08","09","10"]) pay("GitHub","2026-"+month+"-10",10);
+  it("does not mistake an add-on just before the regular renewal for a price change", () => {
+    const { db, pay, sync, list } = fixture();
+    for (const month of ["08", "09", "10"]) pay("GitHub", "2026-" + month + "-10", 10);
     sync("2026-10-12");
-    pay("GitHub","2026-11-06",20);
-    pay("GitHub","2026-11-10",10);
+    pay("GitHub", "2026-11-06", 20);
+    pay("GitHub", "2026-11-10", 10);
     sync("2026-11-12");
-    assert.equal(list("2026-11-12")[0].amountNative,10);
-    assert.equal(listFinancialAlerts(db,{kind:"price_increase"}).length,0);
+    assert.equal(list("2026-11-12")[0].amountNative, 10);
+    assert.equal(listFinancialAlerts(db, { kind: "price_increase" }).length, 0);
     db.close();
   });
 
-  it("retains a legacy guess's notes while changing both account and price currency together",()=>{
-    const {db,pay,sync,list}=fixture();
-    pay("Notion","2026-10-10",10);
+  it("retains a legacy guess's notes while changing both account and price currency together", () => {
+    const { db, pay, sync, list } = fixture();
+    pay("Notion", "2026-10-10", 10);
     db.run(`INSERT INTO subscriptions(id,account_id,merchant_clean,merchant_key,amount_native,currency,
       cadence,status,detection_reason,user_note,created_at,updated_at)
       VALUES('guess','acc_eur','Notion','notion',10,'EUR','yearly','pending_confirmation',
         'single_possible_annual','keep','','')`);
     db.run(`INSERT INTO subscription_transactions SELECT 'guess',id,10,booking_date FROM transactions`);
-    pay("Notion","2026-11-10",50,"acc_ron");
-    pay("Notion","2026-12-10",51,"acc_ron");
-    sync(); sync();
-    assert.equal(list().length,1);
-    const plan = list()[0];
-    assert.deepEqual([plan.id,plan.accountId,plan.amountNative,plan.currency,plan.userNote],
-      ["guess","acc_ron",51,"RON","keep"]);
-    db.close();
-  });
-
-  it("does not combine competing target cards or an ignored price tier into an existing plan",()=>{
-    const {db,pay,sync,list}=fixture();
-    for (const month of ["08","09","10"]) pay("Adobe","2026-"+month+"-10",10);
-    sync("2026-10-15");
-    pay("Adobe","2026-11-10",50,"acc_ron");
-    pay("Adobe","2026-11-12",52,"acc_ron_2");
-    assert.equal(sync("2026-11-15").cardSwitches,0);
-    assert.equal(list("2026-11-15")[0].accountId,"acc_eur");
-    reviewSubscription(db,{id:list("2026-11-15")[0].id,action:"ignore"});
-    pay("Adobe","2026-12-10",10);
+    pay("Notion", "2026-11-10", 50, "acc_ron");
+    pay("Notion", "2026-12-10", 51, "acc_ron");
     sync();
-    assert.equal(list().length,0);
+    sync();
+    assert.equal(list().length, 1);
+    const plan = list()[0];
+    assert.deepEqual(
+      [plan.id, plan.accountId, plan.amountNative, plan.currency, plan.userNote],
+      ["guess", "acc_ron", 51, "RON", "keep"]
+    );
     db.close();
   });
 
-  it("suppresses previously detected retail trials without discarding user confirmations",()=>{
-    const {db,pay,sync,list}=fixture();
-    pay("Linear","2026-12-01",1);
-    pay("Linear","2026-12-15",10);
+  it("does not combine competing target cards or an ignored price tier into an existing plan", () => {
+    const { db, pay, sync, list } = fixture();
+    for (const month of ["08", "09", "10"]) pay("Adobe", "2026-" + month + "-10", 10);
+    sync("2026-10-15");
+    pay("Adobe", "2026-11-10", 50, "acc_ron");
+    pay("Adobe", "2026-11-12", 52, "acc_ron_2");
+    assert.equal(sync("2026-11-15").cardSwitches, 0);
+    assert.equal(list("2026-11-15")[0].accountId, "acc_eur");
+    reviewSubscription(db, { id: list("2026-11-15")[0].id, action: "ignore" });
+    pay("Adobe", "2026-12-10", 10);
+    sync();
+    assert.equal(list().length, 0);
+    db.close();
+  });
+
+  it("suppresses previously detected retail trials without discarding user confirmations", () => {
+    const { db, pay, sync, list } = fixture();
+    pay("Linear", "2026-12-01", 1);
+    pay("Linear", "2026-12-15", 10);
     sync();
     const id = list()[0].id;
-    db.run("UPDATE transactions SET merchant_name='Shell',cleaned_merchant='Shell',merchant_key='shell',description='Shell'");
+    db.run(
+      "UPDATE transactions SET merchant_name='Shell',cleaned_merchant='Shell',merchant_key='shell',description='Shell'"
+    );
     db.run("UPDATE subscriptions SET merchant_clean='Shell',merchant_key='shell'");
-    assert.equal(list().length,0);
-    sync(); sync();
-    assert.equal(listFinancialAlerts(db,{kind:"trial_converted"}).length,0);
-    reviewSubscription(db,{id,action:"confirm"});
+    assert.equal(list().length, 0);
     sync();
-    assert.equal(list()[0].status,"active");
+    sync();
+    assert.equal(listFinancialAlerts(db, { kind: "trial_converted" }).length, 0);
+    reviewSubscription(db, { id, action: "confirm" });
+    sync();
+    assert.equal(list()[0].status, "active");
     db.close();
   });
 
-  it("restores the original account and currency after the new card charge is removed",()=>{
-    for (const remove of ["delete","reclassify"]) {
-      const {db,pay,sync,list}=fixture();
-      for (const month of ["08","09","10"]) pay("Notion","2026-"+month+"-10",10);
-      pay("Notion","2026-11-10",55,"acc_ron");
+  it("restores the original account and currency after the new card charge is removed", () => {
+    for (const remove of ["delete", "reclassify"]) {
+      const { db, pay, sync, list } = fixture();
+      for (const month of ["08", "09", "10"]) pay("Notion", "2026-" + month + "-10", 10);
+      pay("Notion", "2026-11-10", 55, "acc_ron");
       sync("2026-11-12");
-      assert.equal(list("2026-11-12")[0].currency,"RON");
+      assert.equal(list("2026-11-12")[0].currency, "RON");
       if (remove === "delete") {
         db.run("DELETE FROM accounts WHERE id='acc_ron'");
         reconcileSubscriptionsAfterDelete(db);
@@ -961,7 +1000,10 @@ describe("Subscription evidence and continuity across billing changes", () => {
         sync("2026-11-12");
       }
       const plan = list("2026-11-12")[0];
-      assert.deepEqual([plan.accountId,plan.amountNative,plan.currency,plan.occurrences],["acc_eur",10,"EUR",3]);
+      assert.deepEqual(
+        [plan.accountId, plan.amountNative, plan.currency, plan.occurrences],
+        ["acc_eur", 10, "EUR", 3]
+      );
       db.close();
     }
   });

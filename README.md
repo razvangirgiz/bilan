@@ -125,6 +125,26 @@ MCP: inspect `transactions[].counterparty`; local full-access clients can use `o
 
 > For security, the MCP `import_csv` tool only reads `.csv`/`.tsv` files placed inside `<BILAN_HOME>/imports` (up to 5 MB). Web UI CSV imports are parsed strictly in memory.
 
+### Reading the reports
+
+- Imported zero-value card checks and matched refunds remain in `transactions`.
+  `list_uncategorized` and the briefing omit them. Unmarked transfers to people
+  have their own review queue and do not establish recurring income.
+- In `weekly_briefing`, `openAlertsCount` covers the full visible scope. The
+  preview shows up to ten alerts. `pendingSubscriptionConfirmationsCount`
+  includes every cadence and `pendingYearlyConfirmationsCount` is its yearly
+  subset. Upcoming unconfirmed charges have a separate count and do not
+  increase the expected total.
+- `cashflow.moneyFlow.monthlyAllocations` includes unpaired internal movements
+  marked on a pocket, savings, investment or loan account. Only a paired
+  movement establishes a corridor between two identified accounts.
+- `survival_view.availableMoney` reports booked `cardDebtBase` and
+  `overdraftBase` separately. `netLiquidAfterCardsAndOverdraftsBase` shows
+  the cash left after covering both. A missing conversion rate makes the
+  affected debt and net amounts `null`. Runway uses available cash and monthly
+  costs. In `overview`, bank and role shares are `null` when a balance included
+  in net worth is negative.
+
 ## Remote & Cloud Agents (Streamable HTTP + SSE)
 
 To connect cloud or external agents (Hark, Grokbot, ChatGPT, Claude web, OpenClaw, n8n, LangChain, custom apps):
@@ -161,7 +181,8 @@ HTTP 401, 403 and 429 responses are never automatically retried.
 If a bank still times out, Bilan keeps the pages it received and tries the
 remaining accounts. A partial result carries `status: "error"` and
 `partial: true` so clients can warn about gaps. The counters show saved
-transactions and complete account histories. The last successful sync time
+transactions and complete account histories. Unchanged transactions do
+not increase `transactionsUpdated`. The last successful sync time
 stays unchanged. Missing pending transactions are reconciled only within
 the date range of a complete response. If any bank returns a partial result,
 Bilan still matches transfers and applies rules. It defers subscription
