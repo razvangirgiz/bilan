@@ -763,7 +763,7 @@ describe("Subscription evidence and continuity across billing changes", () => {
 
   it("rejects physical terminals, fuel and cafes and requires trial evidence even without a category",()=>{
     const {db,pay,sync,list}=fixture();
-    for(const shop of ["Shell UK","Jet","Total Station","Master Diesel","Buna Caffè","Best Burgers",
+    for(const shop of ["Shell UK","Jet","Total Station","TOTAL","Master Diesel","Buna Caffè","Best Burgers",
       "Chicken Spot","Local Market BF1 C2","Example SRL Bucuresti","BP 112"]) {
       pay(shop,"2026-09-10",1);
       pay(shop,"2026-10-10",9);

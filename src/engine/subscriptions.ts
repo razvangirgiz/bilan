@@ -128,6 +128,7 @@ const RETAIL_WEEKLY_GUARD_MERCHANTS = new Set([
   "omv",
   "petrom",
   "rompetrol",
+  "total",
   "mol",
   "lukoil",
   "socar",

@@ -206,6 +206,36 @@ it("returns payments to the personal transfer queue when a resync breaks a cross
   db.close();
 });
 
+it("does not infer cancellations from a partial bank when another bank succeeds",async()=>{
+  const {db,provider,sync,accounts,balances,conn,tx}=setup();
+  sync.saveEnableBankingConnection({sessionId:"second",bankName:"Second",country:"RO",
+    validUntil:null,rawAccounts:[]});
+  db.run(`INSERT INTO accounts(id,connection_id,external_id,bank_name,alias,currency,created_at,updated_at)
+    VALUES('enable_banking:a',?,'a','Test','A','RON','','')`,[conn.id]);
+  db.run(`INSERT INTO subscriptions(id,account_id,merchant_clean,merchant_key,amount_native,currency,
+    cadence,status,source,last_charge_date,next_expected_date,created_at,updated_at)
+    VALUES('plan','enable_banking:a','Spotify','spotify',10,'RON','monthly','active','manual',?,?,'','')`,
+    [addDaysLocal(-40),addDaysLocal(-10)]);
+  const plan=()=>db.get<{status:string}>("SELECT status FROM subscriptions WHERE id='plan'")!.status;
+  let slow=true;
+  Object.assign(provider,{request:async (_method:string,path:string)=>{
+    if(path.startsWith("/sessions/")) return {accounts:[path.endsWith("second") ? accounts[1] : accounts[0]]};
+    if(path.endsWith("/balances")) return {balances};
+    if(path.includes("/b/")) return {transactions:[{...tx("purchase"),creditor_name:"Starbucks"}]};
+    if(slow) throw new DOMException("timeout","TimeoutError");
+    return {transactions:[]};
+  }});
+  const results=await sync.syncAll({force:true});
+  assert.ok(results.some(r=>r.partial) && results.some(r=>r.status==="success"));
+  assert.equal(db.get<{category:string}>("SELECT category FROM transactions WHERE external_id='purchase'")?.category,
+    "Dining & Coffee");
+  assert.equal(plan(),"active");
+  slow=false;
+  assert.ok((await sync.syncAll({force:true})).every(r=>r.status==="success"));
+  assert.equal(plan(),"possibly_cancelled");
+  db.close();
+});
+
 it("does not commit delayed data or overwrite a newer sync after the lock has changed owners",async()=>{
   const {db,provider,sync,conn,getConn,accounts,balances,tx}=setup();
   Object.assign(provider,{request:async (_method:string,path:string)=>{

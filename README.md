@@ -163,8 +163,11 @@ remaining accounts. A partial result carries `status: "error"` and
 `partial: true` so clients can warn about gaps. The counters show saved
 transactions and complete account histories. The last successful sync time
 stays unchanged. Missing pending transactions are reconciled only within
-the date range of a complete response. Run `bilan sync` again when the bank
-recovers, using the same lookback for a custom historical import.
+the date range of a complete response. If any bank returns a partial result,
+Bilan still matches transfers and applies rules. It defers subscription
+updates and spending alerts to avoid treating missing pages as evidence of
+a cancellation or income drop. Run `bilan sync` again when the bank recovers,
+using the same lookback for a custom historical import.
 
 ## Background Sync (Linux / Cron Alternative)
 

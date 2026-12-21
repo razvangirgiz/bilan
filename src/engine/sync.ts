@@ -541,8 +541,9 @@ export class SyncService {
     }
 
     const success = results.findLast(r => r.status === "success");
-    const processed = success ?? results.findLast(r => r.partial);
-    if (processed) Object.assign(processed, this.processSync(!!success));
+    const partial = results.findLast(r => r.partial);
+    const processed = success ?? partial;
+    if (processed) Object.assign(processed, this.processSync(!partial));
 
     return results;
   }
