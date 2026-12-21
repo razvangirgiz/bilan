@@ -166,7 +166,7 @@ export function buildWeeklyBriefingPayload(
        JOIN accounts a ON a.id = t.account_id
        JOIN entities e ON e.id = a.entity_id
        WHERE a.hidden = 0
-         AND t.category IS NULL
+         AND t.category IS NULL AND t.amount <> 0
          AND t.is_internal_transfer = 0${scopeClause}`,
       scope.params
     )?.cnt ?? 0;

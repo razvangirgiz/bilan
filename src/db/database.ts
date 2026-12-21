@@ -5,6 +5,13 @@ import { isLikelyPersonTransfer, normalizeMerchant } from "../engine/merchants.j
 import { extractLast4, sanitizeBankText } from "../security/sanitize.js";
 import { SCHEMA_SQL } from "./schema.js";
 
+// Shared by both branches of the view so a split cannot turn funding into income.
+const cardFunding = ["description", "merchant_name"].map(field =>
+  ["apple pay top up", "google pay top up", "card top up"].map(prefix =>
+    `LOWER(REPLACE(TRIM(t.${field}), '-', ' ')) || ' ' LIKE '${prefix} %'`
+  ).join(" OR ")
+).join(" OR ");
+
 export interface EntityRow {
   id: string;
   name: string;
@@ -273,7 +280,7 @@ export class BankDatabase {
   public readonly dbPath: string;
   private txDepth = 0;
 
-  private static readonly SCHEMA_VERSION = 6;
+  private static readonly SCHEMA_VERSION = 7;
 
   constructor(dbPath: string) {
     this.dbPath = dbPath;
@@ -592,6 +599,7 @@ export class BankDatabase {
             t.is_one_off,
             CASE
               WHEN t.source = 'cash_opening'
+                OR (t.amount > 0 AND (${cardFunding}))
                 OR LOWER(TRIM(COALESCE(s.category, ''))) IN ('cash received (non-income)', 'cash balance adjustment') THEN 1
               ELSE 0
             END AS is_non_cashflow_inflow,
@@ -627,6 +635,7 @@ export class BankDatabase {
             t.is_one_off,
             CASE
               WHEN t.source = 'cash_opening'
+                OR (t.amount > 0 AND (${cardFunding}))
                 OR LOWER(TRIM(COALESCE(t.category, ''))) IN ('cash received (non-income)', 'cash balance adjustment') THEN 1
               ELSE 0
             END AS is_non_cashflow_inflow,

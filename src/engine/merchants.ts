@@ -118,6 +118,11 @@ function toDisplayCase(raw: string): string {
     .join(" ");
 }
 
+// The brands in the bank's repayment summary are past purchases.
+export function isCardRepaymentSummary(description?: string | null): boolean {
+  return /(?:^|\|)\s*(?:(?:early|extra|monthly)\s+)?payment\s+towards\b/i.test(description ?? "");
+}
+
 export function normalizeMerchant(
   merchantName: string | null | undefined,
   description?: string | null
@@ -125,6 +130,11 @@ export function normalizeMerchant(
   const raw = (merchantName?.trim() || description?.trim() || "").trim();
   if (!raw) {
     return { cleanedMerchant: "Unknown", merchantKey: "" };
+  }
+  if (isCardRepaymentSummary(description) || isCardRepaymentSummary(merchantName)) {
+    return merchantName?.trim() && !isCardRepaymentSummary(merchantName)
+      ? normalizeMerchant(merchantName)
+      : { cleanedMerchant: "Card Repayment", merchantKey: "card repayment" };
   }
 
   const combined = `${merchantName ?? ""} ${description ?? ""}`;
@@ -306,7 +316,7 @@ export function isAtmWithdrawal(
   if (ATM_NON_WITHDRAWAL_RE.test(text) && !ATM_EXPLICIT_WITHDRAWAL_RE.test(text)) {
     return false;
   }
-  return ATM_WITHDRAWAL_RE.test(text);
+  return ATM_WITHDRAWAL_RE.test(text) || /^cash\s+at\s+\S/i.test((description ?? "").trim());
 }
 
 export function isCashDeposit(
@@ -481,6 +491,26 @@ function looksLikeHumanName(candidate: string): boolean {
   if (!foldedWords.some((w) => w.length >= 3)) return false;
 
   return true;
+}
+
+// Keep names local to matching. A name alone never establishes ownership.
+export function transferNameKey(merchant: string | null, description: string | null): string | null {
+  const namedTransfer = /^(?:(?:faster payment|transfer)\s+)?(?:to|from)\s+/i;
+  for (const field of [merchant, namedTransfer.test(description?.trim() ?? "") ? description : null]) {
+    const name = FOLD_DIACRITICS(field ?? "").trim().split(/\s*\|\s*|\s+-\s+/)[0]
+      .replace(namedTransfer, "")
+      .replace(/[-.,]+/g, " ").replace(/\s+/g, " ").trim();
+    if (/\b(?:payment[s]?|transfer|faster|instant|sepa|sent|received|credit|debit)\b/i.test(name)) continue;
+    if (looksLikeHumanName(name)) return name.toLowerCase();
+  }
+  return null;
+}
+
+export function verificationDisplay(merchant: string | null, description: string | null): string | null {
+  if (!merchant || looksLikeHumanName(merchant) || /\b(?:temporary hold|card verification)\b/i.test(description ?? "")) {
+    return description?.trim() && description.trim() !== merchant?.trim() ? description.trim() : "Card verification";
+  }
+  return merchant;
 }
 
 /**

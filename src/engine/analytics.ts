@@ -22,6 +22,7 @@ import { isWeeklyBriefingDue } from "./briefing.js";
 import { evaluateBudgets } from "./budgets.js";
 import { buildEntityScope, listEntities } from "./entities.js";
 import { getSplitsForTransactions } from "./marking.js";
+import { normalizeMerchant, verificationDisplay } from "./merchants.js";
 import { computeRefundAttribution } from "./refunds.js";
 import { detectRecurringReadOnlyFallback } from "./subscriptions.js";
 
@@ -442,7 +443,7 @@ export function getOverview(
        JOIN accounts a ON a.id = t.account_id
        JOIN entities e ON e.id = a.entity_id
        WHERE a.hidden = 0
-         AND t.category IS NULL
+         AND t.category IS NULL AND t.amount <> 0
          AND t.is_internal_transfer = 0${scopeClause}`,
       scope.params
     )?.cnt ?? 0;
@@ -560,7 +561,7 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
   }
   if (filter.onlyUncategorized) {
     conditions.push(
-      `t.category IS NULL AND t.is_internal_transfer = 0 AND t.is_person_transfer = 0 AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)`
+      `t.category IS NULL AND t.amount <> 0 AND t.is_internal_transfer = 0 AND t.is_person_transfer = 0 AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)`
     );
   }
   if (filter.tag) {
@@ -629,7 +630,7 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
     lineParams.push(filter.category.trim());
   }
   if (filter.onlyUncategorized) {
-    lineConds.push(`t.category IS NULL AND t.is_internal_transfer = 0`);
+    lineConds.push(`t.category IS NULL AND t.amount <> 0 AND t.is_internal_transfer = 0`);
   }
   if (filter.tag) {
     lineConds.push(
@@ -675,7 +676,7 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
        COALESCE(SUM(t.amount_base), 0) AS sum_base,
        COALESCE(SUM(CASE WHEN t.amount > 0 AND t.is_internal_transfer = 0 AND t.is_non_cashflow_inflow = 0 THEN t.amount_base ELSE 0 END), 0) AS inflow_base,
        COALESCE(SUM(CASE WHEN t.amount < 0 AND t.is_internal_transfer = 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS outflow_base,
-       COUNT(DISTINCT CASE WHEN t.category IS NULL AND t.is_internal_transfer = 0 THEN t.transaction_id END) AS uncategorized_count
+       COUNT(DISTINCT CASE WHEN t.category IS NULL AND t.amount <> 0 AND t.is_internal_transfer = 0 THEN t.transaction_id END) AS uncategorized_count
      FROM v_transaction_lines t
      JOIN accounts a ON a.id = t.account_id
      JOIN entities e ON e.id = a.entity_id
@@ -730,6 +731,9 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
     offset,
     transactions: rows.map((r) => {
       const splits = splitMap.get(r.id) ?? [];
+      // Preserve the imported text and deterministic ID, including on legacy rows.
+      const verification = r.amount === 0 && r.source === "open_banking"
+        ? verificationDisplay(r.merchant_name, r.description) : null;
       const effectiveCategory =
         splits.length > 0
           ? `Split (${splits.map((s) => s.category).join(", ")})`
@@ -762,8 +766,8 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
           canConfirm: !r.party_cross,
           conflict: !!r.party_conflict,
         } : null,
-        merchant: redactSensitivePatterns(r.merchant_name),
-        cleanedMerchant: redactSensitivePatterns(r.cleaned_merchant ?? r.merchant_name),
+        merchant: redactSensitivePatterns(verification ?? r.merchant_name),
+        cleanedMerchant: redactSensitivePatterns(verification ? normalizeMerchant(verification).cleanedMerchant : r.cleaned_merchant ?? r.merchant_name),
         description: redactSensitivePatterns(r.description),
         category: r.category,
         effectiveCategory,
@@ -1142,7 +1146,7 @@ export function getEntityPeriodBreakdown(
        COALESCE(SUM(CASE WHEN t.amount > 0 AND t.is_non_cashflow_inflow = 0 THEN t.amount_base ELSE 0 END), 0) AS income,
        COALESCE(SUM(CASE WHEN t.amount < 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS expenses,
        COUNT(DISTINCT t.transaction_id) AS tx_count,
-       COUNT(DISTINCT CASE WHEN t.transaction_id IS NOT NULL AND t.category IS NULL THEN t.transaction_id END) AS uncategorized_count
+       COUNT(DISTINCT CASE WHEN t.transaction_id IS NOT NULL AND t.category IS NULL AND t.amount <> 0 THEN t.transaction_id END) AS uncategorized_count
      FROM entities e
      LEFT JOIN accounts a ON a.entity_id = e.id AND a.hidden = 0
      LEFT JOIN v_transaction_lines t

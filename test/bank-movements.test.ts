@@ -1,0 +1,165 @@
+import { FxRateService } from "../src/fx/rates.js";
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { BankDatabase, type TransactionRow } from "../src/db/database.js";
+import { normalizeMerchant, isAtmWithdrawal, isLikelyPersonTransfer } from "../src/engine/merchants.js";
+import { applyRules, listRules, ruleMatchesTransaction, seedStarterRulesIfEmpty } from "../src/engine/rules.js";
+import { detectInternalTransfers } from "../src/engine/transfers.js";
+import { queryTransactions } from "../src/engine/analytics.js";
+import { listUnmarkedTransfers } from "../src/engine/marking.js";
+import { buildWeeklyBriefingPayload } from "../src/engine/briefing.js";
+import { refreshSubscriptions } from "../src/engine/subscriptions.js";
+import { saveParty } from "../src/engine/destinations.js";
+import { partyFromBank } from "../src/providers/party.js";
+
+function fixture() {
+  const db = new BankDatabase(":memory:");
+  db.db.exec(`
+    INSERT INTO connections(id,provider,bank_name,country,created_at,updated_at)
+      VALUES('m','monzo','Monzo','GB','',''), ('r','enable_banking','Revolut','RO','','');
+    INSERT INTO accounts(id,connection_id,external_id,bank_name,alias,account_type,currency,created_at,updated_at)
+      VALUES('main','m','main','Monzo','Main','checking','GBP','',''),
+            ('flex','m','flex','Monzo','Flex','card','GBP','',''),
+            ('revo','r','revo','Revolut','Revo','checking','RON','',''),
+            ('p','r','p','Revolut','Pocket','pocket','RON','',''),
+            ('s','r','s','Revolut','Saving','savings','RON','','');
+  `);
+  function tx(id: string, account: string, amount: number, merchant: string, desc: string,
+              date = "2026-11-10", ref: string | null = null) {
+    const norm = normalizeMerchant(merchant, desc);
+    const person = isLikelyPersonTransfer({merchantName: merchant, description: desc});
+    db.run(`INSERT INTO transactions(id, account_id, amount, amount_base, currency, merchant_name,
+      cleaned_merchant, merchant_key, description, booking_date, external_id, is_person_transfer, created_at, updated_at)
+      VALUES(?,?,?,?,'GBP',?,?,?,?,?,?,?,'','')`, [id,account,amount,amount,merchant,
+      norm.cleanedMerchant,norm.merchantKey,desc,date,ref,Number(person)]);
+  }
+  const get = (id: string) => db.get<TransactionRow>("SELECT * FROM transactions WHERE id=?", [id])!;
+  return {db,tx,get};
+}
+
+it("keeps brands in Flex summaries out of merchant rules, subscriptions and spending", () => {
+  const {db,tx,get} = fixture();
+  seedStarterRulesIfEmpty(db);
+  for (const [i, prefix] of ["Early", "Extra", "Monthly"].entries()) {
+    const memo = prefix + " payment towards Starbucks, Anthropic, OpenAI, Vodafone and 10 more";
+    const date = ["2026-09-10","2026-10-10","2026-11-10"][i];
+    tx("d"+i,"main",-40,"Flex",memo,date);
+    tx("c"+i,"flex",40,"Flex",memo,date);
+  }
+  assert.equal(get("d0").merchant_key, "flex");
+  assert.ok(!listRules(db).some(rule => ruleMatchesTransaction(rule, get("d0"))));
+  applyRules(db);
+  assert.equal(get("d0").category, null);
+  refreshSubscriptions(db,new FxRateService(db,false),"GBP",{asOfDate:"2026-11-11"});
+  assert.equal(db.all("SELECT * FROM subscriptions").length, 0);
+  const oldRule = listRules(db).find(r=>r.name === "Subscriptions & Cloud")!;
+  db.run("UPDATE transactions SET category=?,categorized_by=?,merchant_key='openai',cleaned_merchant='OpenAI' WHERE id='d0'",
+    [oldRule.set_category, "rule:"+oldRule.id]);
+  tx("real","flex",-20,"OpenAI","Card payment");
+  assert.equal(detectInternalTransfers(db).pairsMatched, 3);
+  assert.equal(get("d0").transfer_pair_id, "c0");
+  assert.equal(get("d0").merchant_key, "flex");
+  applyRules(db);
+  assert.equal(get("real").category,"Subscriptions & Software");
+  assert.equal(queryTransactions(db,{}).outflowBase,20);
+  assert.equal(detectInternalTransfers(db).pairsMatched,0);
+  db.close();
+});
+
+it("never guesses Flex pairs from amount alone or overrides manual choices", () => {
+  const {db,tx,get} = fixture();
+  const memo = "Early payment towards Spotify";
+  tx("d","main",-20,"Flex",memo);
+  tx("a","flex",20,"Shop","Refund");
+  tx("b","revo",20,"Flex",memo);
+  assert.equal(detectInternalTransfers(db).pairsMatched,0);
+  tx("c","flex",20,"Flex",memo);
+  db.run("UPDATE transactions SET category='Travel',categorized_by='manual',user_locked=1 WHERE id='d'");
+  assert.equal(detectInternalTransfers(db).pairsMatched,0);
+  assert.equal(get("d").category,"Travel");
+  db.close();
+});
+
+it("uses the bank reference to distinguish two same-amount pocket movements, and abstains on conflicts", () => {
+  const {db,tx,get} = fixture();
+  const ref = "4ac06169-4f20-4da6-a044-121a5cb84206";
+  tx("d","revo",-100,"To RON","To RON",undefined,ref);
+  tx("c","p",100,"To RON","To RON MB:"+ref,undefined,ref);
+  tx("unrelated","s",100,"To RON","To RON Short savings");
+  assert.equal(detectInternalTransfers(db).pairsMatched,1);
+  assert.equal(get("d").transfer_pair_id,"c");
+  assert.equal(get("unrelated").is_internal_transfer,0);
+  db.run("UPDATE transactions SET external_id=? WHERE id='unrelated'",[ref]);
+  assert.equal(detectInternalTransfers(db).pairsMatched,0);
+  assert.equal(get("d").is_internal_transfer,0);
+  saveParty(db,"d",partyFromBank(null,"BRDEROBU"));
+  db.run("DELETE FROM transactions WHERE id='unrelated'");
+  assert.equal(detectInternalTransfers(db).pairsMatched,0);
+  db.close();
+});
+
+it("recognizes paired savings descriptions without hiding unrelated spending", () => {
+  const {db,tx,get} = fixture();
+  tx("d","s",-60,"To RON","To RON Short savings");
+  tx("c","revo",60,"To RON","To RON");
+  tx("purchase","revo",-40,"Market","POS");
+  tx("interest","s",40,"Interest","Credit");
+  assert.equal(detectInternalTransfers(db).pairsMatched,1);
+  assert.equal(get("c").transfer_pair_id,"d");
+  assert.equal(get("purchase").is_internal_transfer,0);
+  db.close();
+});
+
+it("requires transfer cues, normalized personal names on both sides and compatible FX for cross-bank pairs", () => {
+  const {db,tx,get} = fixture();
+  tx("d","revo",-600,"John-Doe Smith","Sent from Revolut");
+  tx("c","main",100,"John Doe Smith","Faster Payment");
+  db.run("UPDATE transactions SET currency='RON' WHERE id='d'");
+  db.run("UPDATE transactions SET amount_base=590 WHERE id='c'");
+  assert.equal(detectInternalTransfers(db).pairsMatched,1);
+  assert.equal(listUnmarkedTransfers(db,{}).totalUnmarked,0);
+  db.run("UPDATE transactions SET amount_base=500 WHERE id='c'");
+  detectInternalTransfers(db);
+  assert.equal(get("d").is_internal_transfer,0);
+  db.run("UPDATE transactions SET amount_base=590,merchant_name='Jane Doe' WHERE id='c'");
+  assert.equal(detectInternalTransfers(db).pairsMatched,0);
+  db.run("UPDATE transactions SET merchant_name='John Doe Smith',description='Card refund' WHERE id='c'");
+  assert.equal(detectInternalTransfers(db).pairsMatched,0);
+  db.close();
+});
+
+it("excludes card funding from income while keeping real credits and ATM fees", () => {
+  const {db,tx} = fixture();
+  tx("a","revo",60,"John Doe","Apple Pay Top-Up by *1234");
+  tx("b","revo",30,"Card Top Up","Card Top-Up");
+  tx("c","revo",200,"Payroll","Salary top-up");
+  assert.equal(queryTransactions(db,{}).inflowBase,200);
+  assert.ok(isAtmWithdrawal(-40,"John Doe","Cash at 123 High Street"));
+  assert.ok(!isAtmWithdrawal(40,"John Doe","Cash at 123 High Street"));
+  assert.ok(!isAtmWithdrawal(-2,"John Doe","Cash at 123 High Street fee"));
+  db.close();
+});
+
+it("leaves zero checks in history under the service, outside queues and counts", () => {
+  const {db,tx} = fixture();
+  tx("zero","revo",0,"John Doe","Google *temporary Hold");
+  tx("real","revo",-1,"New Vendor","Purchase");
+  const history = queryTransactions(db,{});
+  assert.equal(history.totalMatches,2);
+  assert.equal(history.uncategorizedCount,1);
+  assert.equal(history.transactions.find(t=>t.id==="zero")?.merchant,"Google *temporary Hold");
+  const queue = queryTransactions(db,{onlyUncategorized:true});
+  assert.equal(queue.totalMatches,1);
+  assert.deepEqual(queue.transactions.map(t=>t.id),["real"]);
+  assert.equal(buildWeeklyBriefingPayload(db,null,"GBP", {asOfDate:"2026-11-12"})
+    .sections.actionItems.uncategorizedTransactionsCount,1);
+  db.close();
+});
+
+it("does not mistake generic payment descriptions for names on unrelated bank transfers", () => {
+  const {db,tx} = fixture();
+  tx("d","main",-80,"Faster Payment","Faster Payment");
+  tx("c","revo",80,"Faster Payment","Faster Payment");
+  assert.equal(detectInternalTransfers(db).pairsMatched,0);
+  db.close();
+});

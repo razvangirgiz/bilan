@@ -1,6 +1,8 @@
-import type { BankDatabase, TransactionRow } from "../db/database.js";
+import type { BankDatabase, RuleRow, TransactionRow } from "../db/database.js";
 
 import { reconcileDestinations } from "./destinations.js";
+import { isCardRepaymentSummary, normalizeMerchant, transferNameKey } from "./merchants.js";
+import { ruleMatchesTransaction } from "./rules.js";
 
 const TRANSFER_HINTS =
   /top[\s-]?up|internal\s+transfer|revolut|wise|monzo|banca\s*transilvania|\bbt\b|\bing\b|economii|savings|own\s*account|cont\s*propriu|pocket|vault|buzunar|exchanged|schimb|imprumut|împrumut|rata|transfer\s+(?:to|from|din|catre|către)/i;
@@ -38,18 +40,50 @@ type Leg = TransactionRow & {
   confirmed_once: number;
 };
 
+function mirroredReference(d: Leg, c: Leg): boolean {
+  return d.connection_id === c.connection_id && d.provider === "enable_banking" &&
+    d.source === "open_banking" && c.source === "open_banking" &&
+    d.booking_date === c.booking_date && d.currency === c.currency &&
+    !!d.external_id && d.external_id === c.external_id &&
+    (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(d.external_id) ||
+      [d.account_type, c.account_type].some(type => type === "pocket" || type === "savings"));
+}
+
+function isRepayment(t: Leg) {
+  return isCardRepaymentSummary(t.description) || isCardRepaymentSummary(t.merchant_name);
+}
+
 // Bank names and "Sent from Revolut" are not sufficient: both descriptions
 // must support the same type of movement when neither side has an IBAN.
 function legacyMovement(debit: Leg, credit: Leg): boolean {
   const d = [debit.merchant_name, debit.description].join(" ");
   const c = [credit.merchant_name, credit.description].join(" ");
   if (debit.connection_id === credit.connection_id) {
+    if (mirroredReference(debit, credit)) return true;
+    if (debit.booking_date === credit.booking_date && debit.currency === credit.currency) {
+      if (debit.account_type === "checking" && credit.account_type === "card" &&
+          isRepayment(debit) && isRepayment(credit)) return true;
+      const savings = [debit.account_type, credit.account_type].some(t => t === "pocket" || t === "savings");
+      const pocketMemo = /^to\s+[a-z]{3}(?:\s+short savings|\s+mb:[\w-]+)?$/i;
+      if (savings && pocketMemo.test(debit.description?.trim() ?? "") &&
+          pocketMemo.test(credit.description?.trim() ?? "") &&
+          (!debit.external_id || !credit.external_id)) return true;
+    }
     const pocket = /\b(?:pot|pocket|vault|economii|savings|buzunar)\b/i;
     const exchange = /\b(?:exchange[d]?|schimb|fx)\b/i;
     if (exchange.test(d) && exchange.test(c) && debit.currency !== credit.currency) return true;
     if ((pocket.test(d) || pocket.test(c)) &&
         /\b(?:to|return|pot|pocket|vault)\b/i.test(d) &&
         /\b(?:from|pot|pocket|vault)\b/i.test(c)) return true;
+  } else if (debit.booking_date === credit.booking_date &&
+      debit.account_type === "checking" && credit.account_type === "checking" &&
+      debit.source === "open_banking" && credit.source === "open_banking") {
+    const cue = /\b(?:faster payments?|sent from revolut|transfer (?:to|from))\b/i;
+    if ((cue.test(d) || /^to\s/i.test(debit.description ?? "")) &&
+        (cue.test(c) || /^from\s/i.test(credit.description ?? "")) && (cue.test(d) || cue.test(c))) {
+      const name = transferNameKey(debit.merchant_name, debit.description);
+      if (name && name === transferNameKey(credit.merchant_name, credit.description)) return true;
+    }
   }
   if (/\btop[\s-]?up\b/i.test(d) && /\btop[\s-]?up\b/i.test(c)) return true;
   const own = /\b(?:internal transfer|own account|cont propriu|transfer intern)\b/i;
@@ -120,8 +154,26 @@ export function detectInternalTransfers(db: BankDatabase): { pairsMatched: numbe
        LEFT JOIN connected_iban k ON k.account_id=t.account_id
        WHERE t.transfer_pair_id IS NOT NULL OR
          (a.hidden=0 AND t.status='booked' AND t.user_locked=0
-           AND (t.categorized_by IS NULL OR t.categorized_by='own_destination'))`
+           AND (t.categorized_by IS NULL OR t.categorized_by='own_destination'
+                OR (t.categorized_by LIKE 'rule:%' AND
+                  (t.description LIKE '%payment towards%' OR t.merchant_name LIKE '%payment towards%'))))`
     );
+    // Older versions classified Flex memos before the second leg arrived.
+    // Keep explicit Flex rules, manual marks, splits and user tags intact.
+    for (const t of rows) {
+      if (!isRepayment(t) || t.user_locked || t.has_split || t.hidden || t.transfer_pair_id) continue;
+      const norm = normalizeMerchant(t.merchant_name, t.description);
+      if (t.merchant_key !== norm.merchantKey || t.cleaned_merchant !== norm.cleanedMerchant) {
+        db.run("UPDATE transactions SET cleaned_merchant=?, merchant_key=? WHERE id=?",
+          [norm.cleanedMerchant, norm.merchantKey, t.id]);
+      }
+      if (!t.categorized_by?.startsWith("rule:") || t.is_internal_transfer) continue;
+      const rule = db.get<RuleRow>("SELECT * FROM rules WHERE id=?", [t.categorized_by.slice(5)]);
+      if (!rule?.match_merchant || ruleMatchesTransaction(rule, t)) continue;
+      db.run("UPDATE transactions SET category=NULL, categorized_by=NULL, updated_at=? WHERE id=?",
+        [db.nowIso(), t.id]);
+      t.category = t.categorized_by = null;
+    }
     const byId = new Map(rows.map(t => [t.id, t]));
     const pinned = new Set<string>();
     for (const t of rows) {
@@ -152,7 +204,7 @@ export function detectInternalTransfers(db: BankDatabase): { pairsMatched: numbe
       for (let offset = -1; offset <= 3; offset++) {
         for (const c of credits.get(key + offset) ?? []) {
           if (!compatible(d, c)) continue;
-          const strength = Number(!!d.target) + Number(!!c.target);
+          const strength = 2 * (Number(!!d.target) + Number(!!c.target)) + Number(mirroredReference(d, c));
           offer(choices, d, c, strength);
           offer(choices, c, d, strength);
         }

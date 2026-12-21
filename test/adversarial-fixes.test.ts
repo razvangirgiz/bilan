@@ -636,9 +636,9 @@ describe("Adversarial Pre-Push Fixes Regression Suite", () => {
     const fx = new FxRateService(db, false);
 
     try {
-      // H5: PRAGMA user_version migrated atomically (v4 includes per-entity budgets uniqueness)
+      // H5: PRAGMA user_version migrated atomically (v7 excludes card funding from income)
       const uv = db.get<{ user_version: number }>(`PRAGMA user_version`)?.user_version;
-      assert.equal(uv, 6);
+      assert.equal(uv, 7);
 
       // C8: Cash Wallet cannot be moved across entities via updateEntity or imported via importStatement
       const biz = createEntity(db, { name: "CashBiz", kind: "business", country: "RO", currency: "RON" });

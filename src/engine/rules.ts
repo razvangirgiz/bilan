@@ -2,6 +2,7 @@ import type { SQLInputValue } from "node:sqlite";
 import type { BankDatabase, RuleRow, TransactionRow } from "../db/database.js";
 import { sanitizeBankText } from "../security/sanitize.js";
 import { matchesDayOfMonthWithTolerance } from "../utils/dates.js";
+import { isCardRepaymentSummary } from "./merchants.js";
 
 const foldDiacritics = (s: string): string =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -224,6 +225,12 @@ export function matchesPattern(
   return matcher(value);
 }
 
+function merchantMatches(tx: TransactionRow, matcher: (value: string | null) => boolean): boolean {
+  if (isCardRepaymentSummary(tx.merchant_name)) return false;
+  return matcher(tx.merchant_name) || (!isCardRepaymentSummary(tx.description) &&
+    (matcher(tx.cleaned_merchant) || matcher(tx.description)));
+}
+
 export function ruleMatchesTransaction(rule: RuleRow, tx: TransactionRow): boolean {
   if (!rule.enabled) return false;
 
@@ -250,9 +257,7 @@ export function ruleMatchesTransaction(rule: RuleRow, tx: TransactionRow): boole
 
   if (
     rule.match_merchant &&
-    !matchesPattern(tx.merchant_name, rule.match_merchant) &&
-    !matchesPattern(tx.cleaned_merchant, rule.match_merchant) &&
-    !matchesPattern(tx.description, rule.match_merchant)
+    !merchantMatches(tx, value => matchesPattern(value, rule.match_merchant))
   ) {
     return false;
   }
@@ -656,12 +661,7 @@ export function applyRules(
         ) {
           continue;
         }
-        if (
-          merchantMatcher &&
-          !merchantMatcher(tx.merchant_name) &&
-          !merchantMatcher(tx.cleaned_merchant) &&
-          !merchantMatcher(tx.description)
-        ) {
+        if (merchantMatcher && !merchantMatches(tx, merchantMatcher)) {
           continue;
         }
         if (descMatcher) {
