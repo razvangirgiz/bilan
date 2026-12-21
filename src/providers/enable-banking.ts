@@ -675,6 +675,12 @@ export class EnableBankingProvider implements BankProvider {
           throw new IncompleteTransactions(collected, reason, transient);
         }
 
+        // A cycling cursor can replay the previous page. Without bank IDs those
+        // rows would be counted as additional genuine same-day transactions.
+        const nextKey = res.continuation_key?.trim();
+        if (nextKey && seenKeys.has(nextKey)) {
+          throw new IncompleteTransactions(collected, "incomplete transaction pagination");
+        }
         for (const tx of res.transactions ?? []) {
           const rawStatus = (tx.status ?? "").trim().toUpperCase();
           // Skip cancelled, rejected, or informational non-posting entries
@@ -742,9 +748,8 @@ export class EnableBankingProvider implements BankProvider {
           });
         }
 
-        const nextKey = res.continuation_key?.trim();
         if (!nextKey) break;
-        if (seenKeys.has(nextKey) || page === MAX_PAGES - 1) {
+        if (page === MAX_PAGES - 1) {
           throw new IncompleteTransactions(collected, "incomplete transaction pagination");
         }
         seenKeys.add(nextKey);

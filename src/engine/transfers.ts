@@ -1,7 +1,7 @@
 import type { BankDatabase, RuleRow, TransactionRow } from "../db/database.js";
 
 import { reconcileDestinations } from "./destinations.js";
-import { isCardRepaymentSummary, normalizeMerchant, transferNameKey } from "./merchants.js";
+import { isCardRepaymentSummary, isLikelyPersonTransfer, normalizeMerchant, transferNameKey } from "./merchants.js";
 import { ruleMatchesTransaction } from "./rules.js";
 
 const TRANSFER_HINTS =
@@ -53,6 +53,11 @@ function isRepayment(t: Leg) {
   return isCardRepaymentSummary(t.description) || isCardRepaymentSummary(t.merchant_name);
 }
 
+function isSavingsMemo(t: Leg): boolean {
+  const memo = t.description?.trim().match(/^to\s+([a-z]{3})(?:\s+short savings|\s+mb:[\w-]+)?$/i);
+  return memo?.[1].toUpperCase() === t.currency.toUpperCase();
+}
+
 // Bank names and "Sent from Revolut" are not sufficient: both descriptions
 // must support the same type of movement when neither side has an IBAN.
 function legacyMovement(debit: Leg, credit: Leg): boolean {
@@ -64,9 +69,7 @@ function legacyMovement(debit: Leg, credit: Leg): boolean {
       if (debit.account_type === "checking" && credit.account_type === "card" &&
           isRepayment(debit) && isRepayment(credit)) return true;
       const savings = [debit.account_type, credit.account_type].some(t => t === "pocket" || t === "savings");
-      const pocketMemo = /^to\s+[a-z]{3}(?:\s+short savings|\s+mb:[\w-]+)?$/i;
-      if (savings && pocketMemo.test(debit.description?.trim() ?? "") &&
-          pocketMemo.test(credit.description?.trim() ?? "") &&
+      if (savings && isSavingsMemo(debit) && isSavingsMemo(credit) &&
           (!debit.external_id || !credit.external_id)) return true;
     }
     const pocket = /\b(?:pot|pocket|vault|economii|savings|buzunar)\b/i;
@@ -216,7 +219,7 @@ export function detectInternalTransfers(db: BankDatabase): { pairsMatched: numbe
       `UPDATE transactions SET transfer_pair_id=NULL, updated_at=? WHERE id=?`
     );
     const clear = db.db.prepare(
-      `UPDATE transactions SET is_internal_transfer=0, transfer_pair_id=NULL,
+      `UPDATE transactions SET is_internal_transfer=0, transfer_pair_id=NULL, is_person_transfer=?,
        category=CASE WHEN category='Internal Transfer' THEN NULL ELSE category END,
        categorized_by=NULL, updated_at=? WHERE id=?`
     );
@@ -233,7 +236,15 @@ export function detectInternalTransfers(db: BankDatabase): { pairsMatched: numbe
         link.run(other.id, now, t.id);
         if (t.amount < 0) pairsMatched++;
       } else if (t.transfer_pair_id) {
-        (automatic(t) ? clear : unlink).run(now, t.id);
+        if (automatic(t)) {
+          // A resync suppresses personal-transfer flags on internal legs.
+          const personal = isLikelyPersonTransfer({
+            merchantName: t.merchant_name, description: t.description, amount: t.amount,
+          });
+          clear.run(Number(personal), now, t.id);
+        } else {
+          unlink.run(now, t.id);
+        }
       }
     }
     // A formerly paired debit can still be proven internal on its own.

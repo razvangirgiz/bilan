@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { loadConfig } from "../src/config.js";
 import { BankDatabase, type ConnectionRow } from "../src/db/database.js";
 import { SyncService } from "../src/engine/sync.js";
+import { listUnmarkedTransfers } from "../src/engine/marking.js";
 import { FxRateService } from "../src/fx/rates.js";
 import { EnableBankingProvider } from "../src/providers/enable-banking.js";
 import { addDaysLocal } from "../src/utils/dates.js";
@@ -157,6 +158,51 @@ it("does not mistake a repeated continuation key for complete bank history",asyn
   assert.equal(result.status,"error");
   assert.equal(result.transactionsAdded,1);
   assert.equal(getConn().last_synced_at,null);
+  db.close();
+});
+
+it("ignores replayed pages without bank IDs but preserves identical payments on valid pages",async()=>{
+  const {db,provider,sync,conn,accounts,balances,tx}=setup();
+  let repeating=true;
+  Object.assign(provider,{request:async (_method:string,path:string)=>{
+    if(path.startsWith("/sessions/")) return {accounts:accounts.slice(0,1)};
+    if(path.endsWith("/balances")) return {balances};
+    const done=!repeating && path.includes("continuation_key=");
+    return {transactions:[tx("")],continuation_key:done ? null : "next"};
+  }});
+  const partial=await sync.syncConnection(conn.id,{force:true});
+  assert.equal(partial.status,"error");
+  assert.equal(partial.transactionsAdded,1);
+  repeating=false;
+  const full=await sync.syncConnection(conn.id,{force:true});
+  assert.equal(full.status,"success");
+  assert.equal(full.transactionsAdded,1);
+  assert.equal(db.all("SELECT id FROM transactions").length,2);
+  db.close();
+});
+
+it("returns payments to the personal transfer queue when a resync breaks a cross-bank pair",async()=>{
+  const {db,provider,sync,accounts,balances,tx}=setup();
+  sync.saveEnableBankingConnection({sessionId:"second",bankName:"Second",country:"RO",
+    validUntil:null,rawAccounts:[]});
+  let amount="10";
+  Object.assign(provider,{request:async (_method:string,path:string)=>{
+    if(path.startsWith("/sessions/")) return {accounts:[{...accounts[Number(path.endsWith("second"))],cash_account_type:"CACC"}]};
+    if(path.endsWith("/balances")) return {balances};
+    if(path.includes("/a/")) return {transactions:[{...tx("sent"),creditor_name:"John-Doe Smith",
+      remittance_information:"Sent from Revolut"}]};
+    return {transactions:[{...tx("received"),credit_debit_indicator:"CRDT",debtor_name:"John Doe Smith",
+      transaction_amount:{amount,currency:"RON"},remittance_information:"Faster Payment"}]};
+  }});
+  const first=await sync.syncAll({force:true});
+  assert.ok(first.every(r=>r.status==="success"));
+  assert.equal(db.all("SELECT id FROM transactions WHERE is_internal_transfer=1").length,2);
+  assert.equal(listUnmarkedTransfers(db,{}).totalUnmarked,0);
+  amount="15";
+  const corrected=await sync.syncAll({force:true});
+  assert.ok(corrected.every(r=>r.status==="success"));
+  assert.equal(db.all("SELECT id FROM transactions WHERE is_internal_transfer=1").length,0);
+  assert.equal(listUnmarkedTransfers(db,{}).totalUnmarked,2);
   db.close();
 });
 

@@ -30,7 +30,8 @@ function fixture() {
     const person = isLikelyPersonTransfer({merchantName: merchant, description: desc});
     db.run(`INSERT INTO transactions(id, account_id, amount, amount_base, currency, merchant_name,
       cleaned_merchant, merchant_key, description, booking_date, external_id, is_person_transfer, created_at, updated_at)
-      VALUES(?,?,?,?,'GBP',?,?,?,?,?,?,?,'','')`, [id,account,amount,amount,merchant,
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'','')`, [id,account,amount,amount,
+      ["s", "p", "revo"].includes(account) ? "RON" : "GBP",merchant,
       norm.cleanedMerchant,norm.merchantKey,desc,date,ref,Number(person)]);
   }
   const get = (id: string) => db.get<TransactionRow>("SELECT * FROM transactions WHERE id=?", [id])!;
@@ -104,9 +105,12 @@ it("recognizes paired savings descriptions without hiding unrelated spending", (
   tx("c","revo",60,"To RON","To RON");
   tx("purchase","revo",-40,"Market","POS");
   tx("interest","s",40,"Interest","Credit");
+  tx("person","revo",-25,"Bob","To Bob");
+  tx("other","p",25,"Dan","To Dan");
   assert.equal(detectInternalTransfers(db).pairsMatched,1);
   assert.equal(get("c").transfer_pair_id,"d");
   assert.equal(get("purchase").is_internal_transfer,0);
+  assert.equal(get("person").is_internal_transfer,0);
   db.close();
 });
 
@@ -114,7 +118,6 @@ it("requires transfer cues, normalized personal names on both sides and compatib
   const {db,tx,get} = fixture();
   tx("d","revo",-600,"John-Doe Smith","Sent from Revolut");
   tx("c","main",100,"John Doe Smith","Faster Payment");
-  db.run("UPDATE transactions SET currency='RON' WHERE id='d'");
   db.run("UPDATE transactions SET amount_base=590 WHERE id='c'");
   assert.equal(detectInternalTransfers(db).pairsMatched,1);
   assert.equal(listUnmarkedTransfers(db,{}).totalUnmarked,0);
@@ -160,6 +163,7 @@ it("does not mistake generic payment descriptions for names on unrelated bank tr
   const {db,tx} = fixture();
   tx("d","main",-80,"Faster Payment","Faster Payment");
   tx("c","revo",80,"Faster Payment","Faster Payment");
+  db.run("UPDATE transactions SET currency='GBP' WHERE id='c'");
   assert.equal(detectInternalTransfers(db).pairsMatched,0);
   db.close();
 });
