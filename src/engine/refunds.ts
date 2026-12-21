@@ -103,6 +103,14 @@ function addToMap(map: Map<string, number>, key: string, delta: number): void {
   map.set(key, Number(((map.get(key) ?? 0) + delta).toFixed(2)));
 }
 
+interface RefundOptions {
+  dateFrom: string;
+  dateTo: string;
+  entity?: string;
+  lookbackDaysForOriginalDebit?: number;
+  merchantKey?: string;
+}
+
 /**
  * Identifies retail/merchant refunds and attributes each matched refund back to the
  * original debit's month & category (solving cross-month refunds like May 30 purchase
@@ -113,13 +121,15 @@ function addToMap(map: Map<string, number>, key: string, delta: number): void {
  */
 export function computeRefundAttribution(
   db: BankDatabase,
-  options: {
-    dateFrom: string;
-    dateTo: string;
-    entity?: string;
-    lookbackDaysForOriginalDebit?: number;
-  }
+  options: RefundOptions
 ): RefundAttributionResult {
+  return db.readOnce(
+    ["refunds", options.entity, options.dateFrom, options.dateTo, options.lookbackDaysForOriginalDebit, options.merchantKey],
+    () => attributeRefunds(db, options)
+  );
+}
+
+function attributeRefunds(db: BankDatabase, options: RefundOptions): RefundAttributionResult {
   const scope = buildEntityScope(db, options.entity);
   const scopeClause = scope.sql ? ` AND ${scope.sql}` : "";
   const lookbackDays = options.lookbackDaysForOriginalDebit ?? 45;
@@ -133,26 +143,16 @@ export function computeRefundAttribution(
   const creditWindowStart = addDaysIso(options.dateFrom, -lookbackDays);
   const sharedWindowEnd = addDaysIso(options.dateTo, lookbackDays);
 
-  const debitRows = db.all<LineRow>(
-    `SELECT t.transaction_id, t.split_id, a.entity_id, t.booking_date, t.amount, t.amount_base,
-            t.merchant_key, t.category, t.is_person_transfer
-     FROM v_transaction_lines t
-     JOIN accounts a ON a.id = t.account_id
-     JOIN entities e ON e.id = a.entity_id
-     WHERE a.hidden = 0
-       AND t.status != 'pending'
-       AND t.is_internal_transfer = 0
-       AND t.amount < 0
-       AND t.amount_base IS NOT NULL
-       AND t.booking_date >= ? AND t.booking_date <= ?${scopeClause}
-     ORDER BY t.booking_date ASC, t.transaction_id ASC, COALESCE(t.split_id, 0) ASC`,
-    [debitWindowStart, sharedWindowEnd, ...scope.params]
-  );
-
+  // For one merchant, walk its index first. Without the join order SQLite
+  // can choose to visit every transaction in the entire buffered date range.
+  const source = options.merchantKey
+    ? `(SELECT id FROM transactions WHERE merchant_key = ?) AS chosen
+       CROSS JOIN v_transaction_lines t ON t.transaction_id = chosen.id`
+    : "v_transaction_lines t";
   const credits = db.all<LineRow>(
     `SELECT t.transaction_id, t.split_id, a.entity_id, t.booking_date, t.amount, t.amount_base,
             t.merchant_key, t.category, t.is_person_transfer
-     FROM v_transaction_lines t
+     FROM ${source}
      JOIN accounts a ON a.id = t.account_id
      JOIN entities e ON e.id = a.entity_id
      WHERE a.hidden = 0
@@ -163,7 +163,32 @@ export function computeRefundAttribution(
        AND t.amount_base IS NOT NULL
        AND t.booking_date >= ? AND t.booking_date <= ?${scopeClause}
      ORDER BY t.booking_date ASC, t.transaction_id ASC, COALESCE(t.split_id, 0) ASC`,
-    [creditWindowStart, sharedWindowEnd, ...scope.params]
+    [...(options.merchantKey ? [options.merchantKey] : []), creditWindowStart, sharedWindowEnd, ...scope.params]
+  );
+
+  // A debit can only match a non-person credit with the same merchant key.
+  // Keep the entire buffered credit window, including credits outside the report.
+  const candidateKeys = new Set<string>();
+  const canMatchDebit = (c: LineRow) =>
+    c.is_person_transfer === 0 && !NON_REFUND_CATEGORIES.has((c.category ?? "").trim().toLowerCase());
+  for (const credit of credits) {
+    if (credit.merchant_key && canMatchDebit(credit)) candidateKeys.add(credit.merchant_key);
+  }
+  const debitRows = candidateKeys.size === 0 ? [] : db.all<LineRow>(
+    `SELECT t.transaction_id, t.split_id, a.entity_id, t.booking_date, t.amount, t.amount_base,
+            t.merchant_key, t.category, t.is_person_transfer
+     FROM ${source}
+     JOIN accounts a ON a.id = t.account_id
+     JOIN entities e ON e.id = a.entity_id
+     WHERE a.hidden = 0
+       AND t.status != 'pending'
+       AND t.is_internal_transfer = 0
+       AND t.amount < 0 AND t.is_person_transfer = 0
+       ${options.merchantKey ? "" : "AND t.merchant_key IN (SELECT value FROM json_each(?))"}
+       AND t.amount_base IS NOT NULL
+       AND t.booking_date >= ? AND t.booking_date <= ?${scopeClause}
+     ORDER BY t.booking_date ASC, t.transaction_id ASC, COALESCE(t.split_id, 0) ASC`,
+    [options.merchantKey || JSON.stringify([...candidateKeys]), debitWindowStart, sharedWindowEnd, ...scope.params]
   );
 
   // Group split debit lines by parent transaction_id so split refunds prorate accurately
@@ -222,16 +247,16 @@ export function computeRefundAttribution(
 
   for (const c of credits) {
     const catLower = (c.category ?? "").trim().toLowerCase();
-    const isExplicitNonRefund = catLower !== "" && NON_REFUND_CATEGORIES.has(catLower);
     const creditBase = Math.abs(c.amount_base);
     if (creditBase <= 0) continue;
 
     // Rule 1: Match a prior debit within `lookbackDays` (same entity + non-empty non-person merchant_key)
     let matchedDebit: GroupedDebit | null = null;
-    if (!isExplicitNonRefund && c.merchant_key && c.is_person_transfer === 0) {
+    if (c.merchant_key && canMatchDebit(c)) {
       let bestScore = Number.POSITIVE_INFINITY;
+      const earliest = addDaysIso(c.booking_date, -lookbackDays);
       for (const d of debitsByMerchant.get(c.merchant_key) ?? []) {
-        if (d.entityId !== c.entity_id) continue;
+        if (d.entityId !== c.entity_id || d.bookingDate < earliest) continue;
         if (d.bookingDate > c.booking_date) break;
         const dayDiff = calendarDaysBetween(d.bookingDate, c.booking_date);
         if (dayDiff < 0 || dayDiff > lookbackDays) continue;

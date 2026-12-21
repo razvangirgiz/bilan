@@ -116,6 +116,15 @@ export function buildWeeklyBriefingPayload(
   baseCurrency: string,
   options: { entity?: string; asOfDate?: string } = {}
 ): WeeklyBriefingPayload {
+  return db.readSnapshot(() => weeklyReport(db, fx, baseCurrency, options));
+}
+
+function weeklyReport(
+  db: BankDatabase,
+  fx: FxRateService | null,
+  baseCurrency: string,
+  options: { entity?: string; asOfDate?: string } = {}
+): WeeklyBriefingPayload {
   const asOfDate =
     options.asOfDate && isValidIsoDate(options.asOfDate) ? options.asOfDate : formatLocalDate();
   const scope = buildEntityScope(db, options.entity);

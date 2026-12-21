@@ -1,6 +1,6 @@
 {
   "name": "bilan-mcp",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Local-first, multi-currency Open Banking ledger and MCP server with visual setup wizard, budgets, auto-categorization, and AI client auto-installer",
   "type": "module",
   "main": "dist/src/index.js",
@@ -56,6 +56,7 @@
     "connect": "tsx src/cli/connect.ts",
     "sync": "tsx src/cli/sync.ts",
     "schedule": "tsx src/cli/schedule.ts",
+    "bench:mcp": "npm run build && node test/bench-mcp.mjs",
     "test:ui": "npm run build && node --test test/browser.mjs",
     "test": "npm run build && node --test dist/test/*.test.js"
   },

@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { DatabaseSync, type SQLInputValue, type StatementSync } from "node:sqlite";
 import { isLikelyPersonTransfer, normalizeMerchant } from "../engine/merchants.js";
 import { extractLast4, sanitizeBankText } from "../security/sanitize.js";
 import { SCHEMA_SQL } from "./schema.js";
 
-// Shared by both branches of the view so a split cannot turn funding into income.
+// Always classify funding by the parent payment, including split lines.
 const cardFunding = ["description", "merchant_name"].map(field =>
   ["apple pay top up", "google pay top up", "card top up"].map(prefix =>
     `LOWER(REPLACE(TRIM(t.${field}), '-', ' ')) || ' ' LIKE '${prefix} %'`
@@ -279,8 +279,11 @@ export class BankDatabase {
   public readonly db: DatabaseSync;
   public readonly dbPath: string;
   private txDepth = 0;
+  // Cache compiled SELECTs per connection only. Rows are read again on every call.
+  private readonly reads = new Map<string, StatementSync>();
+  private snapshot?: Map<string, unknown>;
 
-  private static readonly SCHEMA_VERSION = 9;
+  private static readonly SCHEMA_VERSION = 10;
 
   constructor(dbPath: string) {
     this.dbPath = dbPath;
@@ -397,6 +400,34 @@ export class BankDatabase {
     if (!this.hasColumn("card_statements", "payment_account_id")) {
       this.db.exec("ALTER TABLE card_statements ADD COLUMN payment_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL");
     }
+    this.upgradeReadModel();
+  }
+
+  private upgradeReadModel(): void {
+    // One row per split or a single unsplit row. This lets SQLite push filters
+    // and page limits down to the transaction indexes without a UNION scan.
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_fx_freshness ON fx_rates(fetched_at, rate_date)
+        WHERE source IN ('bnr', 'frankfurter');
+      DROP VIEW IF EXISTS v_transaction_lines;
+      CREATE VIEW v_transaction_lines AS
+      SELECT t.id AS transaction_id, s.id AS split_id, t.account_id, t.booking_date, t.value_date,
+             CASE WHEN s.id IS NULL THEN t.amount ELSE s.amount END AS amount, t.currency,
+             CASE WHEN s.id IS NULL THEN t.amount_base ELSE s.amount_base END AS amount_base,
+             t.base_currency, t.merchant_name, t.cleaned_merchant, t.merchant_key, t.description, t.status,
+             CASE WHEN s.id IS NOT NULL THEN TRIM(s.category)
+                  WHEN NULLIF(TRIM(t.category), '') IS NOT NULL THEN TRIM(t.category)
+                  WHEN t.is_person_transfer = 1 AND t.is_internal_transfer = 0 THEN 'Transfers to people'
+             END AS category,
+             COALESCE(s.note, t.notes) AS notes, t.is_internal_transfer, t.is_person_transfer,
+             t.user_locked, t.source, t.is_one_off,
+             CASE WHEN t.source = 'cash_opening'
+                    OR (t.amount > 0 AND (${cardFunding}))
+                    OR LOWER(TRIM(COALESCE(s.category, t.category, ''))) IN ('cash received (non-income)', 'cash balance adjustment')
+                  THEN 1 ELSE 0 END AS is_non_cashflow_inflow,
+             s.id IS NOT NULL AS is_split
+      FROM transactions t LEFT JOIN transaction_splits s ON s.transaction_id = t.id;
+    `);
     this.db.exec(`PRAGMA user_version = ${BankDatabase.SCHEMA_VERSION}`);
   }
 
@@ -407,9 +438,11 @@ export class BankDatabase {
     if (this.getUserVersion() < BankDatabase.SCHEMA_VERSION) {
       this.transaction(() => {
         // Re-check inside BEGIN IMMEDIATE write lock to prevent TOCTOU races across concurrent processes
-        if (this.getUserVersion() >= BankDatabase.SCHEMA_VERSION) return;
+        const current = this.getUserVersion();
+        if (current >= BankDatabase.SCHEMA_VERSION) return;
+        if (current >= 9) return this.upgradeReadModel();
         // Never replay the merchant backfill when only adding planning tables.
-        if (this.getUserVersion() >= 7) return this.finishPlanningMigration();
+        if (current >= 7) return this.finishPlanningMigration();
 
         // Replace the v5 view inside the same migration transaction.
         this.db.exec("DROP VIEW IF EXISTS transfer_identity");
@@ -661,79 +694,6 @@ export class BankDatabase {
             );
         `);
 
-        // Atomically rebuild Single-Truth v_transaction_lines view inside the migration transaction
-        this.db.exec(`
-          DROP VIEW IF EXISTS v_transaction_lines;
-          CREATE VIEW v_transaction_lines AS
-          SELECT
-            t.id AS transaction_id,
-            s.id AS split_id,
-            t.account_id,
-            t.booking_date,
-            t.value_date,
-            s.amount AS amount,
-            t.currency,
-            s.amount_base AS amount_base,
-            t.base_currency,
-            t.merchant_name,
-            t.cleaned_merchant,
-            t.merchant_key,
-            t.description,
-            t.status,
-            TRIM(s.category) AS category,
-            COALESCE(s.note, t.notes) AS notes,
-            t.is_internal_transfer,
-            t.is_person_transfer,
-            t.user_locked,
-            t.source,
-            t.is_one_off,
-            CASE
-              WHEN t.source = 'cash_opening'
-                OR (t.amount > 0 AND (${cardFunding}))
-                OR LOWER(TRIM(COALESCE(s.category, ''))) IN ('cash received (non-income)', 'cash balance adjustment') THEN 1
-              ELSE 0
-            END AS is_non_cashflow_inflow,
-            1 AS is_split
-          FROM transactions t
-          JOIN transaction_splits s ON s.transaction_id = t.id
-          UNION ALL
-          SELECT
-            t.id AS transaction_id,
-            NULL AS split_id,
-            t.account_id,
-            t.booking_date,
-            t.value_date,
-            t.amount AS amount,
-            t.currency,
-            t.amount_base AS amount_base,
-            t.base_currency,
-            t.merchant_name,
-            t.cleaned_merchant,
-            t.merchant_key,
-            t.description,
-            t.status,
-            CASE
-              WHEN NULLIF(TRIM(t.category), '') IS NOT NULL THEN TRIM(t.category)
-              WHEN t.is_person_transfer = 1 AND t.is_internal_transfer = 0 THEN 'Transfers to people'
-              ELSE NULL
-            END AS category,
-            t.notes,
-            t.is_internal_transfer,
-            t.is_person_transfer,
-            t.user_locked,
-            t.source,
-            t.is_one_off,
-            CASE
-              WHEN t.source = 'cash_opening'
-                OR (t.amount > 0 AND (${cardFunding}))
-                OR LOWER(TRIM(COALESCE(t.category, ''))) IN ('cash received (non-income)', 'cash balance adjustment') THEN 1
-              ELSE 0
-            END AS is_non_cashflow_inflow,
-            0 AS is_split
-          FROM transactions t
-          WHERE NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id);
-        `);
-
         // Scrub legacy full IBANs from connections.metadata_json and backfill identification_hash
         const ebConns = this.all<{ id: string; metadata_json: string | null }>(
           `SELECT id, metadata_json FROM connections WHERE provider = 'enable_banking' AND metadata_json IS NOT NULL`
@@ -822,6 +782,7 @@ export class BankDatabase {
   }
 
   close(): void {
+    this.reads.clear();
     this.db.close();
   }
 
@@ -869,15 +830,55 @@ export class BankDatabase {
     }
   }
 
+  /** A synchronous multi-query read sees one WAL snapshot, even during a sync. */
+  readSnapshot<T>(read: () => T): T {
+    if (this.snapshot) return read();
+    this.db.exec("SAVEPOINT bilan_read");
+    this.snapshot = new Map();
+    try {
+      const result = read();
+      this.db.exec("RELEASE bilan_read");
+      return result;
+    } catch (error) {
+      this.db.exec("ROLLBACK TO bilan_read; RELEASE bilan_read");
+      throw error;
+    } finally {
+      this.snapshot = undefined;
+    }
+  }
+
+  /** Reuse pure subreports only inside the current synchronous read. */
+  readOnce<T>(key: readonly (string | number | boolean | undefined)[], compute: () => T): T {
+    if (!this.snapshot) return compute();
+    const id = JSON.stringify(key);
+    if (this.snapshot.has(id)) return this.snapshot.get(id) as T;
+    const value = compute();
+    this.snapshot.set(id, value);
+    return value;
+  }
+
+  private prepareRead(sql: string): StatementSync {
+    const cached = this.reads.get(sql);
+    if (cached) return cached;
+    const statement = this.db.prepare(sql);
+    if (/^\s*(SELECT|WITH)\b/i.test(sql)) {
+      // Filters and IN lists produce variable SQL. Bound memory in long-running gateways.
+      if (this.reads.size >= 128) this.reads.delete(this.reads.keys().next().value!);
+      this.reads.set(sql, statement);
+    }
+    return statement;
+  }
+
   all<T>(sql: string, params: SQLInputValue[] = []): T[] {
-    return this.db.prepare(sql).all(...params) as unknown as T[];
+    return this.prepareRead(sql).all(...params) as unknown as T[];
   }
 
   get<T>(sql: string, params: SQLInputValue[] = []): T | undefined {
-    return this.db.prepare(sql).get(...params) as unknown as T | undefined;
+    return this.prepareRead(sql).get(...params) as unknown as T | undefined;
   }
 
   run(sql: string, params: SQLInputValue[] = []): { changes: number; lastInsertRowid: number } {
+    this.snapshot?.clear();
     const res = this.db.prepare(sql).run(...params);
     return {
       changes: Number(res.changes),

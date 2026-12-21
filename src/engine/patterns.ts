@@ -131,6 +131,13 @@ export interface SpendingPatternsReport {
   incomeDrops: IncomeSourcePatternItem[];
 }
 
+interface PatternOptions {
+  months?: number;
+  entity?: string;
+  asOfDate?: string;
+  persistAlerts?: boolean;
+}
+
 /**
  * Computes spending patterns per category & income baselines per source with:
  *   - EUR-anchored dynamic currency thresholds (`150 EUR` one-off floor, `15 EUR` drift excess floor)
@@ -144,12 +151,20 @@ export function getSpendingPatterns(
   db: BankDatabase,
   fx: FxRateService | null,
   baseCurrency: string,
-  options: {
-    months?: number;
-    entity?: string;
-    asOfDate?: string;
-    persistAlerts?: boolean;
-  } = {}
+  options: PatternOptions = {}
+): SpendingPatternsReport {
+  const compute = () => calculatePatterns(db, fx, baseCurrency, options);
+  return options.persistAlerts ? compute() : db.readOnce(
+    ["patterns", options.entity, options.months, options.asOfDate, baseCurrency, !!fx],
+    compute
+  );
+}
+
+function calculatePatterns(
+  db: BankDatabase,
+  fx: FxRateService | null,
+  baseCurrency: string,
+  options: PatternOptions = {}
 ): SpendingPatternsReport {
   const months = Math.min(Math.max(Math.round(options.months ?? 6), 2), 24);
   const asOfDate =

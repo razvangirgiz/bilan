@@ -25,7 +25,7 @@ Connect EU/EEA bank accounts for free via **Enable Banking (PSD2, Restricted Mod
 Requires **Node.js 22.13+** (uses built-in `node:sqlite`, zero native builds).
 
 ```bash
-npm install -g https://github.com/razvangirgiz/bilan/releases/download/v0.5.0/bilan-mcp-0.5.0.tgz
+npm install -g https://github.com/razvangirgiz/bilan/releases/download/v0.6.0/bilan-mcp-0.6.0.tgz
 bilan setup
 ```
 
@@ -125,6 +125,34 @@ MCP: inspect `transactions[].counterparty`; local full-access clients can use `o
 
 ## MCP Tools
 
+### Using Bilan from an agent
+
+The default `full` profile keeps the complete catalog allowed by your session and the existing detailed responses. For a smaller local assistant, start `bilan serve --profile essentials` or set `BILAN_MCP_PROFILE=essentials` in that client's environment. Restart just the Bilan server after changing the profile.
+
+The optional profile exposes 12 read-only tools. It hides accounts marked hidden, skips bank connections and editing tools, and leaves weekly briefings undelivered. Normal database maintenance and migrations can still run when Bilan starts. The HTTP and SSE gateways continue to use each token's permissions.
+
+| Goal | Tool and example arguments |
+|---|---|
+| Find the right workspace | `overview` with `{"detail":"summary"}`, then use the exact `entity` from `byEntity` |
+| Find account IDs and balance timestamps | `list_accounts` with `{"entity":"id:personal","detail":"summary"}` |
+| Check sync freshness | `sync_status` with `{"detail":"summary"}` |
+| Total matching payments | `transactions` with `{"search":"Cafe","direction":"debit","detail":"summary"}` |
+| Browse and inspect | `transactions` with `{"detail":"compact","limit":5}`, then `{"transactionId":"<id from a row>"}` |
+| Compare income and expenses after refunds | `cashflow` with `{"months":3,"detail":"summary"}` |
+| Check the next week | `cashflow_forecast` with `{"days":7,"detail":"summary"}`, then `upcoming_charges` with `{"days":7}` |
+| Check a purchase | `can_afford` with `{"entity":"id:personal","amount":100,"currency":"RON"}` |
+| Review the ledger | `budget_status`, `weekly_briefing`, `list_uncategorized` and `unmarked_transfers` |
+
+- In `essentials`, overview, accounts, sync status, cashflow and forecasts default to summaries. Request `detail: "full"` to expand them, or `"daily"` / `"events"` for forecasts. Single-payment lookups default to full details.
+- `transactions` and `list_uncategorized` default to 10 compact rows in `essentials` and 50 full rows in `full`. Either profile accepts `summary` for totals without rows. Pass `nextOffset` as `offset` with the same filters until it is null. Ties use the payment ID. Restart pagination after a sync or edit.
+- The amount range uses the absolute value of the whole payment in the base currency. Category and split-note filters count only matching lines. The row still represents the whole payment. `missingFxCount` counts payments with unpriced matching lines, so base totals may be incomplete.
+- Dates are inclusive local calendar days. With `cashflow`, choose `months` or `dateFrom`. An optional `dateTo` sets the end of the range. Use `bilan://context` for the workspace directory and `bilan://briefing/latest` for a read-only briefing.
+- Invalid arguments produce `isError: true` and an `error` object with `code: "INVALID_ARGUMENTS"`, a message and a retry hint. Unknown fields fail the whole call before execution. Use `tools/list` after `TOOL_UNAVAILABLE`. Check the cause of a `TOOL_ERROR` before retrying a write.
+
+From a source checkout, `npm run bench:mcp -- 20000 25` reports median latency, p95 and serialized result bytes for both profiles. It runs the SDK client and server in memory against a temporary synthetic ledger, with network FX disabled. The timings exclude process startup and network round trips.
+
+### Full catalog highlights
+
 | Category | Tools |
 |---|---|
 | **Read & Analytics (Read-Only)** | `overview`, `list_accounts`, `transactions`, `cashflow`, `recurring`, `list_uncategorized`, `budget_status`, `sync_status` |
@@ -170,7 +198,7 @@ includes movements during the day, so a debit before a salary can cause a
 shortfall even on a day that ends above the reserve.
 
 The read-only MCP tool `cashflow_forecast` accepts `entity`, `days` (1–30)
-and `detail` (`daily` or `events`). Today includes overdue payments from the
+and `detail` (`summary`, `daily` or `events`). Today includes overdue payments from the
 previous five days and payments due today. Day 1 is tomorrow. Use
 `detail: "events"` to see the account balances for each day, event sources,
 estimated variable spending and the balance after each movement.

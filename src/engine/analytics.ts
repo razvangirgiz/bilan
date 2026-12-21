@@ -28,6 +28,8 @@ import { detectRecurringReadOnlyFallback } from "./subscriptions.js";
 import { countUncategorized, reviewRefundIds, UNCATEGORIZED_LINE } from "./uncategorized.js";
 
 export interface TransactionFilter {
+  transactionId?: string;
+  detail?: "summary" | "compact" | "full";
   dateFrom?: string;
   dateTo?: string;
   accountId?: string;
@@ -508,162 +510,61 @@ export function getOverview(
 }
 
 export function queryTransactions(db: BankDatabase, filter: TransactionFilter = {}) {
-  // Read-only clients may open a v4 database before the next writable startup.
-  const hasParties = !!db.get("SELECT 1 FROM sqlite_master WHERE type='view' AND name='transfer_identity'");
-  const hasProfileGuard = hasParties && !!db.get("SELECT 1 FROM pragma_table_info('transfer_identity') WHERE name='cross_entity'");
-  const partySearch = (column: string) => hasParties
-    ? " OR EXISTS (SELECT 1 FROM transfer_identity dest WHERE dest.tx=" + column +
-      " AND (LOWER(dest.bank) LIKE LOWER(?) OR LOWER(dest.label) LIKE LOWER(?)))" : "";
-  const conditions: string[] = [];
-  const params: SQLInputValue[] = [];
-  const scope = buildEntityScope(db, filter.entity);
-  const refundIds = filter.direction === "debit" ? "[]" : reviewRefundIds(db, filter);
+  return db.readSnapshot(() => readTransactionPage(db, filter));
+}
 
-  // Exclude hidden accounts when forceExcludeHidden is set (remote tokens), or by default unless accountId/includeHidden
-  if (filter.forceExcludeHidden || (!filter.accountId && !filter.includeHidden)) {
-    conditions.push(`a.hidden = 0`);
-  }
-  if (scope.sql) {
-    conditions.push(scope.sql);
-    params.push(...scope.params);
-  }
-  if (filter.dateFrom) {
-    conditions.push(`t.booking_date >= ?`);
-    params.push(filter.dateFrom);
-  }
-  if (filter.dateTo) {
-    conditions.push(`t.booking_date <= ?`);
-    params.push(filter.dateTo);
-  }
-  if (filter.accountId) {
-    conditions.push(`t.account_id = ?`);
-    params.push(filter.accountId);
-  }
-  if (filter.bankName) {
-    conditions.push(`LOWER(a.bank_name) LIKE LOWER(?)`);
-    params.push(`%${filter.bankName.trim()}%`);
-  }
-  if (filter.category) {
-    const wantedCat = filter.category.trim();
-    if (wantedCat.toLowerCase() === "transfers to people") {
-      conditions.push(
-        `(LOWER(COALESCE(t.category, '')) = 'transfers to people' OR (t.category IS NULL AND t.is_person_transfer = 1 AND t.is_internal_transfer = 0 AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)))`
-      );
-    } else {
-      conditions.push(
-        `(LOWER(COALESCE(t.category, '')) = LOWER(?) OR EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id AND LOWER(s.category) = LOWER(?)))`
-      );
-      params.push(wantedCat, wantedCat);
-    }
-  }
-  if (filter.onlyUncategorized) {
-    conditions.push(
-      `t.category IS NULL AND t.amount <> 0 AND t.is_internal_transfer = 0 AND t.is_person_transfer = 0
-       AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
-       AND t.id NOT IN (SELECT value FROM json_each(?))`
-    );
-    params.push(refundIds);
-  }
-  if (filter.tag) {
-    conditions.push(
-      `EXISTS (SELECT 1 FROM transaction_tags tt WHERE tt.transaction_id = t.id AND LOWER(tt.tag) = LOWER(?))`
-    );
-    params.push(filter.tag.trim());
-  }
-  if (filter.search) {
-    const like = `%${filter.search.trim()}%`;
-    conditions.push(
-      `(LOWER(COALESCE(t.merchant_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.cleaned_merchant, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.description, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.notes, '')) LIKE LOWER(?) OR EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id AND LOWER(COALESCE(s.note, '')) LIKE LOWER(?))${partySearch("t.id")})`
-    );
-    params.push(like, like, like, like, like);
-    if (hasParties) params.push(like, like);
-  }
-  if (filter.direction === "debit") {
-    conditions.push(`t.amount < 0`);
-  } else if (filter.direction === "credit") {
-    conditions.push(`t.amount > 0`);
-  }
-  if (filter.minAmountBase !== undefined) {
-    conditions.push(`ABS(t.amount_base) >= ?`);
-    params.push(filter.minAmountBase);
-  }
-  if (filter.maxAmountBase !== undefined) {
-    conditions.push(`ABS(t.amount_base) <= ?`);
-    params.push(filter.maxAmountBase);
-  }
-  if (filter.includeInternalTransfers === false) {
-    conditions.push(`t.is_internal_transfer = 0`);
-  }
-
-  const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+function readTransactionPage(db: BankDatabase, filter: TransactionFilter) {
+  const summary = filter.detail === "summary";
   const limit = Math.min(Math.max(filter.limit ?? 50, 1), 250);
   const offset = Math.max(filter.offset ?? 0, 0);
-
-  // Build matching v_transaction_lines predicates so split category totals & non-cashflow inflows stay 100% accurate
-  const lineConds: string[] = [];
-  const lineParams: SQLInputValue[] = [];
-  if (filter.forceExcludeHidden || (!filter.accountId && !filter.includeHidden)) {
-    lineConds.push(`a.hidden = 0`);
-  }
-  if (scope.sql) {
-    lineConds.push(scope.sql);
-    lineParams.push(...scope.params);
-  }
-  if (filter.dateFrom) {
-    lineConds.push(`t.booking_date >= ?`);
-    lineParams.push(filter.dateFrom);
-  }
-  if (filter.dateTo) {
-    lineConds.push(`t.booking_date <= ?`);
-    lineParams.push(filter.dateTo);
-  }
-  if (filter.accountId) {
-    lineConds.push(`t.account_id = ?`);
-    lineParams.push(filter.accountId);
-  }
-  if (filter.bankName) {
-    lineConds.push(`LOWER(a.bank_name) LIKE LOWER(?)`);
-    lineParams.push(`%${filter.bankName.trim()}%`);
-  }
-  if (filter.category) {
-    lineConds.push(`LOWER(COALESCE(t.category, '')) = LOWER(?)`);
-    lineParams.push(filter.category.trim());
-  }
-  if (filter.onlyUncategorized) {
-    lineConds.push(UNCATEGORIZED_LINE);
-    lineParams.push(refundIds);
-  }
+  // Read-only clients can encounter older databases without transfer identity.
+  const hasParties = ((filter.detail !== "compact" && !summary) || !!filter.search) &&
+    !!db.get("SELECT 1 FROM sqlite_master WHERE type='view' AND name='transfer_identity'");
+  const scope = buildEntityScope(db, filter.entity);
+  const conditions: string[] = [];
+  const params: SQLInputValue[] = [];
+  const where = (sql: string, ...args: SQLInputValue[]) => {
+    conditions.push(sql);
+    params.push(...args);
+  };
+  if (filter.forceExcludeHidden || (!filter.accountId && !filter.includeHidden)) where("a.hidden = 0");
+  if (scope.sql) where(scope.sql, ...scope.params);
+  if (filter.transactionId) where("t.transaction_id = ?", filter.transactionId);
+  if (filter.dateFrom) where("t.booking_date >= ?", filter.dateFrom);
+  if (filter.dateTo) where("t.booking_date <= ?", filter.dateTo);
+  if (filter.accountId) where("t.account_id = ?", filter.accountId);
+  if (filter.bankName) where("LOWER(a.bank_name) LIKE LOWER(?)", "%" + filter.bankName.trim() + "%");
+  if (filter.category) where("LOWER(t.category) = LOWER(?)", filter.category.trim());
   if (filter.tag) {
-    lineConds.push(
-      `EXISTS (SELECT 1 FROM transaction_tags tt WHERE tt.transaction_id = t.transaction_id AND LOWER(tt.tag) = LOWER(?))`
-    );
-    lineParams.push(filter.tag.trim());
+    where(`EXISTS (SELECT 1 FROM transaction_tags tt
+      WHERE tt.transaction_id = t.transaction_id AND LOWER(tt.tag) = LOWER(?))`, filter.tag.trim());
   }
   if (filter.search) {
-    const like = `%${filter.search.trim()}%`;
-    lineConds.push(
-      `(LOWER(COALESCE(t.merchant_name, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.cleaned_merchant, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.description, '')) LIKE LOWER(?) OR LOWER(COALESCE(t.notes, '')) LIKE LOWER(?)${partySearch("t.transaction_id")})`
+    const like = "%" + filter.search.trim() + "%";
+    const terms = ["merchant_name", "cleaned_merchant", "description", "notes"].map(
+      field => "LOWER(t." + field + ") LIKE LOWER(?)"
     );
-    lineParams.push(like, like, like, like);
-    if (hasParties) lineParams.push(like, like);
+    // A parent note applies to all its splits, a split note to just that line.
+    terms.push(`(t.is_split = 1 AND EXISTS (SELECT 1 FROM transactions p
+      WHERE p.id = t.transaction_id AND LOWER(p.notes) LIKE LOWER(?)))`);
+    if (hasParties) {
+      terms.push(`t.transaction_id IN (SELECT tx FROM transfer_identity
+        WHERE LOWER(bank) LIKE LOWER(?) OR LOWER(label) LIKE LOWER(?))`);
+    }
+    where("(" + terms.join(" OR ") + ")", ...Array(hasParties ? 7 : 5).fill(like));
   }
-  if (filter.direction === "debit") {
-    lineConds.push(`t.amount < 0`);
-  } else if (filter.direction === "credit") {
-    lineConds.push(`t.amount > 0`);
-  }
-  if (filter.minAmountBase !== undefined) {
-    lineConds.push(`ABS(t.amount_base) >= ?`);
-    lineParams.push(filter.minAmountBase);
-  }
-  if (filter.maxAmountBase !== undefined) {
-    lineConds.push(`ABS(t.amount_base) <= ?`);
-    lineParams.push(filter.maxAmountBase);
-  }
-  if (filter.includeInternalTransfers === false) {
-    lineConds.push(`t.is_internal_transfer = 0`);
-  }
-  const lineWhere = lineConds.length > 0 ? `WHERE ${lineConds.join(" AND ")}` : "";
+  if (filter.direction === "debit") where("t.amount < 0");
+  if (filter.direction === "credit") where("t.amount > 0");
+  if (filter.includeInternalTransfers === false) where("t.is_internal_transfer = 0");
+
+  // The amount range selects whole payments. Split filters determine which
+  // lines contribute to totals. Both the page and totals use the same matches.
+  const paymentBase = `CASE WHEN t.is_split = 0 THEN t.amount_base ELSE
+    (SELECT p.amount_base FROM transactions p WHERE p.id = t.transaction_id) END`;
+  if (filter.minAmountBase !== undefined) where("ABS(" + paymentBase + ") >= ?", filter.minAmountBase);
+  if (filter.maxAmountBase !== undefined) where("ABS(" + paymentBase + ") <= ?", filter.maxAmountBase);
+  const refundIds = filter.direction === "debit" || filter.category ? "[]" : reviewRefundIds(db, filter);
+  if (filter.onlyUncategorized) where(UNCATEGORIZED_LINE, refundIds);
 
   const countRow = db.get<{
     total: number;
@@ -671,21 +572,40 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
     inflow_base: number;
     outflow_base: number;
     uncategorized_count: number;
+    missing_fx: number;
+    page?: string;
   }>(
-    `SELECT
+    `WITH matching AS ${filter.search ? "MATERIALIZED" : "NOT MATERIALIZED"} (
+       SELECT t.transaction_id, t.amount, t.amount_base, t.category, t.is_internal_transfer,
+              t.is_non_cashflow_inflow, t.booking_date,
+              CASE WHEN t.is_split = 0 THEN ABS(COALESCE(t.amount_base, t.amount)) ELSE
+                (SELECT ABS(COALESCE(p.amount_base, p.amount)) FROM transactions p WHERE p.id=t.transaction_id)
+              END AS payment_size
+       FROM v_transaction_lines t
+       JOIN accounts a ON a.id = t.account_id
+       JOIN entities e ON e.id = a.entity_id
+       ${conditions.length ? "WHERE " + conditions.join(" AND ") : ""}
+     )
+     SELECT
        COUNT(DISTINCT t.transaction_id) AS total,
        COALESCE(SUM(t.amount_base), 0) AS sum_base,
        COALESCE(SUM(CASE WHEN t.amount > 0 AND t.is_internal_transfer = 0 AND t.is_non_cashflow_inflow = 0 THEN t.amount_base ELSE 0 END), 0) AS inflow_base,
        COALESCE(SUM(CASE WHEN t.amount < 0 AND t.is_internal_transfer = 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS outflow_base,
-       COUNT(DISTINCT CASE WHEN ${UNCATEGORIZED_LINE} THEN t.transaction_id END) AS uncategorized_count
-     FROM v_transaction_lines t
-     JOIN accounts a ON a.id = t.account_id
-     JOIN entities e ON e.id = a.entity_id
-     ${lineWhere}`,
-    [refundIds, ...lineParams]
-  );
+       COUNT(DISTINCT CASE WHEN ${UNCATEGORIZED_LINE} THEN t.transaction_id END) AS uncategorized_count,
+       COUNT(DISTINCT CASE WHEN t.amount_base IS NULL THEN t.transaction_id END) AS missing_fx
+       ${summary ? "" : `, (SELECT json_group_array(transaction_id) FROM (
+         SELECT DISTINCT transaction_id, booking_date, payment_size FROM matching
+         ORDER BY booking_date DESC, payment_size DESC, transaction_id ASC LIMIT ? OFFSET ?
+       )) AS page`}
+     FROM matching t`,
+    [...params, refundIds, ...(summary ? [] : [limit, offset])]
+  )!;
+  const page = countRow.page ?? "[]";
+  const withIdentity = hasParties && filter.detail !== "compact";
+  const hasProfileGuard = page !== "[]" && withIdentity &&
+    !!db.get("SELECT 1 FROM pragma_table_info('transfer_identity') WHERE name='cross_entity'");
 
-  const rows = db.all<
+  const rows = page === "[]" ? [] : db.all<
     TransactionRow & {
       account_alias: string;
       bank_name: string;
@@ -700,36 +620,41 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
   >(
     `SELECT t.*, a.alias AS account_alias, a.bank_name,
             ${hasProfileGuard ? "dest.cross_entity AS party_cross," : ""}
-            ${hasParties ? "dest.registration_id, dest.bank AS party_bank, dest.last4 AS party_last4, dest.label AS party_label, dest.ownership AS party_ownership, dest.conflict AS party_conflict, dest.fingerprint IS NOT NULL AS party_stable," : ""}
+            ${withIdentity ? "dest.registration_id, dest.bank AS party_bank, dest.last4 AS party_last4, dest.label AS party_label, dest.ownership AS party_ownership, dest.conflict AS party_conflict, dest.fingerprint IS NOT NULL AS party_stable," : ""}
             a.entity_id, e.name AS entity_name, e.kind AS entity_kind,
             e.color AS entity_color, e.country AS entity_country
-     FROM transactions t
+     FROM json_each(?) ids
+     JOIN transactions t ON t.id = ids.value
      JOIN accounts a ON a.id = t.account_id
      JOIN entities e ON e.id = a.entity_id
-     ${hasParties ? "LEFT JOIN transfer_identity dest ON dest.tx=t.id" : ""}
-     ${where}
-     ORDER BY t.booking_date DESC, ABS(COALESCE(t.amount_base, t.amount)) DESC
-     LIMIT ? OFFSET ?`,
-    [...params, limit, offset]
+     ${withIdentity ? `LEFT JOIN (
+       SELECT * FROM transfer_identity WHERE tx IN (SELECT value FROM json_each(?))
+     ) dest ON dest.tx = t.id` : ""}
+     ORDER BY ids.key`,
+    withIdentity ? [page, page] : [page]
   );
 
   const rowIds = rows.map((r) => r.id);
-  const tagMap = db.getTagsForTransactions(rowIds);
+  const tagMap = db.getTagsForTransactions(filter.detail === "compact" ? [] : rowIds);
   const splitMap = getSplitsForTransactions(db, rowIds);
-  const inflowBase = Number((countRow?.inflow_base ?? 0).toFixed(2));
-  const outflowBase = Number((countRow?.outflow_base ?? 0).toFixed(2));
+  const inflowBase = Number(countRow.inflow_base.toFixed(2));
+  const outflowBase = Number(countRow.outflow_base.toFixed(2));
+  const hasMore = !summary && offset + rows.length < countRow.total;
 
   return {
     securityNotice: UNTRUSTED_BANK_DATA_WARNING,
     entityScope: scope.label,
-    totalMatches: countRow?.total ?? 0,
-    sumMatchingBase: Number((countRow?.sum_base ?? 0).toFixed(2)),
+    totalMatches: countRow.total,
+    missingFxCount: countRow.missing_fx,
+    sumMatchingBase: Number(countRow.sum_base.toFixed(2)),
     inflowBase,
     outflowBase,
     netBase: Number((inflowBase - outflowBase).toFixed(2)),
-    uncategorizedCount: countRow?.uncategorized_count ?? 0,
+    uncategorizedCount: countRow.uncategorized_count,
     returned: rows.length,
     offset,
+    hasMore,
+    nextOffset: hasMore ? offset + rows.length : null,
     transactions: rows.map((r) => {
       const splits = splitMap.get(r.id) ?? [];
       // Preserve the imported text and deterministic ID, including on legacy rows.
@@ -786,15 +711,22 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
   };
 }
 
-export function getCashflowReport(
+interface CashflowOptions {
+  months?: number;
+  dateFrom?: string;
+  dateTo?: string;
+  entity?: string;
+}
+
+function monthlyCashflow(
   db: BankDatabase,
   baseCurrency: string,
-  options: { months?: number; dateFrom?: string; dateTo?: string; entity?: string } = {}
+  options: CashflowOptions
 ) {
   const scope = buildEntityScope(db, options.entity);
   const scopeClause = scope.sql ? ` AND ${scope.sql}` : "";
   const months = Math.min(Math.max(options.months ?? 3, 1), 24);
-  const now = new Date();
+  const now = options.dateTo ? new Date(options.dateTo + "T12:00:00") : new Date();
   const defaultFrom = formatLocalDate(
     new Date(now.getFullYear(), now.getMonth() - (months - 1), 1)
   );
@@ -838,6 +770,43 @@ export function getCashflowReport(
     tx_count: m.tx_count,
   }));
 
+  const totalIncome = monthly.reduce((s, m) => s + m.income, 0);
+  const totalExpenses = monthly.reduce((s, m) => s + m.expenses, 0);
+  const totalNet = totalIncome - totalExpenses;
+  const summary = {
+    securityNotice: UNTRUSTED_BANK_DATA_WARNING,
+    baseCurrency,
+    entityScope: scope.label,
+    period: { dateFrom, dateTo },
+    totals: {
+      incomeBase: Number(totalIncome.toFixed(2)),
+      expensesBase: Number(totalExpenses.toFixed(2)),
+      netSavingsBase: Number(totalNet.toFixed(2)),
+      savingsRatePct:
+        totalIncome > 0 ? Number(((totalNet / totalIncome) * 100).toFixed(1)) : null,
+    },
+    monthly: monthly.map((m) => ({
+      month: m.month,
+      incomeBase: Number(m.income.toFixed(2)),
+      expensesBase: Number(m.expenses.toFixed(2)),
+      netBase: Number((m.income - m.expenses).toFixed(2)),
+      savingsRatePct:
+        m.income > 0
+          ? Number((((m.income - m.expenses) / m.income) * 100).toFixed(1))
+          : null,
+      transactionCount: m.tx_count,
+    })),
+  };
+  return { summary, scope, scopeClause, dateFrom, dateTo, refunds, monthly, totalIncome, totalExpenses, totalNet };
+}
+
+export function getCashflowSummary(db: BankDatabase, baseCurrency: string, options: CashflowOptions = {}) {
+  return monthlyCashflow(db, baseCurrency, options).summary;
+}
+
+export function getCashflowReport(db: BankDatabase, baseCurrency: string, options: CashflowOptions = {}) {
+  const { summary, scope, scopeClause, dateFrom, dateTo, refunds, monthly, totalIncome, totalExpenses, totalNet } =
+    monthlyCashflow(db, baseCurrency, options);
   const rawByCategory = db.all<{
     category: string;
     spent: number;
@@ -890,14 +859,11 @@ export function getCashflowReport(
        AND t.amount_base IS NOT NULL
        AND t.is_internal_transfer = 0${scopeClause}
      GROUP BY COALESCE(NULLIF(t.merchant_key, ''), LOWER(COALESCE(t.cleaned_merchant, t.merchant_name, 'Unknown')))
-     ORDER BY spent DESC
+     ORDER BY spent DESC, merchant ASC
      LIMIT 15`,
     [dateFrom, dateTo, ...scope.params]
   );
 
-  const totalIncome = monthly.reduce((s, m) => s + m.income, 0);
-  const totalExpenses = monthly.reduce((s, m) => s + m.expenses, 0);
-  const totalNet = totalIncome - totalExpenses;
   const activeMonthCount = Math.max(1, monthly.length);
 
   // Month-over-Month (MoM) trend metrics & category movers
@@ -1024,29 +990,8 @@ export function getCashflowReport(
   }
 
   return {
-    securityNotice: UNTRUSTED_BANK_DATA_WARNING,
-    baseCurrency,
-    entityScope: scope.label,
-    period: { dateFrom, dateTo },
-    totals: {
-      incomeBase: Number(totalIncome.toFixed(2)),
-      expensesBase: Number(totalExpenses.toFixed(2)),
-      netSavingsBase: Number(totalNet.toFixed(2)),
-      savingsRatePct:
-        totalIncome > 0 ? Number(((totalNet / totalIncome) * 100).toFixed(1)) : null,
-    },
+    ...summary,
     trends,
-    monthly: monthly.map((m) => ({
-      month: m.month,
-      incomeBase: Number(m.income.toFixed(2)),
-      expensesBase: Number(m.expenses.toFixed(2)),
-      netBase: Number((m.income - m.expenses).toFixed(2)),
-      savingsRatePct:
-        m.income > 0
-          ? Number((((m.income - m.expenses) / m.income) * 100).toFixed(1))
-          : null,
-      transactionCount: m.tx_count,
-    })),
     expensesByCategory: byCategory.map((c) => ({
       category: c.category,
       spentBase: Number(c.spent.toFixed(2)),

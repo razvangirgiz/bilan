@@ -116,6 +116,10 @@ export interface MonthlyIncome {
 // A single large credit is not a payday. Combine splits, require payments
 // on similar dates in consecutive months and avoid counting a paid cycle twice.
 export function monthlyIncomes(db: BankDatabase, entity: string | undefined, asOfDate: string) {
+  return db.readOnce(["monthlyIncome", entity, asOfDate], () => readMonthlyIncomes(db, entity, asOfDate));
+}
+
+function readMonthlyIncomes(db: BankDatabase, entity: string | undefined, asOfDate: string) {
   const start = addDaysIso(asOfDate, -95);
   const refunds = computeRefundAttribution(db, { dateFrom: start, dateTo: asOfDate, entity });
   const groups = new Map<

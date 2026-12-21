@@ -42,14 +42,14 @@ interface Movement {
   certainty: "confirmed" | "estimated";
 }
 
-interface ProjectedMovement extends Movement {
+export interface ProjectedMovement extends Movement {
   currency: string;
   balanceAfterBase: number | null;
   accountBalanceAfterBase: number | null;
   destinationBalanceAfterBase: number | null;
 }
 
-interface Shortfall {
+export interface Shortfall {
   date: string;
   kind: EventKind | "opening";
   name: string;

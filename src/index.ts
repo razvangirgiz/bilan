@@ -15,15 +15,28 @@ async function printHelp(): Promise<void> {
     { cells: [paint.ink("bilan install [app]"), "Add bilan to your AI apps (list to see them)"] },
     { cells: [paint.ink("bilan schedule"), "Background sync: status, enable 2x, disable"] },
     { cells: [paint.ink("bilan gateway"), "HTTP gateway for remote AI apps (--tunnel)"] },
+    { cells: [paint.ink("bilan serve --profile essentials"), "Run 12 read-only MCP tools with short answers"] },
     { cells: [paint.ink("bilan"), "Run the MCP server on stdio, for local AI apps"] },
   ]);
   for (const row of rows) line(row);
   line();
-  line(paint.dim("Local and read-only. Data lives in ~/.bilan"));
+  line(paint.dim("Read-only bank access. Ledger data lives in ~/.bilan"));
   line();
 }
 
-async function runMcpServer(): Promise<void> {
+function mcpProfile(args: string[]): "full" | "essentials" {
+  let profile = process.env.BILAN_MCP_PROFILE?.trim() || "full";
+  if (args.length === 2 && args[0] === "--profile") profile = args[1];
+  else if (args.length === 1 && args[0].startsWith("--profile=")) profile = args[0].slice(10);
+  else if (args.length) throw new Error("Usage: bilan serve [--profile full|essentials]");
+  if (profile !== "full" && profile !== "essentials") {
+    throw new Error("Invalid MCP profile. Choose full or essentials.");
+  }
+  return profile;
+}
+
+async function runMcpServer(args: string[]): Promise<void> {
+  const profile = mcpProfile(args);
   const config = loadConfig();
   const db = new BankDatabase(config.dbPath);
   const ctx = createBankMcpContext(config, db);
@@ -35,7 +48,7 @@ async function runMcpServer(): Promise<void> {
     // Non-fatal startup recalculation failure
   }
 
-  const server = createBankMcpServer(ctx);
+  const server = createBankMcpServer(ctx, { transport: "stdio", scope: "full", profile });
   const transport = new StdioServerTransport();
 
   let closing = false;
@@ -56,7 +69,7 @@ async function runMcpServer(): Promise<void> {
 
   await server.connect(transport);
   console.error(
-    `[bilan] running on stdio (base=${config.baseCurrency}, home=${config.homeDir}, enableBanking=${config.enableBanking.configured ? "ready" : "unconfigured"})`
+    `[bilan] running on stdio (profile=${profile}, base=${config.baseCurrency}, home=${config.homeDir}, enableBanking=${config.enableBanking.configured ? "ready" : "unconfigured"})`
   );
 }
 
@@ -112,7 +125,7 @@ async function main(): Promise<void> {
   }
 
   if (!subcommand || subcommand === "serve") {
-    await runMcpServer();
+    await runMcpServer(rest);
     return;
   }
 

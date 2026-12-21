@@ -474,6 +474,10 @@ export class FxRateService {
     to: string,
     targetDate: string
   ): FxRateResult | null {
+    return this.db.readOnce(["fx", from, to, targetDate], () => this.readStoredRate(from, to, targetDate));
+  }
+
+  private readStoredRate(from: string, to: string, targetDate: string): FxRateResult | null {
     // Prefer closest live (non-fallback) rate on or before targetDate
     const onOrBefore = this.db.get<{ rate: number; rate_date: string; source: string }>(
       `SELECT rate, rate_date, source FROM fx_rates

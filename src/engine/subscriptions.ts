@@ -2294,7 +2294,12 @@ export function listSubscriptions(
   if (options.emailEvidence && (!scope.entityId || options.status)) {
     throw new Error("Email review requires one entity and no status filter");
   }
-  const candidates = loadCandidateTransactions(db, {entity: options.entity, dateTo: asOfDate});
+  // Only inferred plans and email review need the complete debit history.
+  const needsHistory = options.emailEvidence || rows.some(r => r.source === "detected");
+  const candidates = needsHistory
+    ? db.readOnce(["subscriptionHistory", options.entity, asOfDate], () =>
+        loadCandidateTransactions(db, { entity: options.entity, dateTo: asOfDate }))
+    : [];
   const scores = scoreTrackedPlans(db, rows, candidates);
   // Hide old amount-only guesses on read, without changing manual confirmations.
   const byId = new Map(candidates.map(tx => [tx.id, tx]));
