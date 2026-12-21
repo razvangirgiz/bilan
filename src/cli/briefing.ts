@@ -7,7 +7,7 @@ import { heading, line, mark, paint, termCaps } from "./term.js";
 
 /**
  * CLI entrypoint for `bilan briefing [--entity <id>] [--json]`.
- * Prints the structured 5-section Weekly Financial Briefing and stamps it as delivered.
+ * Prints the weekly financial briefing and forecast and stamps it as delivered.
  */
 export async function runBriefingCli(argv: string[] = process.argv.slice(2)): Promise<void> {
   const asJson = argv.includes("--json");
@@ -110,6 +110,22 @@ export async function runBriefingCli(argv: string[] = process.argv.slice(2)): Pr
     line(
       `  Alerts: ${act.openAlertsCount}  |  Unmarked transfers: ${act.unmarkedTransfersCount}  |  Import reviews: ${act.pendingImportReviewsCount}  |  Pending subs: ${act.pendingSubscriptionConfirmationsCount} (${act.pendingYearlyConfirmationsCount} yearly)  |  Uncategorized: ${act.uncategorizedTransactionsCount}`
     );
+    line();
+    line(paint.ink("6. Cash forecast · next 30 days"));
+    for (const f of briefing.sections.forecast) {
+      const low = f.minimumBalanceBase === null ? "Check balances and rates" :
+        `Low ${f.minimumBalanceBase.toFixed(2)} ${ccy} on ${f.minimumDate}`;
+      line(`  ${f.entityName}: ${low} (reserve ${f.safetyBufferBase.toFixed(2)} ${ccy})`);
+      if (f.firstBelowReserve) {
+        const d = f.firstBelowReserve;
+        line(`  ${mark("warn")} ${d.date} · ${d.name} leaves ${d.shortfallBase.toFixed(2)} ${ccy} below reserve`);
+      }
+      if (f.firstAccountShortfall) {
+        const d = f.firstAccountShortfall;
+        line(`  ${mark("warn")} ${d.date} · ${d.accountId} short by ${d.shortfallBase.toFixed(2)} ${ccy} after ${d.name}`);
+      }
+      for (const message of new Set(f.issues.map(i=>i.message))) line(`  ${mark("warn")} ${message}`);
+    }
     line();
   } finally {
     db.close();

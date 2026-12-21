@@ -19,6 +19,7 @@ import {
   queryTransactions,
   type TransactionFilter,
 } from "../engine/analytics.js";
+import { cashflowForecast } from "../engine/forecast.js";
 import { getLatestWeeklyBriefing } from "../engine/briefing.js";
 import { deleteBudget, evaluateBudgets, upsertBudget } from "../engine/budgets.js";
 import {
@@ -1381,6 +1382,16 @@ export class SetupWizardServer {
         );
         return;
       }
+      if (method === "GET" && pathname === "/api/forecast") {
+        const entity=url.searchParams.get("entity")?.trim() || undefined;
+        const days=Number(url.searchParams.get("days") ?? 30);
+        if (!Number.isInteger(days) || days<1 || days>30) {
+          sendJson(res,400,{error:"Choose 1 to 30 forecast days."});
+          return;
+        }
+        sendJson(res,200,cashflowForecast(this.db,this.ctx.fx,this.config.baseCurrency,{entity,days}));
+        return;
+      }
       if (method === "GET" && pathname === "/api/can-afford") {
         const amount = Number(url.searchParams.get("amount") || "0");
         const currency = url.searchParams.get("currency")?.trim() || undefined;
@@ -1412,7 +1423,7 @@ export class SetupWizardServer {
       if (method === "POST" && pathname === "/api/planning") {
         const body = await readJsonBody<{
           entity?: string;
-          cardStatement?: {accountId:string; amountDue:number; dueDate:string};
+          cardStatement?: {accountId:string; amountDue:number; dueDate:string; paymentAccountId?:string|null};
           safetyBufferAmount?: number;
           safetyBufferCurrency?: string;
           expectedPaydayDay?: number | null;

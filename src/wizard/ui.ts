@@ -1277,6 +1277,50 @@ export function renderWizardHtml(params: {
     }
 
     /* Forms & Controls */
+    #plForecast { min-width:0; gap:16px; scroll-margin-top:72px; }
+    #plForecast[hidden], #fcTimeline[hidden] { display:none; }
+    #plForecast .field { min-width:0; flex:1 1 152px; }
+    #plForecast select { max-width:100%; min-width:0; }
+    .fc-head { display:flex; flex-wrap:wrap; gap:10px; align-items:end; }
+    .fc-intro { flex:2 1 244px; min-width:0; }
+    .fc-intro h2 { margin:0 0 4px; }
+    .fc-totals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+    .fc-totals > div { min-width:0; display:grid; gap:4px; }
+    .fc-totals strong { font:600 19px/1.2 var(--font-display); letter-spacing:-.4px; overflow-wrap:anywhere; }
+    .fc-totals .label-sm { font-size:11.5px; }
+    #fcNotice { padding:10px 12px; font-size:13px; line-height:1.55; border-left:3px solid var(--ink);
+      border-radius:0 var(--r) var(--r) 0; background:var(--surface-subtle); overflow-wrap:anywhere; }
+    #fcNotice:empty { display:none; }
+    #fcNotice.risk { border-color:var(--error); background:var(--error-tint); color:var(--on-error-tint); }
+    #fcChart { min-width:0; position:relative; height:166px; margin-top:10px; }
+    #fcChart svg { cursor:crosshair; width:100%; height:100%; display:block; overflow:visible; }
+    #fcChart line,#fcChart path { vector-effect:non-scaling-stroke; }
+    .fc-axis, .fc-key, .fc-day-head, .fc-payment { display:flex; align-items:center; gap:10px; }
+    .fc-axis,.fc-payment { justify-content:space-between; }
+    .fc-axis { margin:4px 0 14px; padding-left:40px; }
+    .fc-key { gap:16px; flex-wrap:wrap; }
+    .fc-key span::before { content:""; border-top:2px solid var(--ink); width:18px; display:inline-block; margin:0 6px 3px 0; }
+    .fc-key span.fc-min::before { border-color:var(--error); border-top-style:dashed; }
+    .fc-key span.fc-dip::before { border-color:var(--error); border-top-style:solid; width:6px; }
+    .fc-key span.fc-base::before { border-color:var(--muted-ink); border-top-style:dotted; }
+    .fc-day-head { flex-wrap:wrap; margin-top:16px; padding-top:14px; border-top:1px solid var(--hairline); }
+    .fc-day-head select { flex:1 1 145px; width:auto; min-width:0; max-width:192px; }
+    .fc-day-head strong { margin-left:auto; }
+    .fc-payment { padding-top:10px; gap:12px; font-size:13px; }
+    .fc-payment > div:first-child { overflow-wrap:anywhere; }
+    .fc-payment > div:last-child { white-space:nowrap; text-align:right; }
+    .fc-payment small { display:block; color:var(--muted-ink); font-size:12px; margin-top:4px; }
+    #fcMethods { border-top:1px solid var(--hairline); padding-top:12px; line-height:1.6; overflow-wrap:anywhere; }
+    #fcMethods summary { cursor:pointer; font-weight:600; color:var(--ink); }
+    #fcMethods p { margin:8px 0 0; }
+    @media(max-width:600px){
+      .fc-totals { gap:8px; }
+      .fc-totals strong { font-size:15px; }
+      #fcChart { height:126px; }
+      .fc-day-head strong { flex-basis:100%; margin-left:0; }
+      .fc-key { gap:10px; font-size:11px; }
+      #plForecast .field { flex-basis:126px; }
+    }
     .pl-form { display:flex; flex-wrap:wrap; gap:12px; align-items:end; }
     .pl-form .field { min-width:0; flex:1 1 144px; }
     .pl-form input[type="date"] { min-width:0; height:36px; border:1px solid var(--hairline);
@@ -5120,6 +5164,40 @@ export function renderWizardHtml(params: {
           </div>
         </div>
 
+        <div class="card" id="plForecast" hidden>
+          <div class="fc-head">
+            <div class="fc-intro">
+              <h2>30-day cash forecast</h2>
+              <span class="label-sm" id="fcRange"></span>
+            </div>
+            <label class="field"><span class="label-md">Workspace</span><select id="fcOwner"></select></label>
+            <label class="field"><span class="label-md">Balance view</span><select id="fcAccount"></select></label>
+          </div>
+          <div id="fcNotice" role="status"></div>
+          <div id="fcTimeline">
+            <div class="fc-totals tabular">
+              <div><span class="label-sm">Opening</span><strong id="fcOpening"></strong><small class="label-sm" id="fcStart"></small></div>
+              <div><span class="label-sm">Lowest balance</span><strong id="fcLow"></strong><small class="label-sm" id="fcLowDate"></small></div>
+              <div><span class="label-sm">Closing</span><strong id="fcClosing"></strong><small class="label-sm" id="fcEnd"></small></div>
+            </div>
+            <div id="fcChart"></div>
+            <div id="fcAxis" class="fc-axis label-sm"></div>
+            <div id="fcKey" class="fc-key label-sm"></div>
+            <div class="fc-day-head">
+              <button type="button" class="btn btn-sm" aria-label="Previous day" id="fcPrev">←</button>
+              <select id="fcDay" aria-label="Inspect date"></select>
+              <button type="button" class="btn btn-sm" aria-label="Next day" id="fcNext">→</button>
+              <strong class="tabular" id="fcDayClose"></strong>
+            </div>
+            <div id="fcEvents" aria-live="polite"></div>
+          </div>
+          <details id="fcMethods" class="body-sm">
+            <summary>Assumptions and accuracy</summary>
+            <div id="fcNotes"></div>
+            <div id="fcScores"></div>
+          </details>
+        </div>
+
         <div class="card">
           <div class="row-between">
             <h2>Can I afford it?</h2>
@@ -5142,6 +5220,7 @@ export function renderWizardHtml(params: {
                 <input id="plDueAmount" type="number" min="0" step="0.01" required /></label>
               <label class="field"><span class="label-md">Due date</span>
                 <input id="plDueDate" type="date" required /></label>
+              <label class="field"><span class="label-md">Pay from (optional)</span><select id="plPayer"></select></label>
               <button type="submit" class="btn">Save statement</button>
             </form>
           </div>
@@ -9504,6 +9583,191 @@ export function renderWizardHtml(params: {
       }
     });
 
+    let forecastData = null;
+    let forecastRows = [];
+    let forecastPlot = null;
+
+    function forecastAmount(value) {
+      return value == null ? "Unavailable" : value.toLocaleString("en-US", { minimumFractionDigits:2, maximumFractionDigits:2 });
+    }
+
+    function forecastDate(date) {
+      return date ? new Date(date + "T12:00:00").toLocaleDateString("en-GB", { day:"numeric", month:"short" }) : "";
+    }
+
+    function forecastWorkspace() {
+      return forecastData?.byEntity.find(f => f.entityId === $("fcOwner").value);
+    }
+
+    function forecastAccountName(f, id) {
+      return f.accounts.find(a => a.accountId === id)?.alias || "Funding account unknown";
+    }
+
+    function displayForecast(data) {
+      forecastData = data;
+      const owners = data?.byEntity || [];
+      $("plForecast").hidden = !owners.length;
+      forecastPlot = null;
+      if (!owners.length) return;
+      $("fcRange").textContent = data.asOfDate + " to " + data.throughDate + " · " + data.baseCurrency;
+      const previous = $("fcOwner").value;
+      $("fcOwner").replaceChildren(...owners.map(o => new Option(o.entityName, o.entityId)));
+      if (owners.some(o => o.entityId === previous)) $("fcOwner").value = previous;
+      changeForecastWorkspace();
+    }
+
+    function changeForecastWorkspace() {
+      const f = forecastWorkspace();
+      if (!f) return;
+      const selected = $("fcAccount").value;
+      $("fcAccount").replaceChildren(new Option("Workspace cash",""),
+        ...f.accounts.map(a => new Option(a.alias + " (" + a.currency + ")",a.accountId)));
+      if (f.accounts.some(a => a.accountId === selected)) $("fcAccount").value = selected;
+      forecastRows = [f.today, ...f.days];
+      $("fcDay").replaceChildren(...forecastRows.map((r,i) => new Option((i ? "" : "Today · ") + forecastDate(r.date), i)));
+      const notes = [...forecastData.assumptions];
+      notes.push(...new Set(f.issues.filter(i => i.code !== "card_statement").map(i => i.message)));
+      if (f.unknownCardExposureBase > 0) {
+        notes.push("Unknown card payments could reduce the low to " + forecastAmount(f.minimumIfCardsDueBase) +
+          " " + forecastData.baseCurrency + ". Confirm the current statement in the purchase check.");
+      }
+      for (const r of f.variableSpending.filter(r => r.totalBase > 0)) {
+        notes.push(forecastAccountName(f,r.accountId) + " · " + forecastAmount(r.dailyBase) + " " + forecastData.baseCurrency +
+          " per day from " + r.coveredDays + " days (" + r.coveredMonths.join(", ") + ").");
+      }
+      const scores = [];
+      for (const [days,metrics] of [[7,f.accuracy.at7Days],[30,f.accuracy.at30Days]]) {
+        const prefix = days + " days · ";
+        scores.push(prefix + (!metrics.compared ? "Waiting for matching balance observations." :
+          metrics.compared + " comparison(s). Median absolute error " + forecastAmount(metrics.medianAbsoluteErrorBase) +
+          " " + forecastData.baseCurrency + " vs " + forecastAmount(metrics.baselineMedianAbsoluteErrorBase) +
+          " for payments only. Missed deficits " + metrics.missedDeficits + " · false alarms " + metrics.falseAlarms + "."));
+      }
+      scores.push("Saved daily snapshots " + f.accuracy.snapshots + " · more details needed " + f.accuracy.needsInfoCount +
+        ". Comparisons use balances observed on the target day, so they cannot measure temporary dips within that day.");
+      const paragraph = text => { const p = document.createElement("p"); p.textContent = text; return p; };
+      $("fcNotes").replaceChildren(...notes.map(paragraph));
+      $("fcScores").replaceChildren(...scores.map(paragraph));
+      changeForecastAccount();
+    }
+
+    function changeForecastAccount() {
+      const f = forecastWorkspace();
+      if (!f) return;
+      const a = f.accounts.find(a => a.accountId === $("fcAccount").value);
+      const gap = a ? a.firstShortfall : f.firstAccountShortfall;
+      const risk = a ? null : f.firstBelowReserve;
+      const ccy = forecastData.baseCurrency;
+      const messages = [];
+      const opening = a ? a.openingBase : f.openingBalanceBase;
+      const low = a ? a.minimumBase : f.minimumBalanceBase;
+      const date = a ? a.minimumDate : f.minimumDate;
+      const end = a ? a.closingBase : f.closingBalanceBase;
+      if (opening == null || low == null || end == null) {
+        messages.push("Forecast unavailable. " + [...new Set(f.issues.filter(i => ["stale_balance","incomplete_sync","no_accounts","missing_fx"].includes(i.code)).map(i => i.message))].join(" "));
+      } else {
+        if (risk) messages.push(forecastDate(risk.date) + " · " + risk.name + " leaves cash " + forecastAmount(risk.shortfallBase) + " " + ccy + " below reserve.");
+        if (gap) messages.push(forecastDate(gap.date) + " · " + forecastAccountName(f,gap.accountId) + " is short by " +
+          forecastAmount(gap.shortfallBase) + " " + ccy + " after " + gap.name + ".");
+        if (!a && f.unknownCardExposureBase > 0) {
+          messages.push("The low could reach " + forecastAmount(f.minimumIfCardsDueBase) + " " + ccy + " if all unconfirmed card balances fall due.");
+        }
+        if (!a && f.issues.some(i=>i.code === "unknown_payday" || i.code === "unknown_income_amount")) messages.push("No new income assumed.");
+        if (!a && f.issues.some(i=>i.code === "limited_history" || i.code === "unpriced_history")) messages.push("Spending history is incomplete.");
+        if (!a && f.unassignedPaymentsBase > 0) messages.push(forecastAmount(f.unassignedPaymentsBase) + " " + ccy + " has no assigned payment account.");
+        if (a && !a.liquid) messages.push("This balance is separate from workspace cash.");
+      }
+      $("fcNotice").textContent = messages.join(" ");
+      $("fcNotice").classList.toggle("risk", Boolean(risk || gap));
+      $("fcTimeline").hidden = opening == null || low == null || end == null;
+      forecastPlot = null;
+      if ($("fcTimeline").hidden) return;
+      $("fcOpening").textContent = forecastAmount(opening);
+      $("fcStart").textContent = forecastDate(forecastData.asOfDate);
+      $("fcLow").textContent = forecastAmount(low);
+      $("fcLowDate").textContent = forecastDate(date);
+      $("fcClosing").textContent = forecastAmount(end);
+      $("fcEnd").textContent = forecastDate(forecastData.throughDate);
+      const closes = forecastRows.map(r=>a ? r.accountBalancesBase[a.accountId] : r.closingBase);
+      const lows = forecastRows.map((r,i)=>{
+        if (!a) return r.minimumBase;
+        const levels = r.events.filter(e=>e.accountId===a.accountId).map(e=>e.accountBalanceAfterBase).filter(n=>n!=null);
+        return Math.min(i===0 ? opening : closes[i-1], closes[i], ...levels);
+      });
+      const threshold = a ? (["card","loan"].includes(a.type) ? null : 0) : f.safetyBufferBase;
+      const baseline = a ? [] : forecastRows.map(r=>r.baselineBase);
+      const first = risk?.date || gap?.date || date;
+      $("fcDay").selectedIndex = Math.max(0,forecastRows.findIndex(r=>r.date === first));
+      forecastPlot = {closes,lows,threshold,baseline,accountId:a?.accountId};
+      $("fcAxis").innerHTML = [0,10,20,30].map(i=>"<span>" + forecastDate(forecastRows[i].date) + "</span>").join("");
+      $("fcKey").innerHTML = "<span>Closing</span>" + (a ? "" : "<span class='fc-base'>Payments only</span>") +
+        (threshold == null ? "" : "<span class='fc-min'>" + (a ? "Zero" : "Reserve " + forecastAmount(threshold)) + "</span>") +
+        (lows.some((n,i)=>n<closes[i] && (i===0 || n<closes[i-1])) ? "<span class='fc-dip'>Intraday low</span>" : "");
+      showForecastDay();
+    }
+
+    function showForecastDay() {
+      if (!forecastPlot) return;
+      const {closes,lows,threshold,baseline,accountId} = forecastPlot;
+      const f = forecastWorkspace();
+      const i = $("fcDay").selectedIndex;
+      const day = forecastRows[i];
+      $("fcPrev").disabled = i === 0;
+      $("fcNext").disabled = i === forecastRows.length-1;
+      $("fcDayClose").textContent = "Low " + forecastAmount(lows[i]) + " · Close " + forecastAmount(closes[i]) + " " + forecastData.baseCurrency;
+      const events = day.events.filter(e=>!accountId || e.accountId===accountId || e.destinationAccountId===accountId);
+      $("fcEvents").innerHTML = events.map(e=>{
+        const isCredit = accountId && e.destinationAccountId===accountId;
+        const value = isCredit && e.amountBase != null ? (e.principalBase ?? -e.amountBase) : e.amountBase;
+        const after = !accountId ? e.balanceAfterBase : isCredit ? e.destinationBalanceAfterBase : e.accountBalanceAfterBase;
+        const label = e.certainty === "confirmed" ? "Confirmed" : "Estimated";
+        const source = e.dueDate && e.dueDate!==e.date ? " · due " + forecastDate(e.dueDate) : "";
+        const account = forecastAccountName(f,e.accountId) + (e.destinationAccountId ? " → " + forecastAccountName(f,e.destinationAccountId) : "");
+        return "<div class='fc-payment'><div>" + escapeHtml(e.name) + "<small>" + escapeHtml(label + " · " + account + source) +
+          "</small></div><div class='tabular'>" + (value>0 ? "+" : "") + forecastAmount(value) + "<small>After " + forecastAmount(after) + "</small></div></div>";
+      }).join("") || "<div class='fc-payment body-sm'>No projected movements on this date.</div>";
+      drawForecast();
+    }
+
+    function drawForecast() {
+      if (!forecastPlot || !$("fcChart").clientWidth) return;
+      const {closes,lows,threshold,baseline} = forecastPlot;
+      const width = $("fcChart").clientWidth, height = $("fcChart").clientHeight;
+      const values = [...lows,...closes,...baseline];
+      if (threshold != null) values.push(threshold);
+      const high = Math.max(...values), low = Math.min(...values);
+      const x = i=>54 + (width-62)*i/(closes.length-1);
+      const y = n=>high===low ? height/2 : 10 + (height-20)*(high-n)/(high-low);
+      const active = $("fcDay").selectedIndex;
+      const stroke = (values,color,dash)=>"<path fill='none' stroke='" + color + "' stroke-width='2' stroke-dasharray='" + dash +
+        "' d='" + values.map((n,i)=>(i?"L":"M")+x(i)+","+y(n)).join(" ") + "'/>";
+      const guide = (n,color,dash)=>"<line x1='54' x2='" + (width-8) + "' y1='" + y(n) + "' y2='" + y(n) + "' stroke='" + color + "' stroke-dasharray='" + dash + "'/>";
+      const labels = (high===low?[low]:[low,(high+low)/2,high]).map(n=>
+        guide(n,"var(--hairline)","none") + "<text fill='var(--muted-ink)' x='47' y='" + (y(n)+4) +
+        "' text-anchor='end' font-size='11'>" + n.toLocaleString("en-US",{notation:"compact",maximumFractionDigits:1}) + "</text>").join("");
+      const dips = lows.map((n,i)=>n<closes[i] && (i===0 || n<closes[i-1]) ?
+        "<line x1='" + x(i) + "' x2='" + x(i) + "' y1='" + y(closes[i]) + "' y2='" + y(n) +
+        "' stroke='var(--error)' stroke-width='2'/><circle cx='" + x(i) + "' cy='" + y(n) + "' r='3' fill='var(--error)'/>" : "").join("");
+      $("fcChart").innerHTML = "<svg aria-label='Projected closing balances and daily lows. Choose a day below for details.' role='img' viewBox='0 0 " + width + " " + height + "'>" +
+        labels + (threshold==null?"":guide(threshold,"var(--error)","5 4")) + (baseline.length?stroke(baseline,"var(--muted-ink)","2 5"):"") +
+        stroke(closes,"var(--ink)","none") + dips + "<line x1='" + x(active) + "' x2='" + x(active) + "' y1='0' y2='" + height +
+        "' stroke='var(--muted-ink)' stroke-dasharray='3 3'/><circle cx='" + x(active) + "' cy='" + y(closes[active]) +
+        "' r='5' fill='var(--ink)' stroke='var(--surface)' stroke-width='2'/></svg>";
+    }
+
+    $("fcOwner").addEventListener("change",changeForecastWorkspace);
+    $("fcAccount").addEventListener("change",changeForecastAccount);
+    $("fcDay").addEventListener("change",showForecastDay);
+    $("fcPrev").addEventListener("click",()=>{ $("fcDay").selectedIndex--; showForecastDay(); });
+    $("fcNext").addEventListener("click",()=>{ $("fcDay").selectedIndex++; showForecastDay(); });
+    $("fcChart").addEventListener("click",e=>{
+      const rect = $("fcChart").getBoundingClientRect();
+      const last = forecastRows.length-1;
+      $("fcDay").selectedIndex = Math.max(0,Math.min(last,Math.round((e.clientX-rect.left-54)*last/(rect.width-62))));
+      showForecastDay();
+    });
+    new ResizeObserver(drawForecast).observe($("fcChart"));
+
     let plannerVersion = 0;
     let purchaseVersion = 0;
     let planningOwners = [];
@@ -9525,6 +9789,9 @@ export function renderWizardHtml(params: {
       $("plDueAmount").value = card?.amountDue ?? "";
       $("plDueAmount").max = card?.outstanding ?? "";
       $("plDueDate").value = card?.dueDate ?? "";
+      $("plPayer").replaceChildren(new Option("Unassigned", ""), ...(selectedBuyer()?.cashAccounts || [])
+        .map(a=>new Option(a.alias + " (" + a.currency + ")",a.accountId)));
+      $("plPayer").value = card?.paymentAccountId ?? "";
     }
 
     function showBuyer() {
@@ -9598,6 +9865,7 @@ export function renderWizardHtml(params: {
       btn.disabled = true;
       try {
         await api("POST", "/api/planning", { entity: buyer.entityId, cardStatement: {
+          paymentAccountId: $("plPayer").value || null,
           accountId: $("plCard").value, amountDue: Number($("plDueAmount").value), dueDate: $("plDueDate").value,
         } });
         showToast("Statement saved", "The amount applies only to this cycle.", "ok");
@@ -9612,6 +9880,7 @@ export function renderWizardHtml(params: {
 
     async function loadPlanner() {
       const version = ++plannerVersion;
+      displayForecast(null);
       clearDecision();
       $("plCheck").disabled = true;
       $("plCardBox").hidden = true;
@@ -9619,13 +9888,17 @@ export function renderWizardHtml(params: {
       const exact = appState?.entities?.some(e => e.id === filter);
       const entity = filter && filter !== "all" ? "?entity=" + encodeURIComponent(exact ? "id:" + filter : filter) : "";
       try {
-        const [subsData, debtsData, survData, wishData, revData, briefData] = await Promise.all([
+        const [subsData, debtsData, survData, wishData, revData, briefData, forecast] = await Promise.all([
           api("GET", "/api/subscriptions" + entity),
           api("GET", "/api/debts" + entity),
           api("GET", "/api/survival" + entity),
           api("GET", "/api/wishlist" + entity),
           api("GET", "/api/review-queue" + entity),
           api("GET", "/api/briefing" + entity),
+          api("GET", "/api/forecast" + entity).catch(err => {
+            if (version === plannerVersion) showToast("Forecast unavailable",err.message,"err");
+            return null;
+          }),
         ]);
         if (version !== plannerVersion || filter !== selectedEntityFilter) return;
         const ccy = subsData.baseCurrency || appState?.config?.baseCurrency || "RON";
@@ -9649,6 +9922,7 @@ export function renderWizardHtml(params: {
           ? survData.runway.runwayMonthsAtMinimum + " mo liquid · " + (survData.runway.runwayMonthsAtMinimumWithSavings ?? "-") + " mo w/ savings"
           : (survData.unprioritizedItems?.length || 0) + " item(s) need priority";
         showPurchaseForms(wishData, ccy);
+        displayForecast(forecast);
         $("plKpiFreeMoney").textContent = planningOwners.length > 1 ? "By workspace" :
           wishData.summary.maximumFreeMoneyBase == null ? "Check details" : fmt(wishData.summary.freeMoneyNowBase);
         $("plKpiSurplus").textContent = "Surplus: " + fmt(wishData.summary?.normalizedMonthlySurplusBase || 0) + "/mo";

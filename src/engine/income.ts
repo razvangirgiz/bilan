@@ -53,7 +53,7 @@ export function incomeLines(
        AND t.amount > 0
        AND t.amount_base IS NOT NULL
        AND t.booking_date >= ? AND t.booking_date <= ?${scopeClause}
-     ORDER BY t.booking_date ASC`,
+     ORDER BY t.booking_date ASC,t.transaction_id`,
     [windowStart, windowEnd, ...scope.params]
   );
   const debits =
@@ -75,7 +75,8 @@ export function incomeLines(
     const name = transferNameKey(line.merchant_name, line.description);
     return name ? JSON.stringify([line.entity_id, name]) : null;
   };
-  const refunded = (line: LineRecord) => refundLineKeys.has(line.transaction_id + "::" + (line.split_id ?? ""));
+  const refunded = (line: LineRecord) =>
+    refundLineKeys.has(line.transaction_id + "::" + (line.split_id ?? ""));
   const flows = new Map<string, { incoming: number; outgoing: number }>();
   for (const line of [...debits, ...creditLines]) {
     const key = personKey(line);
@@ -107,6 +108,7 @@ export interface MonthlyIncome {
   amountBase: number;
   day: number;
   lastDate: string;
+  lastTransactionId: string;
   months: number;
   payroll: boolean;
 }
@@ -116,18 +118,27 @@ export interface MonthlyIncome {
 export function monthlyIncomes(db: BankDatabase, entity: string | undefined, asOfDate: string) {
   const start = addDaysIso(asOfDate, -95);
   const refunds = computeRefundAttribution(db, { dateFrom: start, dateTo: asOfDate, entity });
-  const groups = new Map<string, { accountId: string; payroll: boolean; receipts: Map<string, number> }>();
+  const groups = new Map<
+    string,
+    { accountId: string; payroll: boolean; lastTransactionId: string; receipts: Map<string, number> }
+  >();
   for (const r of incomeLines(db, entity, start, asOfDate, refunds.refundLineKeys)) {
     const payroll = /^(income|salary|payroll)$/i.test(r.category.trim());
     const source = r.merchant_key?.trim() || (payroll ? "salary" : null);
     if (!source || (r.is_person_transfer && !payroll)) continue;
     const key = JSON.stringify([r.account_id, source.toLowerCase(), payroll]);
-    const g = groups.get(key) ?? { accountId: r.account_id, payroll, receipts: new Map<string, number>() };
+    const g = groups.get(key) ?? {
+      accountId: r.account_id,
+      payroll,
+      lastTransactionId: r.transaction_id,
+      receipts: new Map<string, number>(),
+    };
+    g.lastTransactionId = r.transaction_id;
     g.receipts.set(r.booking_date, (g.receipts.get(r.booking_date) ?? 0) + r.amount_base);
     groups.set(key, g);
   }
   const sources: MonthlyIncome[] = [];
-  for (const { accountId, payroll, receipts } of groups.values()) {
+  for (const { accountId, payroll, receipts, lastTransactionId } of groups.values()) {
     const dates = [...receipts.keys()];
     if (dates.length < 2) continue;
     const lastDate = dates.at(-1)!;
@@ -152,6 +163,7 @@ export function monthlyIncomes(db: BankDatabase, entity: string | undefined, asO
         amountBase,
         day: days[Math.floor(days.length / 2)],
         lastDate,
+        lastTransactionId,
         months: recent.length,
       });
   }

@@ -61,6 +61,7 @@ import {
   resolveEntity,
   updateEntity,
 } from "./engine/entities.js";
+import { cashflowForecast, type ForecastTransfer } from "./engine/forecast.js";
 import { listUnmarkedTransfers, markTransaction } from "./engine/marking.js";
 import { getSpendingPatterns } from "./engine/patterns.js";
 import {
@@ -287,7 +288,7 @@ export function createBankMcpServer(
   const server = new McpServer(
     {
       name: "bilan",
-      version: "0.3.1",
+      version: "0.4.0",
     },
     {
       // Strictly static instructions: never interpolate dynamic DB or bank strings here.
@@ -1179,11 +1180,46 @@ export function createBankMcpServer(
   );
 
   server.registerTool(
+    "cashflow_forecast",
+    {
+      title: "Daily Cash Forecast",
+      description:
+        "Project the next 1–30 days per workspace and account. Check firstBelowReserve and firstAccountShortfall, including debits before income, data gaps and the payments-only baseline. Use detail=events for source IDs, per-account balances and every movement. Optional transfers affect this calculation only. No money or ledger data is changed.",
+      inputSchema: {
+        entity: z.string().optional().describe("Select a single workspace for transfers. Use id:<ID> for exact selection."),
+        days: z.number().int().min(1).max(30).optional().describe("Number of future dates. Defaults to 30. Today is separate."),
+        detail: z.enum(["daily", "events"]).optional().describe("Daily summary or all events and account balances."),
+        transfers: z.array(z.object({
+          date:z.string().length(10).describe("Future date in YYYY-MM-DD format."),
+          fromAccountId:z.string().min(1),
+          toAccountId:z.string().min(1),
+          amount:z.number().positive().describe("Positive amount in the accounts' shared currency."),
+        })).max(60).optional(),
+      },
+      annotations:{readOnlyHint:true},
+    },
+    audited("cashflow_forecast", async (args:{entity?:string;days?:number;detail?:"daily"|"events";transfers?:ForecastTransfer[]})=>{
+      try {
+        const forecast=cashflowForecast(ctx.db,ctx.fx,ctx.config.baseCurrency,{
+          entity:planningEntity(args.entity),days:args.days,transfers:args.transfers,
+        });
+        if(args.detail==="events")return jsonText(forecast);
+        const daily=({accountBalancesBase, events, ...day}:(typeof forecast.byEntity)[number]["today"])=>({
+          ...day,events:events.filter(e=>e.kind!=="variable"),
+        });
+        return jsonText({...forecast,byEntity:forecast.byEntity.map(f=>({...f,today:daily(f.today),days:f.days.map(daily)}))});
+      }catch(err){
+        return errorResult(err instanceof Error?err.message:String(err));
+      }
+    })
+  );
+
+  server.registerTool(
     "weekly_briefing",
     {
       title: "Weekly Financial Briefing",
       description:
-        "Returns the structured 5-section weekly financial summary (spending vs baseline & drift, next 7 days renewals & debts, income changes, newly affordable wish list items, and items waiting for review or categorization), ready to present proactively.",
+        "Returns the 30-day forecast and weekly financial summary (spending vs baseline & drift, next 7 days renewals & debts, income changes, newly affordable wish list items, and items waiting for review or categorization), ready to present proactively.",
       inputSchema: {
         entity: z.string().optional().describe("Optional entity scope."),
       },
@@ -2831,6 +2867,7 @@ export function createBankMcpServer(
         safetyBufferCurrency: z.string().length(3).optional(),
         expectedPaydayDay: z.number().int().min(1).max(31).nullable().optional(),
         cardStatement: z.object({
+          paymentAccountId: z.string().min(1).nullable().optional().describe("Optional cash account in this workspace from which you expect to pay this statement."),
           accountId: z.string().min(1),
           amountDue: z.number().nonnegative(),
           dueDate: z.string().length(10),
@@ -2853,7 +2890,7 @@ export function createBankMcpServer(
         safetyBufferAmount?: number;
         safetyBufferCurrency?: string;
         expectedPaydayDay?: number | null;
-        cardStatement?: {accountId:string; amountDue:number; dueDate:string};
+        cardStatement?: {accountId:string; amountDue:number; dueDate:string; paymentAccountId?:string|null};
         accountCashOverrides?: Array<{ accountId: string; includeInAvailableCash: boolean | null }>;
       }) => {
         try {

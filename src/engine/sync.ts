@@ -49,6 +49,7 @@ import {
 } from "./subscriptions.js";
 import { reconcileDestinations, saveParty } from "./destinations.js";
 import { detectInternalTransfers } from "./transfers.js";
+import { recordForecastSnapshots } from "./forecast.js";
 import { refreshWishStatuses } from "./wishlist.js";
 
 export interface SyncConnectionResult {
@@ -495,6 +496,16 @@ export class SyncService {
     };
   }
 
+  private captureForecasts(connectionIds:string[]) {
+    try {
+      recordForecastSnapshots(this.db,this.fx,this.config.baseCurrency,connectionIds);
+    } catch {
+      // The bank data and successful run have already committed. A failed
+      // optional measurement must never trigger another bank request.
+      console.warn("Bilan could not save the forecast comparison for this sync.");
+    }
+  }
+
   private processSync(complete: boolean) {
     const transfersDetected = detectInternalTransfers(this.db).pairsMatched;
     syncBankCashMovements(this.db, this.fx, this.config.baseCurrency);
@@ -551,6 +562,9 @@ export class SyncService {
     const partial = results.findLast(r => r.partial);
     const processed = success ?? partial;
     if (processed) Object.assign(processed, this.processSync(!partial));
+    if (success && results.every(r=>r.status==="success" && !r.partial)) {
+      this.captureForecasts(results.map(r=>r.connectionId));
+    }
 
     return results;
   }
@@ -766,6 +780,7 @@ export class SyncService {
         }
       });
 
+      if (!options.skipPostProcess) this.captureForecasts([conn.id]);
       return {
         connectionId: conn.id,
         bankName: conn.bank_name,

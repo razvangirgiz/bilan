@@ -8,6 +8,7 @@ import {
   isValidIsoDate,
 } from "../utils/dates.js";
 import { financialAlertPage } from "./alerts.js";
+import { forecastSummary } from "./forecast.js";
 import { buildEntityScope } from "./entities.js";
 import { listUnmarkedTransfers } from "./marking.js";
 import { getSpendingPatterns } from "./patterns.js";
@@ -25,6 +26,7 @@ export interface WeeklyBriefingPayload {
   generatedAt: string;
   deliveredAt: string | null;
   sections: {
+    forecast: ReturnType<typeof forecastSummary>;
     spendingVsBaseline: {
       completeMonthsAnalyzed: string[];
       driftingCount: number;
@@ -105,7 +107,7 @@ export interface WeeklyBriefingPayload {
 }
 
 /**
- * Pure computation of the 5-section Weekly Briefing payload.
+ * Pure computation of the weekly briefing and forecast.
  * Executes ZERO database writes when `persist` is false (safe for remote `read_only` tokens!).
  */
 export function buildWeeklyBriefingPayload(
@@ -174,6 +176,7 @@ export function buildWeeklyBriefingPayload(
     generatedAt: now,
     deliveredAt: null,
     sections: {
+      forecast: forecastSummary(db,fx,baseCurrency,{entity:options.entity,asOfDate}),
       spendingVsBaseline: {
         completeMonthsAnalyzed: patterns.completeMonthsAnalyzed,
         driftingCount: patterns.driftingCategories.length,

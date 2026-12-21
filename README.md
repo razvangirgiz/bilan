@@ -25,7 +25,7 @@ Connect EU/EEA bank accounts for free via **Enable Banking (PSD2, Restricted Mod
 Requires **Node.js 22.13+** (uses built-in `node:sqlite`, zero native builds).
 
 ```bash
-npm install -g https://github.com/razvangirgiz/bilan/releases/download/v0.3.1/bilan-mcp-0.3.1.tgz
+npm install -g https://github.com/razvangirgiz/bilan/releases/download/v0.4.0/bilan-mcp-0.4.0.tgz
 bilan setup
 ```
 
@@ -38,7 +38,7 @@ The browser opens **bilan** at `http://127.0.0.1:8788`:
 1. **Key:** Drop your free Enable Banking `.pem` key (the Application ID is extracted from the filename automatically).
 2. **Banks:** Link EU/EEA banks (Revolut, ING, Banca Transilvania, Wise, BCR, Raiffeisen, N26, Bunq, etc.), import CSV statements, and optionally enable background auto-sync.
 3. **AI apps:** Click **Install** next to any detected local MCP client, or switch to **Cloud & remote** to mint a scoped Bearer API key and start a 1-click Cloudflare HTTPS tunnel for cloud agents (Hark, Grokbot, ChatGPT, Claude web, OpenClaw, n8n, custom apps).
-4. **Accounts, Transactions & Reports:** Review balances by entity, triage transactions, track budgets, and query your ledger directly from your AI assistant.
+4. **Accounts, Transactions, Reports & Planner:** Review balances by entity, triage transactions, track budgets, and query your ledger directly from your AI assistant.
 
 > From source: `git clone https://github.com/razvangirgiz/bilan.git && cd bilan && npm install && npm run setup`.
 
@@ -123,7 +123,7 @@ MCP: inspect `transactions[].counterparty`; local full-access clients can use `o
 | Category | Tools |
 |---|---|
 | **Read & Analytics (Read-Only)** | `overview`, `list_accounts`, `transactions`, `cashflow`, `recurring`, `list_uncategorized`, `budget_status`, `sync_status` |
-| **Planning** | `can_afford`, `wishlist`, `weekly_briefing`, `survival_view`, `configure_planning` (local write) |
+| **Planning** | `cashflow_forecast`, `can_afford`, `wishlist`, `weekly_briefing`, `survival_view`, `configure_planning` (local write) |
 | **Entities, Budgets & Tagging (Local SQLite)** | `manage_entities`, `tag_transactions`, `manage_rules`, `manage_budgets`, `update_account` |
 | **Sync, Onboarding & Import** | `list_supported_banks`, `start_bank_connect`, `complete_bank_connect`, `sync_now`, `import_csv` |
 
@@ -152,7 +152,53 @@ aggregate summary is informational only.
   in Planner or pass `cardStatement` to `configure_planning` with `accountId`,
   `amountDue` in the card currency and `dueDate` as YYYY-MM-DD. A zero amount
   means this statement is covered. Later dated paired payments reduce it.
+  Set `paymentAccountId` to a visible cash account in the same workspace to
+  check that specific balance on the payment date.
   This entry expires after its due date. It never schedules a bank transfer.
+
+### Following cash over the next 30 days
+
+Open **Planner**, choose a workspace and select a day on the chart. The
+balance selector switches between cash across the workspace and individual
+accounts. Every amount on the timeline uses the base currency. The low point
+includes movements during the day, so a debit before a salary can cause a
+shortfall even on a day that ends above the reserve.
+
+The read-only MCP tool `cashflow_forecast` accepts `entity`, `days` (1–30)
+and `detail` (`daily` or `events`). Today includes overdue payments from the
+previous five days and payments due today. Day 1 is tomorrow. Use
+`detail: "events"` to see the account balances for each day, event sources,
+estimated variable spending and the balance after each movement.
+
+- `firstBelowReserve` identifies the first projected shortfall against the
+  workspace reserve. Check `firstAccountShortfall` independently. Another
+  account can hold enough cash to cover an individual account's deficit.
+- Scheduled debt payments and manually entered statements are marked
+  confirmed. Recurring income, renewals, inferred bills and variable
+  spending are estimates. A configured payday alone supplies no amount.
+  Variable spending uses up to three complete calendar months with account
+  activity. It excludes transfers, one-offs, scheduled items and matched
+  refunds. Read `issues` for incomplete history and missing inputs.
+- A payment with no assigned account reduces workspace cash only. Charges
+  on non-cash accounts affect those balances. Card payments reduce cash
+  when due. The possible effect of unconfirmed card balances is reported
+  separately in `minimumIfCardsDueBase`. Missing rates or stale balances
+  can make projected totals unavailable.
+- The optional `transfers` array takes `date`, `fromAccountId`, `toAccountId`
+  and a positive `amount` in the accounts' shared currency. Choose two
+  visible cash accounts in one workspace. The transfer only affects this
+  forecast and leaves workspace cash unchanged. Bilan never sends money.
+
+After a complete sync covering a workspace's bank balances, Bilan stores
+one local observation per workspace, currency and day. A later complete
+sync that day replaces it. The rolling history covers at most 396 dates.
+No query or planned transfer creates an observation. See **Assumptions and
+accuracy** or `accuracy` for 7-day and 30-day comparisons with a scheduled
+payments baseline. Comparisons require the same visible account set and
+an observed balance on the exact target date. The metrics include median
+absolute error, missed deficits and false alarms against the reserve used
+when forecasting. They cannot establish intraday lows. Missing observations
+remain missing. `needsInfoCount` counts saved forecasts requiring clarification.
 
 ### Reading the reports
 

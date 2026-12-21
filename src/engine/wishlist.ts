@@ -357,10 +357,18 @@ export function estimateNextIncomeDate(
   };
 }
 
+export function fixedBillKey(accountId: string, category: string, merchantKey: string | null) {
+  return `${accountId}||${category.trim().toLowerCase()}||${(merchantKey || category).trim().toLowerCase()}`;
+}
+
 export interface UpcomingObligationItem {
   id: string;
   accountId: string | null;
   kind: "subscription" | "trial" | "debt" | "fixed_bill" | "card_statement";
+  liabilityAccountId?: string | null;
+  principalBase?: number | null;
+  sourceAmount?: number;
+  sourceCurrency?: string;
   name: string;
   dueDate: string;
   overdue: boolean;
@@ -378,7 +386,7 @@ export function computeUpcomingObligationsBeforeIncome(
   db: BankDatabase,
   fx: FxRateService | null,
   baseCurrency: string,
-  options: { entity?: string; asOfDate?: string; nextIncomeDate?: string } = {}
+  options: { entity?: string; asOfDate?: string; nextIncomeDate?: string; fixedBillIds?: Set<string> } = {}
 ): {
   windowStart: string;
   windowEnd: string;
@@ -448,6 +456,8 @@ export function computeUpcomingObligationsBeforeIncome(
         name: sub.merchant,
         dueDate,
         overdue: dueDate < asOfDate,
+        sourceAmount: amtNative,
+        sourceCurrency: sub.currency,
         amountBase: amtBase,
       });
     }
@@ -461,12 +471,13 @@ export function computeUpcomingObligationsBeforeIncome(
     currency: string;
     due_day: number;
     account_id: string | null;
+    linked_liability_account_id: string | null;
     start_date: string | null;
     end_date: string | null;
     balance_left: number;
     interest_rate_apr: number;
   }>(
-    `SELECT d.id, d.lender, d.monthly_payment, d.currency, d.due_day, d.account_id,
+    `SELECT d.id, d.lender, d.monthly_payment, d.currency, d.due_day, d.account_id, d.linked_liability_account_id,
             d.start_date,d.end_date,d.balance_left,d.interest_rate_apr
      FROM debts d
      JOIN entities e ON e.id = d.entity_id
@@ -496,16 +507,22 @@ export function computeUpcomingObligationsBeforeIncome(
          WHERE debt_id = ? AND payment_date >= ? AND payment_date <= ?`,
         [d.id, addDaysIso(dueDate, -7), asOfDate]
       )!.total;
-      const installment = round2(
-        Math.min(remaining * (1 + d.interest_rate_apr / 1200), d.monthly_payment - paid)
-      );
+      // An installment covers accrued interest first. Only the residual
+      // principal changes the balance on a linked liability account.
+      const interest = Math.max(0, round2((remaining * d.interest_rate_apr) / 1200) - paid);
+      const installment = round2(Math.min(remaining + interest, d.monthly_payment - paid));
       if (installment <= 0) continue;
-      remaining = Math.max(0, round2(remaining * (1 + d.interest_rate_apr / 1200) - installment));
+      const principal = round2(installment - interest);
+      remaining = Math.max(0, round2(remaining - principal));
 
       items.push({
         id: d.id,
         accountId: d.account_id,
         kind: "debt",
+        liabilityAccountId: d.linked_liability_account_id,
+        principalBase: planningAmount(fx, principal, d.currency, baseCurrency, asOfDate),
+        sourceAmount: installment,
+        sourceCurrency: d.currency,
         name: redactSensitivePatterns(d.lender) ?? d.lender,
         dueDate,
         overdue: dueDate < asOfDate,
@@ -559,7 +576,7 @@ export function computeUpcomingObligationsBeforeIncome(
 
   for (const r of billRows) {
     if (!FIXED_BILL_CATEGORIES.has(r.category.trim().toLowerCase())) continue;
-    const key = `${r.account_id}||${r.category.trim().toLowerCase()}||${(r.merchant_key || r.category).trim().toLowerCase()}`;
+    const key = fixedBillKey(r.account_id, r.category, r.merchant_key);
     const list = billGroups.get(key) ?? [];
     list.push({
       date: r.booking_date,
@@ -575,6 +592,7 @@ export function computeUpcomingObligationsBeforeIncome(
   for (const [key, list] of billGroups.entries()) {
     const distinctMonths = new Set(list.map((x) => x.ym));
     if (distinctMonths.size < 2) continue;
+    options.fixedBillIds?.add(key);
 
     const dates = list.map((x) => x.date);
     const dueDay = computeAnchorDay(dates);
@@ -751,7 +769,8 @@ export function planningWindow(
   baseCurrency: string,
   entity: string,
   asOfDate: string,
-  through?: string
+  through?: string,
+  fixedBillIds?: Set<string>
 ) {
   const scope = buildEntityScope(db, entity);
   const settings = scope.entityId ? getEntityPlanningSettings(db, scope.entityId) : null;
@@ -775,6 +794,7 @@ export function planningWindow(
     entity,
     asOfDate,
     nextIncomeDate: windowEnd,
+    fixedBillIds,
   });
   if (noPayday)
     issues.push({
@@ -789,7 +809,10 @@ export function planningWindow(
       obligations.items.push({
         id: "statement:" + card.accountId,
         kind: "card_statement",
-        accountId: null,
+        liabilityAccountId: card.accountId,
+        sourceAmount: card.amountDue,
+        sourceCurrency: card.currency,
+        accountId: card.paymentAccountId,
         name: "Card statement",
         dueDate: card.dueDate,
         overdue: false,
@@ -1297,6 +1320,9 @@ function ownerWishes(
         nextIncomeSource: nextIncome.source,
         issues: plan.issues,
         cards: plan.cards,
+        cashAccounts: plan.accounts
+          .filter((a) => a.liquid && a.type !== "card" && a.type !== "loan")
+          .map(({ accountId, alias, currency }) => ({ accountId, alias, currency })),
       },
     ],
     summary: {

@@ -457,6 +457,12 @@ describe("Phase 6: Patterns, Survival, Wish List, Briefing, Lifecycle & Security
       await roClient.callTool({ name: "list_subscriptions", arguments: {} });
       await roClient.callTool({ name: "survival_view", arguments: {} });
       await roClient.callTool({ name: "can_afford", arguments: { amount: 500 } });
+      const daily=await roClient.callTool({name:"cashflow_forecast",arguments:{entity:"id:personal",days:7}});
+      assert.equal(daily.isError,undefined);
+      const data=JSON.parse((daily.content as Array<{text:string}>)[0].text);
+      assert.equal(data.byEntity.length,1);
+      assert.equal(data.byEntity[0].days.length,7);
+      assert.equal(db.get("SELECT 1 FROM forecast_snapshots"),undefined);
       await roClient.callTool({ name: "spending_pattern", arguments: { months: 6 } });
       const briefingRes = await roClient.readResource({ uri: "bilan://briefing/latest" });
       assert.ok(briefingRes.contents.length === 1);
@@ -523,6 +529,13 @@ describe("Phase 6: Patterns, Survival, Wish List, Briefing, Lifecycle & Security
       assert.equal(scoped.breakdown.cards.length,0);
       assert.deepEqual(scoped.breakdown.balancesAsOf.map((a:{accountId:string})=>a.accountId),["acc_biz"]);
 
+      const forecast=await rwClient.callTool({name:"cashflow_forecast",arguments:{entity:"id:personal",detail:"events"}});
+      const owners=JSON.parse((forecast.content as Array<{text:string}>)[0].text).byEntity as Array<{entityId:string}>;
+      assert.deepEqual(owners.map(o=>o.entityId).sort(),[biz.id,other.id].sort());
+      const forbidden=await rwClient.callTool({name:"cashflow_forecast",arguments:{entity:biz.id,
+        transfers:[{date:"2026-12-25",amount:10,fromAccountId:"acc_ron",toAccountId:"acc_biz"}]}});
+      assert.equal(forbidden.isError,true);
+      assert.equal(db.get("SELECT 1 FROM forecast_snapshots"),undefined);
       await rwClient.close();
       db.close();
     } finally {
@@ -569,6 +582,12 @@ describe("Phase 6: Patterns, Survival, Wish List, Briefing, Lifecycle & Security
       assert.equal(impJson.newRows, 4);
 
       // Verify /api/subscriptions, /api/reports, /api/survival, /api/wishlist, /api/briefing, /api/review-queue
+      assert.ok(html.includes('id="plForecast"'));
+      const forecast=await fetch(`${url}/api/forecast?days=7`,{headers});
+      assert.equal(forecast.status,200);
+      const calendar=await forecast.json() as {byEntity:Array<{days:unknown[]}>};
+      assert.equal(calendar.byEntity[0].days.length,7);
+      assert.equal((await fetch(`${url}/api/forecast?days=90`,{headers})).status,400);
       const subsJson = (await (await fetch(`${url}/api/subscriptions`, { headers })).json()) as { count: number };
       assert.ok(subsJson.count >= 1);
 
@@ -624,9 +643,10 @@ describe("Phase 6: Patterns, Survival, Wish List, Briefing, Lifecycle & Security
           encoding: "utf8",
         }
       );
-      const cliParsed = JSON.parse(cliOut) as { weekStart: string; sections: { wishlistUpdates: unknown } };
+      const cliParsed = JSON.parse(cliOut) as { weekStart: string; sections: { wishlistUpdates: unknown; forecast:unknown[] } };
       assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(cliParsed.weekStart));
       assert.ok(cliParsed.sections.wishlistUpdates);
+      assert.ok(cliParsed.sections.forecast.length>0);
     } finally {
       await wizard.stop();
       fs.rmSync(tmpDir, { recursive: true, force: true });

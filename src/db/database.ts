@@ -280,7 +280,7 @@ export class BankDatabase {
   public readonly dbPath: string;
   private txDepth = 0;
 
-  private static readonly SCHEMA_VERSION = 8;
+  private static readonly SCHEMA_VERSION = 9;
 
   constructor(dbPath: string) {
     this.dbPath = dbPath;
@@ -378,8 +378,26 @@ export class BankDatabase {
         due_date TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
-      PRAGMA user_version = ${BankDatabase.SCHEMA_VERSION};
+      CREATE TABLE IF NOT EXISTS forecast_snapshots (
+        entity_id TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+        base_currency TEXT NOT NULL,
+        as_of_date TEXT NOT NULL,
+        captured_at TEXT NOT NULL,
+        account_set TEXT NOT NULL,
+        observed_base REAL NOT NULL,
+        reserve_base REAL NOT NULL,
+        predicted_7 REAL NOT NULL,
+        predicted_30 REAL NOT NULL,
+        baseline_7 REAL NOT NULL,
+        baseline_30 REAL NOT NULL,
+        needs_info INTEGER NOT NULL CHECK(needs_info IN (0,1)),
+        PRIMARY KEY (entity_id, base_currency, as_of_date)
+      );
     `);
+    if (!this.hasColumn("card_statements", "payment_account_id")) {
+      this.db.exec("ALTER TABLE card_statements ADD COLUMN payment_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL");
+    }
+    this.db.exec(`PRAGMA user_version = ${BankDatabase.SCHEMA_VERSION}`);
   }
 
   private runMigrations(): void {

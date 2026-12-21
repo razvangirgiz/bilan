@@ -1,4 +1,5 @@
 import type { AccountRow, BankDatabase } from "../db/database.js";
+import { redactSensitivePatterns } from "../security/sanitize.js";
 import type { FxRateService } from "../fx/rates.js";
 import { calendarDaysBetween, formatLocalDate, isValidIsoDate } from "../utils/dates.js";
 import { buildEntityScope } from "./entities.js";
@@ -51,6 +52,7 @@ export function planningAmount(
 }
 
 export interface CardStatementInput {
+  paymentAccountId?: string | null;
   accountId: string;
   amountDue: number;
   dueDate: string;
@@ -78,13 +80,33 @@ export function setCardStatement(db: BankDatabase, entityId: string, input: Card
       "Enter the remaining amount (0 to the outstanding balance) and a current or future due date."
     );
   }
+  if (input.paymentAccountId != null) {
+    const payer =
+      typeof input.paymentAccountId === "string" &&
+      db.get<AccountRow>("SELECT * FROM accounts WHERE id=? AND entity_id=? AND hidden=0", [
+        input.paymentAccountId,
+        entityId,
+      ]);
+    if (!payer || !cashAccount(payer) || payer.account_type === "card" || payer.account_type === "loan") {
+      throw new Error("Choose an account included in available cash in the same workspace.");
+    }
+  }
   if (hasSchedule(db, a, today))
     throw new Error("This card already has a payment schedule. Edit the linked debt instead.");
   db.run(
-    `INSERT INTO card_statements(account_id,entity_id,currency,amount_due,due_date,updated_at)
-       VALUES (?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET entity_id=excluded.entity_id,
-       currency=excluded.currency,amount_due=excluded.amount_due,due_date=excluded.due_date,updated_at=excluded.updated_at`,
-    [a.id, entityId, a.currency, Number(input.amountDue.toFixed(2)), input.dueDate, db.nowIso()]
+    `INSERT INTO card_statements(account_id,entity_id,currency,amount_due,due_date,updated_at,payment_account_id)
+       VALUES (?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET entity_id=excluded.entity_id,
+       currency=excluded.currency,amount_due=excluded.amount_due,due_date=excluded.due_date,updated_at=excluded.updated_at,
+       payment_account_id=excluded.payment_account_id`,
+    [
+      a.id,
+      entityId,
+      a.currency,
+      Number(input.amountDue.toFixed(2)),
+      input.dueDate,
+      db.nowIso(),
+      input.paymentAccountId ?? null,
+    ]
   );
 }
 
@@ -107,6 +129,7 @@ interface PlanningAccount extends AccountRow {
 }
 
 export interface CardPayment {
+  paymentAccountId: string | null;
   accountId: string;
   currency: string;
   outstanding: number;
@@ -124,8 +147,13 @@ function cardPayment(
   fx: FxRateService | null,
   base: string
 ): CardPayment {
-  const row = db.get<{ due_date: string; amount_due: number; updated_at: string }>(
-    `SELECT due_date,amount_due,updated_at FROM card_statements
+  const row = db.get<{
+    payment_account_id: string | null;
+    due_date: string;
+    amount_due: number;
+    updated_at: string;
+  }>(
+    `SELECT payment_account_id,due_date,amount_due,updated_at FROM card_statements
      WHERE account_id=? AND entity_id=? AND currency=? AND due_date>=? AND date(updated_at,'localtime')<=?`,
     [a.id, a.entity_id, a.currency, asOfDate, asOfDate]
   );
@@ -146,6 +174,7 @@ function cardPayment(
   return {
     accountId: a.id,
     currency: a.currency,
+    paymentAccountId: row?.payment_account_id ?? null,
     outstanding: -a.balance,
     dueDate: row?.due_date ?? null,
     amountDue,
@@ -202,6 +231,17 @@ export function planningAccounts(
     }
     if (card && !hasSchedule(db, a, asOfDate)) {
       const payment = cardPayment(db, a, asOfDate, fx, base);
+      if (
+        !rows.some(
+          (p) =>
+            p.id === payment.paymentAccountId &&
+            p.entity_id === a.entity_id &&
+            cashAccount(p) &&
+            p.account_type !== "card" &&
+            p.account_type !== "loan"
+        )
+      )
+        payment.paymentAccountId = null;
       cards.push(payment);
       if (payment.amountDue === null)
         issue("card_statement", "What is the outstanding payment for this cycle and when is it due?");
@@ -209,6 +249,7 @@ export function planningAccounts(
     pendingBase += pending ?? 0;
     return {
       accountId: a.id,
+      alias: redactSensitivePatterns(a.alias) || "Account",
       currency: a.currency,
       liquid,
       type: a.account_type,

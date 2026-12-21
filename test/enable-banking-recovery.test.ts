@@ -155,12 +155,14 @@ it("keeps complete pages and the next account, avoids pending cleanup, and resum
   const run = db.get<{ transactions_added: number; accounts_synced: number }>("SELECT * FROM sync_runs")!;
   assert.equal(run.transactions_added, 2);
   assert.equal(run.accounts_synced, 1);
+  assert.equal(db.all("SELECT * FROM forecast_snapshots").length,0);
   assert.equal(seen.length, 3);
   fail = false;
   const healed = await sync.syncConnection(conn.id, { force: true });
   assert.equal(healed.status, "success");
   assert.equal(healed.transactionsAdded, 1);
   assert.equal(healed.accountsSynced, 2);
+  assert.equal(db.all("SELECT * FROM forecast_snapshots").length,1);
   assert.equal(db.get<{status:string}>("SELECT status FROM wish_items")!.status, "affordable");
   assert.ok(getConn().last_synced_at);
   assert.equal(getConn().last_error, null);
@@ -525,4 +527,37 @@ it("does not leave a lock behind if recording the run fails", async () => {
   await assert.rejects(sync.syncConnection(conn.id, { force: true }), /write failed/);
   assert.equal(db.all("SELECT * FROM sync_locks").length, 0);
   db.close();
+});
+
+it("records only complete, current balances and keeps a successful bank sync if storing the projection fails", async t=>{
+  const {db,sync,provider,conn,accounts,balances,tx}=setup();
+  t.after(()=>db.close());
+  let all=true;
+  Object.assign(provider,{
+    request:async(_method:string,path:string)=>{
+      if(path.startsWith("/sessions/"))return {accounts:all?accounts:accounts.slice(0,1)};
+      if(path.endsWith("/balances"))return {balances};
+      return {transactions:[tx(path.includes("/a/")?"debit-a":"debit-b")]};
+    }
+  });
+  const snapshots=()=>db.all("SELECT * FROM forecast_snapshots");
+  const warnings:string[]=[];
+  t.mock.method(console,"warn",(s:string)=>{warnings.push(s);});
+  db.run("CREATE TRIGGER stop_sample BEFORE INSERT ON forecast_snapshots BEGIN SELECT RAISE(ABORT,'no space'); END");
+  assert.equal((await sync.syncAll({force:true}))[0].status,"success");
+  assert.equal(warnings.filter(s=>s.includes("forecast")).length,1);
+  assert.equal(snapshots().length,0);
+  assert.equal(db.all("SELECT id FROM transactions").length,2);
+  assert.equal(db.get<{status:string}>("SELECT status FROM sync_runs ORDER BY id DESC LIMIT 1")!.status,"success");
+  db.run("DROP TRIGGER stop_sample");
+  all=false;
+  db.run("UPDATE accounts SET balance_updated_at='2025-01-01T10:00:00Z' WHERE external_id='b'");
+  assert.equal((await sync.syncConnection(conn.id,{force:true})).status,"success");
+  assert.equal(snapshots().length,0);
+  all=true;
+  assert.equal((await sync.syncAll({force:true}))[0].status,"success");
+  assert.equal(snapshots().length,1);
+  assert.equal((await sync.syncAll({force:true}))[0].status,"success");
+  assert.equal(snapshots().length,1);
+  assert.equal(db.all("SELECT id FROM transactions").length,2);
 });
