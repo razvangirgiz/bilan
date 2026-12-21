@@ -985,7 +985,17 @@ function detectClustersFromUnlinked(
         const gaps = uniqueByDate
           .slice(1)
           .map((t, idx) => calendarDaysBetween(uniqueByDate[idx].booking_date, t.booking_date));
-        const cadence = inferCadenceFromGaps(gaps);
+        let cadence = inferCadenceFromGaps(gaps);
+        // A partial bank history may contain older isolated charges before
+        // a stable run. Only use this fallback on one card at a fixed price.
+        if (!cadence && cl.txs.length === uniqueByDate.length &&
+            cl.txs.every(t => t.absAmount === latest.absAmount) && gaps.every(g => g >= 24)) {
+          const lastBreak = gaps.findLastIndex(g => g > 45);
+          const recent = gaps.slice(lastBreak + 1);
+          if (lastBreak >= 0 && recent.length >= 4 && inferCadenceFromGaps(recent) === "monthly") {
+            cadence = "monthly";
+          }
+        }
         if (!cadence) continue;
 
         // Exclude retail supermarkets/fuel/restaurants/housing rent from auto-detected subscriptions

@@ -852,6 +852,31 @@ describe("Subscription evidence and continuity across billing changes", () => {
     db.close();
   });
 
+  it("recognizes a stable monthly run after old gaps without reviving an irregular or interrupted series", () => {
+    const { db, pay, sync, list } = fixture();
+    const dates = ["2025-01-03", "2025-05-04", "2025-07-04", "2026-03-03", "2026-04-03",
+      "2026-05-03", "2026-06-03", "2026-07-03", "2026-08-03", "2026-09-10", "2026-10-10",
+      "2026-11-10", "2026-12-10"];
+    for (const date of dates) {
+      pay("Account Plan", date, 4);
+      pay("Frequent Shop", date, 4);
+      if (date < "2026-10-01" || date === "2026-12-10") pay("Interrupted", date, 4);
+    }
+    pay("Frequent Shop", "2026-07-15", 4);
+    db.run("UPDATE transactions SET category='Subscriptions & Software'");
+    sync();
+    const [plan] = list();
+    assert.equal(list().length, 1);
+    assert.equal(plan.merchantKey, "account plan");
+    assert.equal(plan.cadence, "monthly");
+    assert.equal(plan.status, "active");
+    assert.equal(plan.occurrences, dates.length);
+    assert.equal(plan.nextExpectedDate, "2027-01-10");
+    sync();
+    assert.deepEqual(list().map(s => s.id), [plan.id]);
+    db.close();
+  });
+
   it("recovers a known monthly subscription after a missed cycle and a 30% converted price change", () => {
     const { db, pay, sync, list } = fixture();
     for (const month of ["07", "08", "09"]) pay("Hetzner", "2026-" + month + "-08", 10);
