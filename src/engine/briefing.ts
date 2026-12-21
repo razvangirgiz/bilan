@@ -14,6 +14,7 @@ import { getSpendingPatterns } from "./patterns.js";
 import { listImportReviews } from "./statement-import.js";
 import { getUpcomingCharges, listSubscriptions } from "./subscriptions.js";
 import { evaluateWishlist } from "./wishlist.js";
+import { countUncategorized } from "./uncategorized.js";
 
 export interface WeeklyBriefingPayload {
   id?: string;
@@ -160,18 +161,7 @@ export function buildWeeklyBriefingPayload(
     asOfDate,
   });
 
-  const scopeClause = scope.sql ? ` AND ${scope.sql}` : "";
-  const uncategorizedCount =
-    db.get<{ cnt: number }>(
-      `SELECT COUNT(DISTINCT t.transaction_id) AS cnt
-       FROM v_transaction_lines t
-       JOIN accounts a ON a.id = t.account_id
-       JOIN entities e ON e.id = a.entity_id
-       WHERE a.hidden = 0
-         AND t.category IS NULL AND t.amount <> 0
-         AND t.is_internal_transfer = 0${scopeClause}`,
-      scope.params
-    )?.cnt ?? 0;
+  const uncategorizedCount = countUncategorized(db, options.entity);
 
   return {
     securityNotice: UNTRUSTED_BANK_DATA_WARNING,

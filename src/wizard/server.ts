@@ -45,6 +45,7 @@ import {
 import { formatReportMarkdown, formatTransactionsCsv } from "../engine/export.js";
 import { listUnmarkedTransfers, markTransaction } from "../engine/marking.js";
 import { getSpendingPatterns } from "../engine/patterns.js";
+import { countUncategorized } from "../engine/uncategorized.js";
 import {
   applyRules,
   createRule,
@@ -477,11 +478,7 @@ export class SetupWizardServer {
         `SELECT COUNT(*) AS cnt FROM transactions t
          JOIN accounts a ON a.id = t.account_id WHERE a.hidden = 0`
       ),
-      uncategorized: count(
-        `SELECT COUNT(DISTINCT t.transaction_id) AS cnt FROM v_transaction_lines t
-         JOIN accounts a ON a.id = t.account_id
-         WHERE a.hidden = 0 AND t.category IS NULL AND t.is_internal_transfer = 0`
-      ),
+      uncategorized: countUncategorized(this.db),
     };
   }
 
@@ -1717,15 +1714,8 @@ export class SetupWizardServer {
     const clients = detectMcpClients();
     const launchSpec = resolveServerLaunchSpec(this.config.homeDir);
     const autosync = this.buildAutoSyncPayload(8);
-    const globalUncategorizedCount =
-      this.db.get<{ cnt: number }>(
-        `SELECT COUNT(DISTINCT t.transaction_id) AS cnt
-         FROM v_transaction_lines t
-         JOIN accounts a ON a.id = t.account_id
-         WHERE a.hidden = 0
-           AND t.category IS NULL
-           AND t.is_internal_transfer = 0`
-      )?.cnt ?? 0;
+    const globalUncategorizedCount = overview.entityScope.filter === "all"
+      ? overview.uncategorizedCount : countUncategorized(this.db);
 
     sendJson(res, 200, {
       config: {

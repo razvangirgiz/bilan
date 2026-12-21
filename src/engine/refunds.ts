@@ -90,8 +90,6 @@ interface GroupedDebit {
   transactionId: string;
   entityId: string;
   bookingDate: string;
-  merchantKey: string | null;
-  isPersonTransfer: number;
   totalRemainingBase: number;
   lines: Array<{
     splitId: number | null;
@@ -170,8 +168,11 @@ export function computeRefundAttribution(
 
   // Group split debit lines by parent transaction_id so split refunds prorate accurately
   const debitsById = new Map<string, GroupedDebit>();
-  const debits: GroupedDebit[] = [];
+  // The review queue can cover years of history. Only inspect candidate
+  // purchases from this merchant, preserving the existing tie-break order.
+  const debitsByMerchant = new Map<string, GroupedDebit[]>();
   for (const r of debitRows) {
+    if (!r.merchant_key || r.is_person_transfer) continue;
     const absBase = Math.abs(r.amount_base);
     if (absBase <= 0) continue;
     let grp = debitsById.get(r.transaction_id);
@@ -180,13 +181,13 @@ export function computeRefundAttribution(
         transactionId: r.transaction_id,
         entityId: r.entity_id,
         bookingDate: r.booking_date,
-        merchantKey: r.merchant_key,
-        isPersonTransfer: r.is_person_transfer,
         totalRemainingBase: 0,
         lines: [],
       };
       debitsById.set(r.transaction_id, grp);
-      debits.push(grp);
+      const purchases = debitsByMerchant.get(r.merchant_key) ?? [];
+      purchases.push(grp);
+      debitsByMerchant.set(r.merchant_key, purchases);
     }
     grp.totalRemainingBase = Number((grp.totalRemainingBase + absBase).toFixed(2));
     grp.lines.push({
@@ -229,9 +230,9 @@ export function computeRefundAttribution(
     let matchedDebit: GroupedDebit | null = null;
     if (!isExplicitNonRefund && c.merchant_key && c.is_person_transfer === 0) {
       let bestScore = Number.POSITIVE_INFINITY;
-      for (const d of debits) {
+      for (const d of debitsByMerchant.get(c.merchant_key) ?? []) {
         if (d.entityId !== c.entity_id) continue;
-        if (d.merchantKey !== c.merchant_key) continue;
+        if (d.bookingDate > c.booking_date) break;
         const dayDiff = calendarDaysBetween(d.bookingDate, c.booking_date);
         if (dayDiff < 0 || dayDiff > lookbackDays) continue;
         if (d.totalRemainingBase <= 0.01) continue;

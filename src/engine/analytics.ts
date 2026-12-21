@@ -25,6 +25,7 @@ import { getSplitsForTransactions } from "./marking.js";
 import { normalizeMerchant, verificationDisplay } from "./merchants.js";
 import { computeRefundAttribution } from "./refunds.js";
 import { detectRecurringReadOnlyFallback } from "./subscriptions.js";
+import { countUncategorized, reviewRefundIds, UNCATEGORIZED_LINE } from "./uncategorized.js";
 
 export interface TransactionFilter {
   dateFrom?: string;
@@ -440,17 +441,7 @@ export function getOverview(
     }
   }
 
-  const uncategorizedCount =
-    db.get<{ cnt: number }>(
-      `SELECT COUNT(DISTINCT t.transaction_id) AS cnt
-       FROM v_transaction_lines t
-       JOIN accounts a ON a.id = t.account_id
-       JOIN entities e ON e.id = a.entity_id
-       WHERE a.hidden = 0
-         AND t.category IS NULL AND t.amount <> 0
-         AND t.is_internal_transfer = 0${scopeClause}`,
-      scope.params
-    )?.cnt ?? 0;
+  const uncategorizedCount = countUncategorized(db, options.entity);
 
   const unmarkedTransfersCount =
     db.get<{ cnt: number }>(
@@ -508,6 +499,7 @@ export function getOverview(
     hiddenAccounts,
     budgets,
     alerts,
+    uncategorizedCount,
     unmarkedTransfersCount,
     weeklyBriefingDue: briefingStatus.due,
     briefingUri: briefingStatus.briefingUri,
@@ -525,6 +517,7 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
   const conditions: string[] = [];
   const params: SQLInputValue[] = [];
   const scope = buildEntityScope(db, filter.entity);
+  const refundIds = filter.direction === "debit" ? "[]" : reviewRefundIds(db, filter);
 
   // Exclude hidden accounts when forceExcludeHidden is set (remote tokens), or by default unless accountId/includeHidden
   if (filter.forceExcludeHidden || (!filter.accountId && !filter.includeHidden)) {
@@ -565,8 +558,11 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
   }
   if (filter.onlyUncategorized) {
     conditions.push(
-      `t.category IS NULL AND t.amount <> 0 AND t.is_internal_transfer = 0 AND t.is_person_transfer = 0 AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)`
+      `t.category IS NULL AND t.amount <> 0 AND t.is_internal_transfer = 0 AND t.is_person_transfer = 0
+       AND NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.transaction_id = t.id)
+       AND t.id NOT IN (SELECT value FROM json_each(?))`
     );
+    params.push(refundIds);
   }
   if (filter.tag) {
     conditions.push(
@@ -634,7 +630,8 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
     lineParams.push(filter.category.trim());
   }
   if (filter.onlyUncategorized) {
-    lineConds.push(`t.category IS NULL AND t.amount <> 0 AND t.is_internal_transfer = 0`);
+    lineConds.push(UNCATEGORIZED_LINE);
+    lineParams.push(refundIds);
   }
   if (filter.tag) {
     lineConds.push(
@@ -680,12 +677,12 @@ export function queryTransactions(db: BankDatabase, filter: TransactionFilter = 
        COALESCE(SUM(t.amount_base), 0) AS sum_base,
        COALESCE(SUM(CASE WHEN t.amount > 0 AND t.is_internal_transfer = 0 AND t.is_non_cashflow_inflow = 0 THEN t.amount_base ELSE 0 END), 0) AS inflow_base,
        COALESCE(SUM(CASE WHEN t.amount < 0 AND t.is_internal_transfer = 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS outflow_base,
-       COUNT(DISTINCT CASE WHEN t.category IS NULL AND t.amount <> 0 AND t.is_internal_transfer = 0 THEN t.transaction_id END) AS uncategorized_count
+       COUNT(DISTINCT CASE WHEN ${UNCATEGORIZED_LINE} THEN t.transaction_id END) AS uncategorized_count
      FROM v_transaction_lines t
      JOIN accounts a ON a.id = t.account_id
      JOIN entities e ON e.id = a.entity_id
      ${lineWhere}`,
-    lineParams
+    [refundIds, ...lineParams]
   );
 
   const rows = db.all<
@@ -1127,6 +1124,7 @@ export function getEntityPeriodBreakdown(
 ) {
   const scope = buildEntityScope(db, options.entity);
   const scopeClause = scope.sql ? ` AND ${scope.sql}` : "";
+  const refunds = computeRefundAttribution(db, options);
 
   const rows = db.all<{
     entity_id: string;
@@ -1150,7 +1148,7 @@ export function getEntityPeriodBreakdown(
        COALESCE(SUM(CASE WHEN t.amount > 0 AND t.is_non_cashflow_inflow = 0 THEN t.amount_base ELSE 0 END), 0) AS income,
        COALESCE(SUM(CASE WHEN t.amount < 0 THEN ABS(t.amount_base) ELSE 0 END), 0) AS expenses,
        COUNT(DISTINCT t.transaction_id) AS tx_count,
-       COUNT(DISTINCT CASE WHEN t.transaction_id IS NOT NULL AND t.category IS NULL AND t.amount <> 0 THEN t.transaction_id END) AS uncategorized_count
+       COUNT(DISTINCT CASE WHEN ${UNCATEGORIZED_LINE} THEN t.transaction_id END) AS uncategorized_count
      FROM entities e
      LEFT JOIN accounts a ON a.entity_id = e.id AND a.hidden = 0
      LEFT JOIN v_transaction_lines t
@@ -1162,14 +1160,8 @@ export function getEntityPeriodBreakdown(
      WHERE 1=1${scopeClause}
      GROUP BY e.id
      ORDER BY e.is_default DESC, e.name ASC`,
-    [options.dateFrom, options.dateTo, ...scope.params]
+    [JSON.stringify([...refunds.refundTransactionIds]), options.dateFrom, options.dateTo, ...scope.params]
   );
-
-  const refunds = computeRefundAttribution(db, {
-    dateFrom: options.dateFrom,
-    dateTo: options.dateTo,
-    entity: options.entity,
-  });
 
   return rows.map((r) => {
     const incExcl = refunds.incomeExcludedByEntity.get(r.entity_id) ?? 0;

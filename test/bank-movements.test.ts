@@ -5,7 +5,7 @@ import { BankDatabase, type TransactionRow } from "../src/db/database.js";
 import { normalizeMerchant, isAtmWithdrawal, isLikelyPersonTransfer } from "../src/engine/merchants.js";
 import { applyRules, createRule, listRules, ruleMatchesTransaction, seedStarterRulesIfEmpty } from "../src/engine/rules.js";
 import { detectInternalTransfers } from "../src/engine/transfers.js";
-import { getMoneyFlowReport, getOverview, queryTransactions } from "../src/engine/analytics.js";
+import { getEntityPeriodBreakdown, getMoneyFlowReport, getOverview, queryTransactions } from "../src/engine/analytics.js";
 import { getSurvivalView } from "../src/engine/survival.js";
 import { listUnmarkedTransfers, markTransaction } from "../src/engine/marking.js";
 import { buildWeeklyBriefingPayload } from "../src/engine/briefing.js";
@@ -219,6 +219,63 @@ it("leaves zero checks in history under the service, outside queues and counts",
   assert.deepEqual(queue.transactions.map(t=>t.id),["real"]);
   assert.equal(buildWeeklyBriefingPayload(db,null,"GBP", {asOfDate:"2026-11-12"})
     .sections.actionItems.uncategorizedTransactionsCount,1);
+  db.close();
+});
+
+it("removes matched refunds from every review count before pagination, keeping raw history and unmatched credits",()=>{
+  const {db,tx,get}=fixture();
+  const fx = new FxRateService(db,false);
+  tx("purchase","revo",-90,"Google *YouTubePremium","Purchase","2026-10-30");
+  markTransaction(db,{transactionId:"purchase",splits:[
+    {category:"Subscriptions & Software",amount:60},{category:"Education",amount:30}
+  ]});
+  tx("refund","revo",60,"John Doe","Refund from Google *youtubepremium","2026-11-03");
+  tx("oversize","revo",60,"John Doe","Refund from Google *youtubepremium","2026-11-04");
+  tx("unrelated","main",20,"Unknown","Reimbursement","2026-11-02");
+  tx("check","revo",0,"John Doe","Card verification","2026-11-01");
+  const range={entity:"personal",dateFrom:"2026-11-01",dateTo:"2026-11-30"};
+  assert.deepEqual([...computeRefundAttribution(db,range).refundTransactionIds],["refund"]);
+  const before=db.get("SELECT total_changes() AS cnt");
+  const queue=queryTransactions(db,{...range,onlyUncategorized:true,limit:1,offset:1});
+  assert.equal(queue.totalMatches,2);
+  assert.equal(queue.uncategorizedCount,2);
+  assert.deepEqual(queue.transactions.map(t=>t.id),["unrelated"]);
+  const history=queryTransactions(db,range);
+  assert.equal(history.totalMatches,4);
+  assert.equal(history.uncategorizedCount,2);
+  assert.ok(history.transactions.some(t=>t.id==="refund"));
+  assert.equal(get("refund").category,null);
+  assert.equal(getEntityPeriodBreakdown(db,range)[0].uncategorizedCount,2);
+  const brief=buildWeeklyBriefingPayload(db,fx,"RON",{entity:"personal",asOfDate:"2026-11-15"});
+  assert.equal(brief.sections.actionItems.uncategorizedTransactionsCount,2);
+  assert.ok(getOverview(db,fx,"RON").alerts.some(a=>a.message.startsWith("2 transaction(s) are uncategorized")));
+  assert.deepEqual(db.get("SELECT total_changes() AS cnt"),before);
+  db.run("UPDATE transactions SET is_internal_transfer=1 WHERE id='purchase'");
+  assert.equal(queryTransactions(db,{...range,onlyUncategorized:true}).totalMatches,3);
+  db.close();
+});
+
+it("never hides a credit on the strength of a pending, hidden, personal or cross-entity debit",()=>{
+  const {db,tx}=fixture();
+  tx("credit","revo",30,"Zara","Refund","2026-11-12");
+  tx("original","p",-30,"Zara","POS","2026-11-11");
+  db.run("UPDATE transactions SET category='Shopping' WHERE id='original'");
+  const isRefund=()=>computeRefundAttribution(db,{dateFrom:"2026-11-01",dateTo:"2026-11-30"}).refundTransactionIds.has("credit");
+  db.run("UPDATE transactions SET is_person_transfer=1 WHERE id='original'");
+  assert.equal(isRefund(),false);
+  db.run("UPDATE transactions SET is_person_transfer=0 WHERE id='original'");
+  const count=()=>queryTransactions(db,{entity:"personal",onlyUncategorized:true,direction:"credit"}).totalMatches;
+  assert.equal(count(),0);
+  db.run("UPDATE transactions SET status='pending' WHERE id='original'");
+  assert.equal(count(),1);
+  db.run("UPDATE transactions SET status='booked',is_person_transfer=1 WHERE id='original'");
+  assert.equal(count(),1);
+  db.run("UPDATE transactions SET is_person_transfer=0 WHERE id='original'");
+  db.run("UPDATE accounts SET hidden=1 WHERE id='p'");
+  assert.equal(count(),1);
+  db.run("INSERT INTO entities(id,name,kind,created_at,updated_at) VALUES('co','Company','business','','')");
+  db.run("UPDATE accounts SET hidden=0,entity_id='co' WHERE id='p'");
+  assert.equal(count(),1);
   db.close();
 });
 
