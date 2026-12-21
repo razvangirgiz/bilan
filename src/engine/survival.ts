@@ -178,6 +178,10 @@ export function computeAvailableBalances(
   liquidAvailableBase: number;
   savingsBase: number;
   totalWithSavingsBase: number;
+  cardDebtBase: number | null;
+  overdraftBase: number | null;
+  netLiquidAfterCardsBase: number | null;
+  netLiquidAfterCardsAndOverdraftsBase: number | null;
 } {
   const scope = buildEntityScope(db, entity);
   const scopeClause = scope.sql ? ` AND ${scope.sql}` : "";
@@ -191,20 +195,32 @@ export function computeAvailableBalances(
 
   let liquid = 0;
   let savings = 0;
+  let cards: number | null = 0;
+  let overdrafts: number | null = 0;
+  const convert = (amount: number, currency: string) => fx
+    ? fx.tryConvert(amount, currency, baseCurrency).amount
+    : currency.toUpperCase() === baseCurrency.toUpperCase() ? amount : null;
 
   for (const acc of accounts) {
-    const nativeBal = acc.available_balance ?? acc.balance;
+    const creditLine = acc.account_type === "card" || acc.account_type === "checking";
+    // Available credit can remain positive even with a negative ledger
+    // balance. Principal is a liability, not a second monthly repayment.
+    if (creditLine && acc.balance < 0) {
+      const owed = convert(-acc.balance, acc.currency);
+      if (acc.account_type === "card") {
+        cards = cards === null || owed === null ? null : cards + owed;
+      } else {
+        overdrafts = overdrafts === null || owed === null ? null : overdrafts + owed;
+      }
+      continue;
+    }
+    const available = acc.available_balance ?? acc.balance;
+    const nativeBal = creditLine ? Math.min(available, acc.balance) : available;
     if (!Number.isFinite(nativeBal) || nativeBal <= 0) continue;
 
-    const conv = fx
-      ? fx.tryConvert(nativeBal, acc.currency, baseCurrency).amount
-      : acc.currency.toUpperCase() === baseCurrency.toUpperCase()
-        ? nativeBal
-        : null;
-    const baseBal = conv ?? 0;
+    const baseBal = convert(nativeBal, acc.currency) ?? 0;
 
     const isExplicitLiquid = acc.include_in_available_cash === 1;
-    const isExplicitExcluded = acc.include_in_available_cash === 0;
     const isDefaultLiquid =
       acc.include_in_available_cash === null &&
       (acc.account_type === "checking" ||
@@ -213,9 +229,7 @@ export function computeAvailableBalances(
 
     if (isExplicitLiquid || isDefaultLiquid) {
       liquid += baseBal;
-    } else if (acc.account_type === "savings" && !isExplicitExcluded) {
-      savings += baseBal;
-    } else if (acc.account_type === "savings" && isExplicitExcluded) {
+    } else if (acc.account_type === "savings") {
       // Excluded from liquid cash explicitly, still counts in savings reserve
       savings += baseBal;
     }
@@ -225,6 +239,11 @@ export function computeAvailableBalances(
     liquidAvailableBase: round2(liquid),
     savingsBase: round2(savings),
     totalWithSavingsBase: round2(liquid + savings),
+    cardDebtBase: cards === null ? null : round2(cards),
+    overdraftBase: overdrafts === null ? null : round2(overdrafts),
+    netLiquidAfterCardsBase: cards === null ? null : round2(liquid - cards),
+    netLiquidAfterCardsAndOverdraftsBase: cards === null || overdrafts === null
+      ? null : round2(liquid - cards - overdrafts),
   };
 }
 
@@ -467,11 +486,7 @@ export function getSurvivalView(
     entityScope: scope.label,
     asOfDate,
     setupIncomplete,
-    availableMoney: {
-      liquidAvailableBase: balances.liquidAvailableBase,
-      savingsBase: balances.savingsBase,
-      totalWithSavingsBase: balances.totalWithSavingsBase,
-    },
+    availableMoney: balances,
     monthlyCosts: {
       bareMinimumMonthlyBase,
       importantMonthlyBase,

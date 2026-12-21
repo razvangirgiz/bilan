@@ -299,7 +299,11 @@ export function getOverview(
     };
   });
 
-  const absNetWorth = Math.abs(netWorthBase);
+  // Net shares are misleading when liabilities offset assets, even if a
+  // single bank or role nets the two signs into a positive balance.
+  const hasLiabilities = accounts.some(acc => acc.include_in_net_worth && acc.balance < 0);
+  const sharePct = (value: number) => hasLiabilities ? null
+    : netWorthBase > 0 ? Number(((value / netWorthBase) * 100).toFixed(1)) : 0;
   const byRole = Array.from(roleBuckets.values())
     .sort((a, b) => a.order - b.order)
     .map((r) => ({
@@ -307,7 +311,7 @@ export function getOverview(
       label: r.label,
       accountCount: r.accountCount,
       balanceBase: r.balanceBase,
-      sharePct: absNetWorth > 0 ? Number(((r.balanceBase / absNetWorth) * 100).toFixed(1)) : 0,
+      sharePct: sharePct(r.balanceBase),
     }));
 
   const byBank = Array.from(bankBuckets.values())
@@ -322,7 +326,7 @@ export function getOverview(
       emptyAccountCount: b.emptyAccountCount,
       currencies: Array.from(b.currencies).sort(),
       balanceBase: b.balanceBase,
-      sharePct: absNetWorth > 0 ? Number(((b.balanceBase / absNetWorth) * 100).toFixed(1)) : 0,
+      sharePct: sharePct(b.balanceBase),
       hasPrimary: b.hasPrimary,
       roleCounts: b.roleCounts,
     }));
@@ -1355,7 +1359,8 @@ export function getMoneyFlowReport(
     [dateFrom, dateTo, ...scope.params]
   );
 
-  // Monthly net allocation from checking -> pockets/savings/investments/loans
+  // Preserve the debit date and value for pairs. For manual/rule marks
+  // only the unpaired bucket leg establishes an allocation, never both ends.
   const monthlyAllocRows = db.all<{
     month: string;
     to_type: string;
@@ -1382,8 +1387,21 @@ export function getMoneyFlowReport(
        AND d.booking_date <= ?
        AND d.amount_base IS NOT NULL${scopeClause}
      GROUP BY substr(d.booking_date, 1, 7), ac.account_type, ad.account_type
+     UNION ALL
+     SELECT substr(t.booking_date, 1, 7) AS month,
+            CASE WHEN t.amount > 0 THEN a.account_type ELSE 'checking' END AS to_type,
+            CASE WHEN t.amount < 0 THEN a.account_type ELSE 'checking' END AS from_type,
+            SUM(ABS(t.amount_base)) AS amount_base
+     FROM transactions t
+     JOIN accounts a ON a.id = t.account_id
+     JOIN entities e ON e.id = a.entity_id
+     WHERE a.hidden = 0 AND a.account_type IN ('pocket','savings','investment','loan')
+       AND t.is_internal_transfer = 1 AND t.transfer_pair_id IS NULL
+       AND t.source != 'cash_opening' AND t.amount <> 0 AND t.amount_base IS NOT NULL
+       AND t.booking_date >= ? AND t.booking_date <= ?${scopeClause}
+     GROUP BY substr(t.booking_date, 1, 7), a.account_type, t.amount > 0
      ORDER BY month ASC`,
-    [dateFrom, dateTo, ...scope.params]
+    [dateFrom, dateTo, ...scope.params, dateFrom, dateTo, ...scope.params]
   );
 
   const allocByMonth = new Map<

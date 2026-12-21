@@ -5096,6 +5096,7 @@ export function renderWizardHtml(params: {
               <div class="ledger-lbl">Debts / mo</div>
               <div class="kpi-val-lg" id="plKpiDebts">0.00</div>
               <div class="kpi-trend" id="plKpiDebtsTotal"></div>
+              <div class="kpi-trend" id="plBankDebt" hidden></div>
             </div>
             <div>
               <div class="ledger-lbl">Bare minimum / mo</div>
@@ -6565,7 +6566,8 @@ export function renderWizardHtml(params: {
         roleSec.classList.remove("hidden");
         roleSec.innerHTML = roleRows.map((r) =>
           '<button type="button" class="role-chip" data-jump-role="' + escapeHtml(r.role) + '">' +
-            '<span class="role-chip-top"><span>' + escapeHtml(r.label) + '</span><span class="mono">' + r.sharePct + '%</span></span>' +
+            '<span class="role-chip-top"><span>' + escapeHtml(r.label) + '</span>' +
+              (r.sharePct == null ? '' : '<span class="mono">' + r.sharePct + '%</span>') + '</span>' +
             '<span class="role-chip-val">' + fmtNumSafe(r.balanceBase, base) + '</span>' +
             '<span class="role-chip-meta">' + r.accountCount + (r.accountCount === 1 ? ' account' : ' accounts') + '</span>' +
           '</button>'
@@ -9482,7 +9484,15 @@ export function renderWizardHtml(params: {
         $("plKpiSubs").textContent = fmt(subsData.totals?.totalMonthlyBase || 0);
         $("plKpiSubsSplit").textContent = "Personal " + fmt(subsData.totals?.personal?.monthlyBase || 0) + " · Business " + fmt(subsData.totals?.business?.monthlyBase || 0);
         $("plKpiDebts").textContent = fmt(debtsData.totalMonthlyRepaymentsIncrementalBase || 0);
-        $("plKpiDebtsTotal").textContent = "Owed: " + fmt(debtsData.totalOwedBase || 0);
+        $("plKpiDebtsTotal").textContent = "Tracked debt " + fmt(debtsData.totalOwedBase || 0);
+        const money = survData.availableMoney;
+        const bankDebt = $("plBankDebt");
+        bankDebt.hidden = !money || (money.cardDebtBase === 0 && money.overdraftBase === 0);
+        if (!bankDebt.hidden) {
+          bankDebt.textContent = money.netLiquidAfterCardsAndOverdraftsBase == null
+            ? "Missing exchange rate for bank debt"
+            : "Cash after cards and overdrafts " + fmt(money.netLiquidAfterCardsAndOverdraftsBase);
+        }
         $("plKpiSurvival").textContent = survData.monthlyCosts?.bareMinimumMonthlyBase > 0 ? fmt(survData.monthlyCosts.bareMinimumMonthlyBase) : "Setup needed";
         $("plKpiRunway").textContent = survData.runway?.runwayMonthsAtMinimum != null
           ? survData.runway.runwayMonthsAtMinimum + " mo liquid · " + (survData.runway.runwayMonthsAtMinimumWithSavings ?? "-") + " mo w/ savings"

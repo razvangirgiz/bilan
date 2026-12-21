@@ -8,6 +8,7 @@ import { reconcileEmailEvidence, type EmailEvidence } from "../src/engine/email-
 import { BankDatabase } from "../src/db/database.js";
 import { listFinancialAlerts } from "../src/engine/alerts.js";
 import { detectRecurringExpenses } from "../src/engine/analytics.js";
+import { getSurvivalView } from "../src/engine/survival.js";
 import { createEntity, deleteEntity } from "../src/engine/entities.js";
 import { normalizeMerchant } from "../src/engine/merchants.js";
 import {
@@ -838,6 +839,8 @@ describe("Subscription evidence and continuity across billing changes", () => {
     assert.equal(plan.currency,"RON");
     assert.equal(plan.amountNative,66);
     assert.equal(plan.nextExpectedDate,"2027-01-08");
+    const view=getSurvivalView(db,new FxRateService(db,false),"RON",{asOfDate:"2026-12-20"});
+    assert.equal(view.monthlyCosts.currentMonthlySpendBase,66);
     assert.equal(listFinancialAlerts(db,{kind:"price_increase"}).length,0);
     assert.equal(listFinancialAlerts(db,{kind:"duplicate_service"}).length,0);
     db.close();

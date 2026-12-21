@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BankDatabase, type TransactionRow } from "../src/db/database.js";
 import { normalizeMerchant, isAtmWithdrawal, isLikelyPersonTransfer } from "../src/engine/merchants.js";
-import { applyRules, listRules, ruleMatchesTransaction, seedStarterRulesIfEmpty } from "../src/engine/rules.js";
+import { applyRules, createRule, listRules, ruleMatchesTransaction, seedStarterRulesIfEmpty } from "../src/engine/rules.js";
 import { detectInternalTransfers } from "../src/engine/transfers.js";
-import { queryTransactions } from "../src/engine/analytics.js";
-import { listUnmarkedTransfers } from "../src/engine/marking.js";
+import { getMoneyFlowReport, getOverview, queryTransactions } from "../src/engine/analytics.js";
+import { getSurvivalView } from "../src/engine/survival.js";
+import { listUnmarkedTransfers, markTransaction } from "../src/engine/marking.js";
 import { buildWeeklyBriefingPayload } from "../src/engine/briefing.js";
 import { refreshSubscriptions } from "../src/engine/subscriptions.js";
 import { saveParty } from "../src/engine/destinations.js";
@@ -227,5 +228,70 @@ it("does not mistake generic payment descriptions for names on unrelated bank tr
   tx("c","revo",80,"Faster Payment","Faster Payment");
   db.run("UPDATE transactions SET currency='GBP' WHERE id='c'");
   assert.equal(detectInternalTransfers(db).pairsMatched,0);
+  db.close();
+});
+
+it("includes manual and rule bucket allocations once alongside automatic pairs",()=>{
+  const {db,tx} = fixture();
+  const fx = new FxRateService(db,false);
+  db.db.exec(`
+    INSERT INTO entities(id,name,kind,created_at,updated_at) VALUES('co','Company','business','','');
+    INSERT INTO accounts(id,connection_id,entity_id,external_id,bank_name,alias,account_type,currency,created_at,updated_at)
+      VALUES('fund','r','personal','f','Test','Fund','investment','RON','',''),
+            ('loan','r','personal','l','Test','Loan','loan','RON','',''),
+            ('co','r','co','co','Test','Company','pocket','RON','',''),
+            ('hidden','r','personal','h','Test','Hidden','pocket','RON','','');
+    UPDATE accounts SET hidden=1 WHERE id='hidden';
+  `);
+  tx("paired-out","revo",-100,"To RON","To RON");
+  tx("paired-in","p",100,"To RON","To RON");
+  assert.equal(detectInternalTransfers(db).pairsMatched,1);
+  for(const [id,account,amount] of [
+    ["save","s",600],["hub","revo",-600],["invest","fund",40],["repay","loan",60],
+    ["outside","co",1000],["hidden","hidden",2000]
+  ] as const) {
+    tx(id,account,amount,"Transfer","User choice");
+    markTransaction(db,{transactionId:id,isInternalTransfer:true});
+  }
+  tx("return","s",-600,"Return","Release savings");
+  createRule(db,{name:"Savings release",matchDescription:"Release savings",setInternalTransfer:true});
+  assert.equal(applyRules(db).matched,1);
+  tx("oct","p",70,"Transfer","User choice","2026-10-10");
+  markTransaction(db,{transactionId:"oct",isInternalTransfer:true});
+  const report=getMoneyFlowReport(db,fx,"RON",{entity:"personal",dateFrom:"2026-11-01",dateTo:"2026-11-30"});
+  const savings=report.buckets.find(b=>b.id==="s")!;
+  assert.deepEqual([savings.fundedFromHubBase,savings.returnedToHubBase],[600,600]);
+  assert.deepEqual(report.monthlyAllocations,[{month:"2026-11",toPocketsBase:100,toSavingsBase:600,
+    toInvestmentsBase:40,toLoansBase:60,returnedToCheckingBase:600,netParkedBase:200}]);
+  assert.equal(report.corridors.length,1);
+  assert.equal(report.deduplication.pairedMovements,1);
+  db.close();
+});
+
+it("shows booked card debt and overdrafts without treating unused credit as cash or a monthly bill",()=>{
+  const {db} = fixture();
+  const fx = new FxRateService(db,false);
+  db.db.exec(`
+    UPDATE accounts SET currency='GBP';
+    UPDATE accounts SET balance=80 WHERE id='main';
+    UPDATE accounts SET balance=-2800,available_balance=3200 WHERE id='flex';
+    UPDATE accounts SET balance=-20,available_balance=980 WHERE id='revo';
+    UPDATE accounts SET balance=500 WHERE id='s';
+  `);
+  const survival=()=>getSurvivalView(db,fx,"GBP");
+  const view=survival();
+  assert.deepEqual(view.availableMoney,{liquidAvailableBase:80,savingsBase:500,totalWithSavingsBase:580,
+    cardDebtBase:2800,overdraftBase:20,netLiquidAfterCardsBase:-2720,netLiquidAfterCardsAndOverdraftsBase:-2740});
+  assert.equal(view.monthlyCosts.currentMonthlySpendBase,0);
+  const overview=()=>getOverview(db,fx,"GBP");
+  assert.equal(overview().netWorthBase,-2240);
+  assert.ok(overview().byBank.every(row=>row.sharePct===null));
+  assert.ok(overview().byRole.every(row=>row.sharePct===null));
+  db.run("UPDATE accounts SET balance=3000 WHERE id='main'");
+  assert.ok(overview().byRole.every(row=>row.sharePct===null));
+  db.run("UPDATE accounts SET hidden=1 WHERE id IN ('flex','revo')");
+  assert.equal(overview().byRole.find(r=>r.role==="checking")?.sharePct,85.7);
+  assert.deepEqual(survival().availableMoney,{liquidAvailableBase:3000,savingsBase:500,totalWithSavingsBase:3500,
+    cardDebtBase:0,overdraftBase:0,netLiquidAfterCardsBase:3000,netLiquidAfterCardsAndOverdraftsBase:3000});
   db.close();
 });
