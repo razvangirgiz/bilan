@@ -7,7 +7,7 @@ import {
   getIsoWeekStart,
   isValidIsoDate,
 } from "../utils/dates.js";
-import { listFinancialAlerts } from "./alerts.js";
+import { financialAlertPage } from "./alerts.js";
 import { buildEntityScope } from "./entities.js";
 import { listUnmarkedTransfers } from "./marking.js";
 import { getSpendingPatterns } from "./patterns.js";
@@ -47,6 +47,7 @@ export interface WeeklyBriefingPayload {
       windowStart: string;
       windowEnd: string;
       chargeCount: number;
+      pendingConfirmationCount: number;
       totalExpectedBase: number;
       charges: ReturnType<typeof getUpcomingCharges>["charges"];
     };
@@ -86,6 +87,7 @@ export interface WeeklyBriefingPayload {
       unmarkedTransfersCount: number;
       pendingImportReviewsCount: number;
       pendingYearlyConfirmationsCount: number;
+      pendingSubscriptionConfirmationsCount: number;
       uncategorizedTransactionsCount: number;
       openAlerts: Array<{
         id: string;
@@ -138,10 +140,10 @@ export function buildWeeklyBriefingPayload(
   });
 
   // 4. Action items: open alerts, unmarked P2P transfers, pending import reviews, pending yearly subs, uncategorized txs
-  const openAlerts = listFinancialAlerts(db, {
+  const openAlerts = financialAlertPage(db, {
     entity: options.entity,
     status: "open",
-    limit: 25,
+    limit: 10,
   });
   const unmarkedTransfers = listUnmarkedTransfers(db, {
     entity: options.entity,
@@ -150,7 +152,7 @@ export function buildWeeklyBriefingPayload(
   const pendingImports = listImportReviews(db, {
     entity: options.entity,
     status: "pending",
-    limit: 50,
+    limit: 1,
   });
   const pendingSubs = listSubscriptions(db, fx, baseCurrency, {
     entity: options.entity,
@@ -202,6 +204,9 @@ export function buildWeeklyBriefingPayload(
         windowStart: upcoming7.windowStart,
         windowEnd: upcoming7.windowEnd,
         chargeCount: upcoming7.chargeCount,
+        pendingConfirmationCount: pendingSubs.subscriptions.filter(s =>
+          s.nextExpectedDate && s.nextExpectedDate >= upcoming7.windowStart && s.nextExpectedDate <= upcoming7.windowEnd
+        ).length,
         totalExpectedBase: upcoming7.totalExpectedBase,
         charges: upcoming7.charges,
       },
@@ -241,12 +246,13 @@ export function buildWeeklyBriefingPayload(
           })),
       },
       actionItems: {
-        openAlertsCount: openAlerts.length,
+        openAlertsCount: openAlerts.total,
         unmarkedTransfersCount: unmarkedTransfers.totalUnmarked,
-        pendingImportReviewsCount: pendingImports.count,
-        pendingYearlyConfirmationsCount: pendingSubs.count,
+        pendingImportReviewsCount: pendingImports.total,
+        pendingYearlyConfirmationsCount: pendingSubs.subscriptions.filter(s => s.cadence === "yearly").length,
+        pendingSubscriptionConfirmationsCount: pendingSubs.count,
         uncategorizedTransactionsCount: uncategorizedCount,
-        openAlerts: openAlerts.slice(0, 10).map((a) => ({
+        openAlerts: openAlerts.alerts.map((a) => ({
           id: a.id,
           kind: a.kind,
           severity: a.severity,

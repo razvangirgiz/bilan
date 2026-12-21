@@ -1034,6 +1034,7 @@ export function listImportReviews(
 
   const rows = db.all<
     ImportReviewRow & {
+      total: number;
       account_alias: string;
       entity_id: string;
       entity_name: string;
@@ -1044,7 +1045,7 @@ export function listImportReviews(
       cand_source: string | null;
     }
   >(
-    `SELECT q.*, a.alias AS account_alias, a.entity_id, e.name AS entity_name,
+    `SELECT q.*, COUNT(*) OVER () AS total, a.alias AS account_alias, a.entity_id, e.name AS entity_name,
             t.booking_date AS cand_date, t.amount AS cand_amount,
             t.merchant_name AS cand_merchant, t.description AS cand_desc, t.source AS cand_source
      FROM import_review_queue q
@@ -1060,6 +1061,7 @@ export function listImportReviews(
   return {
     securityNotice: UNTRUSTED_BANK_DATA_WARNING,
     count: rows.length,
+    total: rows[0]?.total ?? 0,
     items: rows.map((r) => ({
       id: r.id,
       importId: r.import_id,

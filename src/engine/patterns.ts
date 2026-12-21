@@ -1,4 +1,4 @@
-import type { SQLInputValue } from "node:sqlite";
+import { transferNameKey } from "./merchants.js";
 import type { BankDatabase } from "../db/database.js";
 import type { FxRateService } from "../fx/rates.js";
 import { redactSensitivePatterns, UNTRUSTED_BANK_DATA_WARNING } from "../security/sanitize.js";
@@ -133,6 +133,8 @@ export interface SpendingPatternsReport {
 
 interface LineRecord {
   transaction_id: string;
+  account_id: string;
+  is_person_transfer: number;
   entity_id: string;
   booking_date: string;
   month: string;
@@ -181,16 +183,20 @@ export function getSpendingPatterns(
   const allCandidateMonths = listCompleteCalendarMonths(months + 2, asOfDate);
   const currentMonth = asOfDate.slice(0, 7);
 
-  // Trim empty pre-history months before the ledger's earliest booked transaction in this scope
-  const earliestRow = db.get<{ min_ym: string | null }>(
-    `SELECT MIN(substr(t.booking_date, 1, 7)) AS min_ym
+  // The full reporting window is useful for income and one-offs. Category
+  // comparisons below use the intersection of the contributing accounts.
+  const history = db.all<{ account_id: string; first_date: string }>(
+    `SELECT t.account_id, MIN(t.booking_date) AS first_date
      FROM transactions t
      JOIN accounts a ON a.id = t.account_id
      JOIN entities e ON e.id = a.entity_id
-     WHERE a.hidden = 0 AND t.status = 'booked'${scopeClause}`,
-    scope.params
+     WHERE a.hidden = 0 AND t.status = 'booked' AND t.amount <> 0
+       AND t.booking_date <= ?${scopeClause}
+     GROUP BY t.account_id ORDER BY first_date`,
+    [asOfDate, ...scope.params]
   );
-  const earliestYm = earliestRow?.min_ym;
+  const firstDate = new Map(history.map(row => [row.account_id, row.first_date]));
+  const earliestYm = history[0]?.first_date.slice(0, 7);
   const availableCompleteMonths = earliestYm
     ? allCandidateMonths.filter((m) => m >= earliestYm)
     : [];
@@ -245,7 +251,7 @@ export function getSpendingPatterns(
   const debitLines: LineRecord[] =
     availableCompleteMonths.length > 0
       ? db.all<LineRecord>(
-          `SELECT t.transaction_id, a.entity_id, t.booking_date, substr(t.booking_date, 1, 7) AS month,
+          `SELECT t.transaction_id, t.account_id, t.is_person_transfer, a.entity_id, t.booking_date, substr(t.booking_date, 1, 7) AS month,
                   t.amount, t.amount_base,
                   COALESCE(t.category, CASE WHEN t.is_person_transfer = 1 THEN 'Transfers to people' ELSE 'Uncategorized' END) AS category,
                   t.cleaned_merchant, t.merchant_key, t.merchant_name, t.description,
@@ -366,10 +372,14 @@ export function getSpendingPatterns(
   for (const [catKey, lines] of debitsByCategory.entries()) {
     const label = categoryLabels.get(catKey) ?? catKey;
     const rawMonthTotals = new Map<string, number>();
+    let commonFrom = windowStart;
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (oneOffLineKeys.has(`${line.transaction_id}||${catKey}||${i}`)) continue;
+      const start = firstDate.get(line.account_id);
+      // A newer account's first month can be a short import (e.g. 3 days).
+      if (start && start.slice(0, 7) !== earliestYm && start > commonFrom) commonFrom = start;
       rawMonthTotals.set(line.month, (rawMonthTotals.get(line.month) ?? 0) + Math.abs(line.amount_base));
     }
 
@@ -390,25 +400,24 @@ export function getSpendingPatterns(
       continue;
     }
 
+    const coveredMonths = availableCompleteMonths.filter(month => month + "-01" >= commonFrom);
     // Anti-self-dilution baseline:
     // If >= 3 complete months exist, baseline uses up to `months` complete months strictly BEFORE the last 2 complete months!
     // Otherwise uses all available complete months.
-    const canEvaluateDrift = availableCompleteMonths.length >= 3;
+    const canEvaluateDrift = coveredMonths.length >= 3;
     const baselineMonths = canEvaluateDrift
-      ? availableCompleteMonths.slice(0, availableCompleteMonths.length - 2).slice(-months)
-      : availableCompleteMonths;
+      ? coveredMonths.slice(0, coveredMonths.length - 2).slice(-months)
+      : coveredMonths;
 
     const baselineSum = baselineMonths.reduce((s, m) => s + (netMonthTotals.get(m) ?? 0), 0);
     const baselineMonthlyBase =
       baselineMonths.length > 0 ? round2(baselineSum / baselineMonths.length) : 0;
 
-    const latestMonth =
-      availableCompleteMonths.length > 0
-        ? availableCompleteMonths[availableCompleteMonths.length - 1]
-        : null;
+    // A partial import is still real spending even if no baseline exists.
+    const latestMonth = availableCompleteMonths.at(-1) ?? null;
     const prevMonth =
-      availableCompleteMonths.length >= 2
-        ? availableCompleteMonths[availableCompleteMonths.length - 2]
+      coveredMonths.length >= 2
+        ? coveredMonths[coveredMonths.length - 2]
         : null;
 
     const latestMonthBase = latestMonth ? (netMonthTotals.get(latestMonth) ?? 0) : 0;
@@ -421,8 +430,8 @@ export function getSpendingPatterns(
 
     let driftConsecutive = 0;
     if (canEvaluateDrift && latestMonth && prevMonth) {
-      for (let i = availableCompleteMonths.length - 1; i >= 0; i--) {
-        const val = netMonthTotals.get(availableCompleteMonths[i]) ?? 0;
+      for (let i = coveredMonths.length - 1; i >= 0; i--) {
+        const val = netMonthTotals.get(coveredMonths[i]) ?? 0;
         if (exceedsDrift(val)) driftConsecutive++;
         else break;
       }
@@ -438,7 +447,8 @@ export function getSpendingPatterns(
         ? round2(((latestMonthBase - baselineMonthlyBase) / baselineMonthlyBase) * 100)
         : null;
 
-    const monthlySeries = displayMonths.map((m) => {
+    const visibleMonths = coveredMonths.length ? coveredMonths : availableCompleteMonths.slice(-1);
+    const monthlySeries = visibleMonths.slice(-months).map((m) => {
       const spent = netMonthTotals.get(m) ?? 0;
       return {
         month: m,
@@ -502,9 +512,9 @@ export function getSpendingPatterns(
   const creditLines: LineRecord[] =
     availableCompleteMonths.length > 0
       ? db.all<LineRecord>(
-          `SELECT t.transaction_id, a.entity_id, t.booking_date, substr(t.booking_date, 1, 7) AS month,
+          `SELECT t.transaction_id, t.account_id, t.is_person_transfer, a.entity_id, t.booking_date, substr(t.booking_date, 1, 7) AS month,
                   t.amount, t.amount_base,
-                  COALESCE(t.category, 'Income') AS category,
+                  COALESCE(t.category, '') AS category,
                   t.cleaned_merchant, t.merchant_key, t.merchant_name, t.description,
                   t.is_one_off, t.is_non_cashflow_inflow
            FROM v_transaction_lines t
@@ -514,7 +524,7 @@ export function getSpendingPatterns(
              AND t.status = 'booked'
              AND t.is_internal_transfer = 0
              AND t.is_non_cashflow_inflow = 0
-             AND (t.is_person_transfer = 0 OR t.category IS NOT NULL)
+             AND t.is_one_off = 0
              AND t.amount > 0
              AND t.amount_base IS NOT NULL
              AND t.booking_date >= ? AND t.booking_date <= ?${scopeClause}
@@ -528,13 +538,33 @@ export function getSpendingPatterns(
     { label: string; byMonth: Map<string, number> }
   >();
 
+  // Compare only like-for-like person transfers within the same entity.
+  // Keep the original ledger amounts intact, including expense sharing.
+  const personKey = (line: LineRecord) => {
+    if (!line.is_person_transfer || /^(income|salary|payroll)$/i.test(line.category)) return null;
+    const name = transferNameKey(line.merchant_name, line.description);
+    return name ? JSON.stringify([line.entity_id, name]) : null;
+  };
+  const flows = new Map<string, { incoming: number; outgoing: number }>();
+  for (const line of [...debitLines, ...creditLines]) {
+    const key = personKey(line);
+    if (!key || refunds.refundTransactionIds.has(line.transaction_id)) continue;
+    const flow = flows.get(key) ?? { incoming: 0, outgoing: 0 };
+    if (line.amount > 0) flow.incoming += line.amount_base;
+    else flow.outgoing -= line.amount_base;
+    flows.set(key, flow);
+  }
+
   for (const line of creditLines) {
-    // Strictly exclude ALL refunds!
     if (refunds.refundTransactionIds.has(line.transaction_id)) continue;
+    const flow = flows.get(personKey(line) ?? "");
+    if (flow && flow.outgoing >= flow.incoming * 0.8 && flow.outgoing <= flow.incoming * 1.25) continue;
+    if (/\b(?:reimbursement|expense split)\b/i.test(line.description ?? "") &&
+        !/^(income|salary|payroll)$/i.test(line.category)) continue;
 
     const srcKey = (line.merchant_key?.trim() || line.category.trim().toLowerCase() || "income").toLowerCase();
     const srcLabel =
-      redactSensitivePatterns(line.cleaned_merchant ?? line.merchant_name ?? line.category) ??
+      redactSensitivePatterns(line.cleaned_merchant ?? line.merchant_name ?? line.category) ||
       "Income";
     const entry = incomeBySource.get(srcKey) ?? { label: srcLabel, byMonth: new Map<string, number>() };
     entry.byMonth.set(line.month, round2((entry.byMonth.get(line.month) ?? 0) + line.amount_base));
@@ -613,6 +643,22 @@ export function getSpendingPatterns(
         });
       } else {
         resolveAlertByDedupKey(db, dedupKey, alertEntityId);
+      }
+    }
+  }
+
+  // A reclassified source/category disappears from the loops above.
+  // Resolve only the alerts generated by this exact report scope.
+  if (persistAlerts) {
+    for (const row of db.all<{dedup_key: string; kind: string; related_id: string}>(
+      `SELECT dedup_key, kind, related_id FROM financial_alerts
+       WHERE entity_id=? AND status='open' AND (
+         (kind='income_drop' AND dedup_key=? || related_id) OR
+         (kind='category_drift' AND dedup_key=? || related_id))`,
+      [alertEntityId, `pattern:income_drop:${scopeAlertKey}:`, `pattern:drift:${scopeAlertKey}:`]
+    )) {
+      if (!(row.kind === "income_drop" ? incomeBySource : debitsByCategory).has(row.related_id)) {
+        resolveAlertByDedupKey(db, row.dedup_key, alertEntityId);
       }
     }
   }

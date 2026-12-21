@@ -197,15 +197,18 @@ export function acknowledgeAlert(
   return db.get<FinancialAlertRow>(`SELECT * FROM financial_alerts WHERE id = ?`, [alertId])!;
 }
 
-export function listFinancialAlerts(
-  db: BankDatabase,
-  options: {
-    entity?: string;
-    status?: AlertStatus | "all";
-    kind?: AlertKind;
-    limit?: number;
-  } = {}
-) {
+type AlertFilter = {
+  entity?: string;
+  status?: AlertStatus | "all";
+  kind?: AlertKind;
+  limit?: number;
+};
+
+export function listFinancialAlerts(db: BankDatabase, options: AlertFilter = {}) {
+  return financialAlertPage(db, options).alerts;
+}
+
+export function financialAlertPage(db: BankDatabase, options: AlertFilter = {}) {
   const scope = buildEntityScope(db, options.entity);
   const conds: string[] = [];
   const params: SQLInputValue[] = [];
@@ -247,8 +250,8 @@ export function listFinancialAlerts(
   const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
 
-  const rows = db.all<FinancialAlertRow & { entity_name: string }>(
-    `SELECT fa.*, e.name AS entity_name
+  const rows = db.all<FinancialAlertRow & { entity_name: string; total: number }>(
+    `SELECT fa.*, e.name AS entity_name, COUNT(*) OVER () AS total
      FROM financial_alerts fa
      JOIN entities e ON e.id = fa.entity_id
      ${where}
@@ -259,7 +262,7 @@ export function listFinancialAlerts(
     [...params, limit]
   );
 
-  return rows.map((r) => ({
+  const alerts = rows.map((r) => ({
     id: r.id,
     entityId: r.entity_id,
     entityName: r.entity_name,
@@ -274,4 +277,5 @@ export function listFinancialAlerts(
     createdAt: r.created_at,
     resolvedAt: r.resolved_at,
   }));
+  return { total: rows[0]?.total ?? 0, alerts };
 }

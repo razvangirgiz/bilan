@@ -55,7 +55,10 @@ export async function runBriefingCli(argv: string[] = process.argv.slice(2)): Pr
     // 2. Upcoming Next 7 Days
     const up = briefing.sections.upcomingNext7Days;
     line(paint.ink(`2. Upcoming Next 7 Days (${up.chargeCount} items, ${up.totalExpectedBase.toFixed(2)} ${ccy})`));
-    if (up.charges.length === 0) {
+    if (up.pendingConfirmationCount > 0) {
+      line(`  ${mark("warn")} ${up.pendingConfirmationCount} possible subscription charge(s) await confirmation and are excluded from the total.`);
+    }
+    if (up.charges.length === 0 && !up.pendingConfirmationCount) {
       line(`  ${mark("ok")} No renewals or debt repayments due in the next 7 days.`);
     } else {
       for (const ch of up.charges) {
@@ -100,7 +103,7 @@ export async function runBriefingCli(argv: string[] = process.argv.slice(2)): Pr
     const act = briefing.sections.actionItems;
     line(paint.ink("5. Waiting for Review"));
     line(
-      `  Alerts: ${act.openAlertsCount}  |  Unmarked transfers: ${act.unmarkedTransfersCount}  |  Import reviews: ${act.pendingImportReviewsCount}  |  Pending yearly subs: ${act.pendingYearlyConfirmationsCount}  |  Uncategorized: ${act.uncategorizedTransactionsCount}`
+      `  Alerts: ${act.openAlertsCount}  |  Unmarked transfers: ${act.unmarkedTransfersCount}  |  Import reviews: ${act.pendingImportReviewsCount}  |  Pending subs: ${act.pendingSubscriptionConfirmationsCount} (${act.pendingYearlyConfirmationsCount} yearly)  |  Uncategorized: ${act.uncategorizedTransactionsCount}`
     );
     line();
   } finally {
