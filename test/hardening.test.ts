@@ -65,6 +65,7 @@ describe("Batch 1 Security & Privacy Hardening", () => {
   it("blocks DNS rebinding (Host check), requires X-Bilan-Token on GET /api/*, and sandboxes /api/bank-logo", async () => {
     const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "bilan-sec-"));
     const wizard = new SetupWizardServer({
+      dbPath: "./data/bilan.db",
       port: 0,
       homeDir: tmpHome,
       allowNetworkFx: false,

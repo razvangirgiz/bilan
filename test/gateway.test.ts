@@ -319,6 +319,7 @@ describe("Universal Remote MCP HTTP/SSE Gateway & Scoped API Keys", () => {
   it("exposes CSRF-protected /api/gateway* management routes on SetupWizardServer", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bilan-gw-wiz-"));
     const wizard = new SetupWizardServer({
+      dbPath: "./data/bilan.db",
       port: 0,
       gatewayPort: 0,
       homeDir: tmpDir,

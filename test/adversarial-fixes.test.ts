@@ -901,6 +901,7 @@ describe("Adversarial Pre-Push Fixes Regression Suite", () => {
   it("C4/Medium Wizard HTTP: preserves splits on note edit, rolls back atomic P2P rule failures, counts v_transaction_lines in /api/status, and maps PdfStatementError to 4xx", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bilan-adv-wiz-"));
     const wizard = new SetupWizardServer({
+      dbPath: "./data/bilan.db",
       port: 0,
       gatewayPort: 0,
       homeDir: tmpDir,

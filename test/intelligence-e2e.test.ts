@@ -511,7 +511,7 @@ describe("Phase 6: Patterns, Survival, Wish List, Briefing, Lifecycle & Security
 
   it("Suite 19: Web UI APIs (/api/subscriptions, /api/debts, /api/survival, /api/wishlist, /api/briefing, /api/transactions/mark) & CLI `bilan briefing --json`", async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bilan-p6-ui-"));
-    const wizard = new SetupWizardServer({ homeDir: tmpDir, port: 0, allowNetworkFx: false });
+    const wizard = new SetupWizardServer({ homeDir: tmpDir, dbPath: "./data/bilan.db", port: 0, allowNetworkFx: false });
     try {
       const { url } = await wizard.start();
       const html = await (await fetch(url)).text();
@@ -598,7 +598,7 @@ describe("Phase 6: Patterns, Survival, Wish List, Briefing, Lifecycle & Security
         process.execPath,
         [path.resolve("dist/src/index.js"), "briefing", "--json"],
         {
-          env: { ...process.env, BILAN_HOME: tmpDir },
+          env: { ...process.env, BILAN_HOME: tmpDir, DB_PATH: "./data/bilan.db" },
           encoding: "utf8",
         }
       );

@@ -85,6 +85,7 @@ describe("bilan relay", () => {
     const previous = process.env.BILAN_RELAY_URL;
     process.env.BILAN_RELAY_URL = relay.url;
     const wizard = new SetupWizardServer({
+      dbPath: "./data/bilan.db",
       port: 0,
       homeDir: tmpHome,
       allowNetworkFx: false,

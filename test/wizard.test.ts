@@ -189,6 +189,7 @@ describe("Local Web Setup Wizard Server", () => {
   it("enforces CSRF, serves wizard UI, handles PEM upload, demo cleanup, and CSV import", async () => {
     const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "bank-mcp-wiz-"));
     const wizard = new SetupWizardServer({
+      dbPath: "./data/bilan.db",
       port: 0,
       homeDir: tmpHome,
       allowNetworkFx: false,
@@ -308,6 +309,7 @@ describe("Local Web Setup Wizard Server", () => {
   it("supports Personal + multiple Business entities, scoped analytics, cross-entity transfer separation, and wizard API", async () => {
     const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "bilan-entities-"));
     const wizard = new SetupWizardServer({
+      dbPath: "./data/bilan.db",
       port: 0,
       homeDir: tmpHome,
       allowNetworkFx: false,
@@ -575,6 +577,7 @@ describe("Transactions, Reports, Budgets, Auto-Sync & Export APIs", () => {
   it("supports filtering, inline categorization with auto-rules, reports, budgets, autosync API, and safe CSV/Markdown exports", async () => {
     const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "bilan-tx-rep-"));
     const wizard = new SetupWizardServer({
+      dbPath: "./data/bilan.db",
       port: 0,
       homeDir: tmpHome,
       allowNetworkFx: false,
@@ -832,6 +835,7 @@ describe("Account Roles, Money Flow Corridors & Trends", () => {
   it("supports role/hub/notes/hidden updates, prevents double-counting across FX & pockets, and computes MoM trends", async () => {
     const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "bilan-flow-"));
     const wizard = new SetupWizardServer({
+      dbPath: "./data/bilan.db",
       homeDir: tmpHome,
       port: 0,
       allowNetworkFx: false,
