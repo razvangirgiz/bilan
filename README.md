@@ -137,7 +137,10 @@ MCP: inspect `transactions[].counterparty`; local full-access clients can use `o
   increase the expected total.
 - `cashflow.moneyFlow.monthlyAllocations` includes unpaired internal movements
   marked on a pocket, savings, investment or loan account. Only a paired
-  movement establishes a corridor between two identified accounts.
+  movement establishes a corridor between two identified accounts. On the
+  first sync after an upgrade, Bilan can also link two bank entries already
+  marked as internal by AI when they uniquely match. This preserves each
+  entry's classification. Sync reports these links as transfers detected.
 - `survival_view.availableMoney` reports booked `cardDebtBase` and
   `overdraftBase` separately. `netLiquidAfterCardsAndOverdraftsBase` shows
   the cash left after covering both. A missing conversion rate makes the

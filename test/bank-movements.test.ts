@@ -1,4 +1,6 @@
 import { FxRateService } from "../src/fx/rates.js";
+import { loadConfig } from "../src/config.js";
+import { SyncService } from "../src/engine/sync.js";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -117,6 +119,62 @@ it("never guesses Flex pairs from amount alone or overrides manual choices", () 
   db.run("UPDATE transactions SET category='Travel',categorized_by='manual',user_locked=1 WHERE id='d'");
   assert.equal(detectInternalTransfers(db).pairsMatched, 0);
   assert.equal(get("d").category, "Travel");
+  db.close();
+});
+
+it("fills in only unambiguous links between already internal AI marks without replacing their classification", () => {
+  const { db, tx, get } = fixture();
+  const memo = "Monthly payment towards Netflix";
+  tx("d", "main", -15, "Flex", memo);
+  tx("c", "flex", 15, "Flex", memo);
+  tx("other", "flex", 15, "Flex", memo);
+  tx("partial", "main", -25, "Flex", memo);
+  tx("locked", "main", -35, "Flex", memo);
+  tx("kept", "flex", 35, "Flex", memo);
+  db.run("UPDATE transactions SET is_internal_transfer=1,category='Internal Transfer',categorized_by='ai',notes='keep'");
+  db.run("UPDATE transactions SET user_locked=1 WHERE id='locked'");
+  tx("external", "flex", 25, "Flex", memo);
+  assert.equal(detectInternalTransfers(db).pairsMatched, 0);
+  db.run("DELETE FROM transactions WHERE id='other'");
+  assert.equal(detectInternalTransfers(db).pairsMatched, 1);
+  assert.equal(get("d").transfer_pair_id, "c");
+  assert.equal(get("c").transfer_pair_id, "d");
+  assert.equal(get("external").is_internal_transfer, 0);
+  assert.equal(get("locked").transfer_pair_id, null);
+  const changes = () => db.get<{ n: number }>("SELECT total_changes() AS n")!.n;
+  const previous = changes();
+  assert.equal(detectInternalTransfers(db).pairsMatched, 0);
+  assert.equal(changes(), previous);
+  db.run("UPDATE transactions SET amount=16 WHERE id='c'");
+  assert.equal(detectInternalTransfers(db).pairsMatched, 0);
+  for (const id of ["d", "c", "partial", "kept", "locked"]) {
+    const t = get(id);
+    assert.equal(t.transfer_pair_id, null);
+    assert.equal(t.is_internal_transfer, 1);
+    assert.equal(t.categorized_by, "ai");
+    assert.equal(t.category, "Internal Transfer");
+    assert.equal(t.notes, "keep");
+  }
+  db.close();
+});
+
+it("shows a previously tagged cross-bank movement once and retains the original mark on disconnect", () => {
+  const { db, tx, get } = fixture();
+  tx("d", "main", -80, "John-Doe Smith", "Faster Payment");
+  tx("c", "revo", 80, "John Doe Smith", "Sent from Revolut");
+  db.run("UPDATE transactions SET currency='GBP', is_internal_transfer=1,category='Internal Transfer',categorized_by='ai'");
+  const fx = new FxRateService(db, false);
+  const report = () => getMoneyFlowReport(db, fx, "GBP", { dateFrom: "2026-11-01", dateTo: "2026-11-30" });
+  assert.equal(report().deduplication.manualInternalLegs, 2);
+  assert.equal(detectInternalTransfers(db).pairsMatched, 1);
+  assert.equal(report().corridors.length, 1);
+  assert.equal(report().deduplication.pairedMovements, 1);
+  assert.equal(report().deduplication.manualInternalLegs, 0);
+  new SyncService(db, fx, loadConfig({ dbPath: ":memory:" }), []).deleteConnection("m");
+  assert.equal(get("c").transfer_pair_id, null);
+  assert.equal(get("c").is_internal_transfer, 1);
+  assert.equal(get("c").category, "Internal Transfer");
+  assert.equal(report().totals.externalInflowBase, 0);
   db.close();
 });
 

@@ -132,9 +132,17 @@ function automatic(t: Leg) {
   return t.categorized_by === "auto_transfer" && !t.user_locked && !t.has_split;
 }
 
+// Earlier clients could mark each side independently. Only the link is
+// inferred here: losing the match must not erase the existing decision.
+function markedInternal(t: Leg) {
+  return t.source === "open_banking" && t.categorized_by === "ai" &&
+    t.category === "Internal Transfer" && !!t.is_internal_transfer;
+}
+
 function available(t: Leg) {
   if (t.hidden || t.status !== "booked" || t.user_locked || t.has_split ||
       t.confirmed_once || t.cross_entity || (t.has_party && !t.target)) return false;
+  if (markedInternal(t)) return true;
   if (t.transfer_pair_id) return automatic(t);
   if (t.categorized_by === "own_destination") return true;
   if (t.category && NON_TRANSFER_CATEGORIES.has(t.category.trim().toLowerCase())) return false;
@@ -165,6 +173,7 @@ export function detectInternalTransfers(db: BankDatabase): { pairsMatched: numbe
        WHERE t.transfer_pair_id IS NOT NULL OR
          (a.hidden=0 AND t.status='booked' AND t.user_locked=0
            AND (t.categorized_by IS NULL OR t.categorized_by='own_destination'
+                OR (t.categorized_by='ai' AND t.is_internal_transfer=1)
                 OR (t.categorized_by LIKE 'rule:%' AND
                   (t.description LIKE '%payment towards%' OR t.merchant_name LIKE '%payment towards%' OR
                    t.description LIKE '%refunded%flex%' OR t.merchant_name LIKE '%refunded%flex%'))))`
@@ -192,6 +201,7 @@ export function detectInternalTransfers(db: BankDatabase): { pairsMatched: numbe
       if (!t.transfer_pair_id) continue;
       const other = byId.get(t.transfer_pair_id);
       if (!other || other.transfer_pair_id !== t.id) continue;
+      if (markedInternal(t) && markedInternal(other)) continue;
       if (t.source === "cash" || other.source === "cash" ||
           (!automatic(t) && !automatic(other))) {
         pinned.add(t.id);
@@ -215,6 +225,8 @@ export function detectInternalTransfers(db: BankDatabase): { pairsMatched: numbe
       const key = day(d);
       for (let offset = -1; offset <= 3; offset++) {
         for (const c of credits.get(key + offset) ?? []) {
+          // A prior AI mark must never hide an unmarked payment.
+          if (markedInternal(d) !== markedInternal(c)) continue;
           if (!compatible(d, c)) continue;
           const strength = 2 * (Number(!!d.target) + Number(!!c.target)) + Number(mirroredReference(d, c));
           offer(choices, d, c, strength);
@@ -224,8 +236,8 @@ export function detectInternalTransfers(db: BankDatabase): { pairsMatched: numbe
     }
 
     const now = db.nowIso();
-    const unlink = db.db.prepare(
-      `UPDATE transactions SET transfer_pair_id=NULL, updated_at=? WHERE id=?`
+    const setPartner = db.db.prepare(
+      `UPDATE transactions SET transfer_pair_id=?, updated_at=? WHERE id=?`
     );
     const clear = db.db.prepare(
       `UPDATE transactions SET is_internal_transfer=0, transfer_pair_id=NULL, is_person_transfer=?,
@@ -242,7 +254,8 @@ export function detectInternalTransfers(db: BankDatabase): { pairsMatched: numbe
       const other = choices.get(t.id)?.partner;
       if (other && choices.get(other.id)?.partner === t) {
         if (t.transfer_pair_id === other.id && other.transfer_pair_id === t.id) continue;
-        link.run(other.id, now, t.id);
+        if (markedInternal(t)) setPartner.run(other.id, now, t.id);
+        else link.run(other.id, now, t.id);
         if (t.amount < 0) pairsMatched++;
       } else if (t.transfer_pair_id) {
         if (automatic(t)) {
@@ -252,7 +265,7 @@ export function detectInternalTransfers(db: BankDatabase): { pairsMatched: numbe
           });
           clear.run(Number(personal), now, t.id);
         } else {
-          unlink.run(now, t.id);
+          setPartner.run(null, now, t.id);
         }
       }
     }

@@ -425,12 +425,15 @@ export class SyncService {
         )?.cnt ?? 0;
 
       // Symmetrically clear any surviving transfer partner pointing to this connection's transactions.
-      // Preserve is_internal_transfer = 1 on surviving Cash Wallet ATM/deposit legs so deleting a bank never creates phantom income!
+      // Wallet entries and independently marked internal transfers remain
+      // internal even when their other account is disconnected.
       this.db.run(
         `UPDATE transactions
-         SET is_internal_transfer = CASE WHEN source = 'cash' THEN 1 ELSE 0 END,
+         SET is_internal_transfer = CASE WHEN source = 'cash' THEN 1
+               WHEN categorized_by = 'ai' THEN is_internal_transfer ELSE 0 END,
              transfer_pair_id = NULL,
-             category = CASE WHEN source = 'cash' THEN category WHEN category = 'Internal Transfer' THEN NULL ELSE category END,
+             category = CASE WHEN source = 'cash' OR categorized_by = 'ai' THEN category
+               WHEN category = 'Internal Transfer' THEN NULL ELSE category END,
              categorized_by = CASE WHEN source = 'cash' THEN categorized_by WHEN categorized_by = 'auto_transfer' THEN NULL ELSE categorized_by END,
              updated_at = ?
          WHERE transfer_pair_id IN (
